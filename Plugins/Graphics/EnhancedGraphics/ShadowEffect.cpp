@@ -515,6 +515,7 @@ technique Sprites {
       g_state.staticReady = true;
     }
     DrawBatches(frame, casters.movingBatches, casters.moving.data(), static_cast<unsigned>(casters.moving.size()), kCutoutClamp);
+    RenderLayer_MarkGpu(frame, "shadow casters");
 
     // 2. The world's pixels the sun does not reach are darkened: the target is multiplied by the pass's colour.
     Program& p = g_state.receive;
@@ -529,6 +530,7 @@ technique Sprites {
     textures[p.textures[kPrevious]] = RenderLayer_TargetTexture(frame, g_state.history[0]);
     RenderLayer_BindPassTo(p.program, frame, 0, g_state.history[1], p.uniforms.data(), textures);
     RenderLayer_Draw(frame, quad, 4, 2 * sizeof(float));
+    RenderLayer_MarkGpu(frame, "shadow receive");
     std::swap(g_state.history[0], g_state.history[1]);
     textures[p.textures[kPrevious]] = RenderLayer_TargetTexture(frame, g_state.history[0]);
     RenderLayer_BindPass(p.program, frame, 1, p.uniforms.data(), textures);

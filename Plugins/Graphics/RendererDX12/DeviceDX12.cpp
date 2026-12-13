@@ -427,15 +427,20 @@ HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetH
       debug->EnableDebugLayer();
     }
   }
-  // DRED: if the GPU hangs or faults, the device keeps the last commands it ran and the faulting address, which
-  // ReportDeviceLost logs. Must be set before the device is created; costs a little GPU time per command list.
-  {
+  // DRED (RENDERERDX12_DRED=1): if the GPU hangs or faults, the device keeps the last commands it ran and the faulting
+  // address, which ReportDeviceLost logs. Off by default: the runtime then wraps every command, which costs a third
+  // of each draw call. Must be set before the device is created.
+  if (char dredFlag[2] = {}; GetEnvironmentVariableA("RENDERERDX12_DRED", dredFlag, sizeof(dredFlag)) && dredFlag[0] == '1') {
     ComPtr<ID3D12DeviceRemovedExtendedDataSettings> dred;
     if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dred)))) {
       dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
       dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
     }
   }
+  const bool gpuTime = [] {
+    char flag[2] = {};
+    return GetEnvironmentVariableA("RENDERERDX12_GPUTIME", flag, sizeof(flag)) && flag[0] == '1';
+  }();
   HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&m_factory));
   if (FAILED(hr)) return hr;
   const ComPtr<IDXGIAdapter1> adapter = FindAdapter(m_factory.Get(), displayDevice);
@@ -447,6 +452,19 @@ HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetH
   queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
   hr = m_device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&m_queue));
   if (FAILED(hr)) return hr;
+  if (gpuTime) {
+    auto timer = std::make_unique<GpuTimer>();
+    D3D12_QUERY_HEAP_DESC queryDesc = {D3D12_QUERY_HEAP_TYPE_TIMESTAMP, FrameCount * GpuTimer::maxMarks, 0};
+    D3D12_HEAP_PROPERTIES readbackHeap = HeapProperties(D3D12_HEAP_TYPE_READBACK);
+    D3D12_RESOURCE_DESC readbackDesc = BufferDesc(FrameCount * GpuTimer::maxMarks * sizeof(UINT64));
+    if (SUCCEEDED(m_queue->GetTimestampFrequency(&timer->frequency)) &&
+        SUCCEEDED(m_device->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(&timer->heap))) &&
+        SUCCEEDED(m_device->CreateCommittedResource(&readbackHeap, D3D12_HEAP_FLAG_NONE, &readbackDesc, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                    nullptr, IID_PPV_ARGS(&timer->readback)))) {
+      timer->lastLog = GetTickCount64();
+      m_gpuTimer = std::move(timer);
+    }
+  }
 
   DXGI_SWAP_CHAIN_DESC1 swapDesc = {};
   swapDesc.Width = width;
@@ -560,7 +578,7 @@ HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetH
 }
 
 void DeviceDX12::Close() {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (!m_lost && m_device && m_queue && m_fence && m_fenceEvent) {
     // The list is open (BeginRecording) after a successful Initialize; drain it before teardown.
     m_list->Close();
@@ -581,6 +599,7 @@ void DeviceDX12::Close() {
   m_scene = GpuResource();
   for (GpuResource& buffer : m_backBuffers) buffer = GpuResource();
   for (Frame& frame : m_frames) frame = Frame();
+  m_texturePool.clear();
   m_freeSrv.clear();
   m_freeRtv.clear();
   m_nextSrv = m_nextRtv = m_gpuSrvUsed = 0;
@@ -647,7 +666,7 @@ HRESULT DeviceDX12::CreateSizedResources() {
 }
 
 HRESULT DeviceDX12::Resize(UINT targetWidth, UINT targetHeight) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return DXGI_ERROR_DEVICE_REMOVED;
   if (!m_swapChain || targetWidth == 0 || targetHeight == 0) {
     return E_INVALIDARG;
@@ -656,7 +675,7 @@ HRESULT DeviceDX12::Resize(UINT targetWidth, UINT targetHeight) {
   // Everything recorded so far runs at the old size; then no command list references the old buffers.
   if (!Submit() || !WaitForFence(m_fenceValue)) return DXGI_ERROR_DEVICE_REMOVED;
   for (Frame& frame : m_frames) {
-    frame.retired.clear();
+    DropRetired(frame);
   }
 
   // The scene's old content is dropped: the next frame redraws everything.
@@ -664,7 +683,7 @@ HRESULT DeviceDX12::Resize(UINT targetWidth, UINT targetHeight) {
     m_target = nullptr;
   }
   ReleaseTexture(m_scene);
-  m_frames[m_frame].retired.clear();
+  DropRetired(m_frames[m_frame]);
   const UINT depthSrv = m_depth.srv;
   m_depth = GpuResource();
   m_depth.srv = depthSrv;
@@ -883,12 +902,25 @@ bool DeviceDX12::BeginRecording() {
   for (UploadPage& page : frame.pages) {
     page.used = 0;
   }
+  for (GpuResource& texture : frame.retired) {
+    if (texture.srv != UINT(-1)) m_texturePool.push_back(std::move(texture));
+  }
   frame.retired.clear();
+  // Bounded: past this many idle textures the oldest are really released.
+  constexpr std::size_t poolLimit = 256;
+  if (m_texturePool.size() > poolLimit) {
+    const std::size_t excess = m_texturePool.size() - poolLimit;
+    for (std::size_t i = 0; i < excess; ++i) {
+      FreeTextureDescriptors(m_texturePool[i]);
+    }
+    m_texturePool.erase(m_texturePool.begin(), m_texturePool.begin() + excess);
+  }
   m_gpuSrvUsed = 0;
   m_tableTextures[0] = m_tableTextures[1] = nullptr;
   m_targetBound = false;
   m_pipeline = nullptr;
   m_rebind = false;
+  ForgetInputBindings();
 
   ID3D12DescriptorHeap* heaps[] = {m_gpuSrvHeap.Get()};
   m_list->SetDescriptorHeaps(1, heaps);
@@ -926,13 +958,58 @@ bool DeviceDX12::WaitForFence(UINT64 value) {
   return true;
 }
 
+void DeviceDX12::Mark(const char* point) {
+  if (!m_gpuTimer) return;
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
+  UINT& count = m_gpuTimer->marks[m_frame];
+  if (count >= GpuTimer::maxMarks) return;
+  m_gpuTimer->names[m_frame][count] = point;
+  m_list->EndQuery(m_gpuTimer->heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frame * GpuTimer::maxMarks + count);
+  ++count;
+}
+
+void DeviceDX12::CollectGpuTimes(UINT frame) {
+  GpuTimer& timer = *m_gpuTimer;
+  const UINT count = timer.marks[frame];
+  timer.marks[frame] = 0;
+  if (count < 2) {
+    Mark("frame start");
+    return;
+  }
+  UINT64* ticks = nullptr;
+  const D3D12_RANGE range = {frame * GpuTimer::maxMarks * sizeof(UINT64), (frame + 1) * GpuTimer::maxMarks * sizeof(UINT64)};
+  if (SUCCEEDED(timer.readback->Map(0, &range, reinterpret_cast<void**>(&ticks)))) {
+    const UINT64* t = ticks + frame * GpuTimer::maxMarks;
+    for (UINT i = 1; i < count; ++i) {
+      timer.sums[i] += double(t[i] - t[i - 1]) * 1000.0 / double(timer.frequency);
+      timer.sumNames[i] = timer.names[frame][i];
+    }
+    timer.sums[0] += double(t[count - 1] - t[0]) * 1000.0 / double(timer.frequency);
+    const D3D12_RANGE none = {0, 0};
+    timer.readback->Unmap(0, &none);
+    ++timer.frames;
+  }
+  const ULONGLONG now = GetTickCount64();
+  if (now - timer.lastLog >= 5000 && timer.frames) {
+    char line[1024];
+    int at = std::snprintf(line, sizeof(line), "RendererDX12: GPU ms/frame over %u frames: total %.3f", timer.frames, timer.sums[0] / timer.frames);
+    for (UINT i = 1; i < GpuTimer::maxMarks && timer.sumNames[i]; ++i) {
+      at += std::snprintf(line + at, sizeof(line) - at, ", until %s %.3f", timer.sumNames[i], timer.sums[i] / timer.frames);
+      if (at >= int(sizeof(line))) break;
+    }
+    LogDX12("%s", line);
+    *m_gpuTimer = GpuTimer{timer.heap, timer.readback, {}, {}, timer.frequency, {}, {}, 0, now};
+  }
+  Mark("frame start");
+}
+
 bool DeviceDX12::Flush() {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   return Submit() && BeginRecording();
 }
 
 HRESULT DeviceDX12::Present() {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) {
     return DXGI_ERROR_DEVICE_REMOVED;
   }
@@ -945,6 +1022,11 @@ HRESULT DeviceDX12::Present() {
   Transition(backBuffer, D3D12_RESOURCE_STATE_COPY_DEST);
   m_list->CopyResource(backBuffer.resource.Get(), m_scene.resource.Get());
   Transition(backBuffer, D3D12_RESOURCE_STATE_PRESENT);
+  if (m_gpuTimer && m_gpuTimer->marks[m_frame]) {
+    Mark("present copy");
+    m_list->ResolveQueryData(m_gpuTimer->heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frame * GpuTimer::maxMarks, m_gpuTimer->marks[m_frame],
+                             m_gpuTimer->readback.Get(), UINT64(m_frame) * GpuTimer::maxMarks * sizeof(UINT64));
+  }
   if (!Submit()) return DXGI_ERROR_DEVICE_REMOVED;
 
   // ALLOW_TEARING is only valid with sync interval 0 and not in exclusive fullscreen (this renderer never enters it).
@@ -956,6 +1038,8 @@ HRESULT DeviceDX12::Present() {
     return hr;
   }
   if (!BeginRecording()) return DXGI_ERROR_DEVICE_REMOVED;
+  // The slot's previous frame is finished (BeginRecording waited for it): its timestamps can be read.
+  if (m_gpuTimer) CollectGpuTimes(m_frame);
   return hr;
 }
 
@@ -1023,7 +1107,7 @@ void DeviceDX12::ReportDeviceLost(const char* where, HRESULT result) {
 }
 
 void DeviceDX12::SetRenderTarget(GpuResource* target) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   if (target == &m_scene) {
     target = nullptr;
@@ -1060,7 +1144,7 @@ void DeviceDX12::BindTarget() {
 }
 
 void DeviceDX12::Clear(bool color, bool depth, DWORD argb) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   BindTarget();
   if (color) {
@@ -1083,7 +1167,7 @@ GpuResource* DeviceDX12::Bound(UINT stage) {
 
 void DeviceDX12::Draw(D3DPRIMITIVETYPE type, UINT primitiveCount, const void* vertices, UINT vertexCount, UINT stride, const std::uint16_t* indices,
                       UINT indexCount, bool lightmapped) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   if (primitiveCount == 0 || vertexCount == 0) {
     return;
@@ -1223,31 +1307,59 @@ void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void
     m_list->SetPipelineState(pipeline);
     m_pipeline = pipeline;
   }
-  m_list->SetGraphicsRoot32BitConstants(0, sizeof(DrawConstants) / 4, &constants, 0);
-  m_list->IASetPrimitiveTopology(topology);
+  // Only what changed is recorded: most consecutive draws share their constants, topology and upload page.
+  if (!m_constantsBound || std::memcmp(&constants, &m_boundConstants, sizeof(DrawConstants)) != 0) {
+    m_list->SetGraphicsRoot32BitConstants(0, sizeof(DrawConstants) / 4, &constants, 0);
+    m_boundConstants = constants;
+    m_constantsBound = true;
+  }
+  if (topology != m_boundTopology) {
+    m_list->IASetPrimitiveTopology(topology);
+    m_boundTopology = topology;
+  }
 
+  // Vertices go at a multiple of the stride in the current upload page, which stays bound as the vertex buffer: the
+  // draw picks its vertices by start index instead of rebinding a buffer.
   const UINT vertexBytes = vertexCount * stride;
-  const Allocation vertexMemory = Allocate(vertexBytes, 16);
+  const Allocation vertexMemory = Allocate(vertexBytes + stride, 4);
   if (!vertexMemory.cpu) return;
-  std::memcpy(vertexMemory.cpu, vertices, vertexBytes);
-  const D3D12_VERTEX_BUFFER_VIEW vertexView = {vertexMemory.gpu, vertexBytes, stride};
-  m_list->IASetVertexBuffers(0, 1, &vertexView);
+  const UINT64 vertexOffset = (vertexMemory.offset + stride - 1) / stride * stride;
+  std::memcpy(vertexMemory.cpu + (vertexOffset - vertexMemory.offset), vertices, vertexBytes);
+  const D3D12_GPU_VIRTUAL_ADDRESS pageBase = vertexMemory.gpu - vertexMemory.offset;
+  if (pageBase != m_boundVertexBase || stride != m_boundStride) {
+    const D3D12_VERTEX_BUFFER_VIEW vertexView = {pageBase, UINT(PageSize(vertexMemory.buffer)), stride};
+    m_list->IASetVertexBuffers(0, 1, &vertexView);
+    m_boundVertexBase = pageBase;
+    m_boundStride = stride;
+  }
+  const UINT firstVertex = UINT(vertexOffset / stride);
 
   if (indices) {
     const UINT indexBytes = count * sizeof(std::uint16_t);
     const Allocation indexMemory = Allocate(indexBytes, 4);
     if (!indexMemory.cpu) return;
     std::memcpy(indexMemory.cpu, indices, indexBytes);
-    const D3D12_INDEX_BUFFER_VIEW indexView = {indexMemory.gpu, (indexBytes + 3) & ~3u, DXGI_FORMAT_R16_UINT};
-    m_list->IASetIndexBuffer(&indexView);
-    m_list->DrawIndexedInstanced(count, 1, 0, 0, 0);
+    const D3D12_GPU_VIRTUAL_ADDRESS indexBase = indexMemory.gpu - indexMemory.offset;
+    if (indexBase != m_boundIndexBase) {
+      const D3D12_INDEX_BUFFER_VIEW indexView = {indexBase, UINT(PageSize(indexMemory.buffer)), DXGI_FORMAT_R16_UINT};
+      m_list->IASetIndexBuffer(&indexView);
+      m_boundIndexBase = indexBase;
+    }
+    m_list->DrawIndexedInstanced(count, 1, UINT(indexMemory.offset / sizeof(std::uint16_t)), INT(firstVertex), 0);
   } else {
-    m_list->DrawInstanced(count, 1, 0, 0);
+    m_list->DrawInstanced(count, 1, firstVertex, 0);
   }
 }
 
+UINT64 DeviceDX12::PageSize(ID3D12Resource* buffer) const {
+  for (const UploadPage& page : m_frames[m_frame].pages) {
+    if (page.buffer.Get() == buffer) return page.size;
+  }
+  return 0;
+}
+
 void DeviceDX12::RunWorldCallbacks() {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   if (!HasWorldCallbacksDX12()) {
     return;
@@ -1259,7 +1371,7 @@ void DeviceDX12::RunWorldCallbacks() {
 }
 
 void DeviceDX12::RunStageCallbacks(unsigned stage) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   if (!HasStageCallbacksDX12()) {
     return;
@@ -1270,7 +1382,7 @@ void DeviceDX12::RunStageCallbacks(unsigned stage) {
 }
 
 D3D12_CPU_DESCRIPTOR_HANDLE DeviceDX12::TextureSrv(CTextureDX12* texture) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return {};
   GpuResource* resource = texture ? texture->Resource() : nullptr;
   if (!resource || !resource->resource) resource = &m_white;
@@ -1281,9 +1393,9 @@ D3D12_CPU_DESCRIPTOR_HANDLE DeviceDX12::TextureSrv(CTextureDX12* texture) {
 }
 
 bool DeviceDX12::RunDrawCallbacks(const void* command) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return false;
-  if (!HasDrawCallbacksDX12() || m_target) {
+  if (!HasDrawCallbacksDX12() || m_target || !DrawWantedDX12(command)) {
     return false;
   }
   GpuResource* texture = Bound(0);
@@ -1324,10 +1436,18 @@ void DeviceDX12::Rebind() {
   m_pipeline = nullptr;
   m_tableTextures[0] = m_tableTextures[1] = nullptr;
   m_targetBound = false;
+  ForgetInputBindings();
+}
+
+void DeviceDX12::ForgetInputBindings() {
+  m_constantsBound = false;
+  m_boundTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+  m_boundVertexBase = m_boundIndexBase = 0;
+  m_boundStride = 0;
 }
 
 void DeviceDX12::Blit(GpuResource& source, const RECT& from, const RECT& to) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   struct Vertex {
     float x, y, z, rhw;
@@ -1382,7 +1502,7 @@ UINT DeviceDX12::AllocateDescriptor(std::vector<UINT>& free, UINT& next, UINT ca
 }
 
 bool DeviceDX12::CreateTexture(UINT textureWidth, UINT textureHeight, bool renderTarget, GpuResource& output) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return false;
   D3D12_HEAP_PROPERTIES defaultHeap = HeapProperties(D3D12_HEAP_TYPE_DEFAULT);
   D3D12_RESOURCE_DESC desc = TextureDesc(textureWidth, textureHeight, colorFormat,
@@ -1391,6 +1511,16 @@ bool DeviceDX12::CreateTexture(UINT textureWidth, UINT textureHeight, bool rende
   D3D12_CLEAR_VALUE clear = {};
   clear.Format = colorFormat;
   if (&output == &m_scene) clear.Color[3] = 1.0f;
+  if (&output != &m_scene) {
+    // Newest first: a pooled texture keeps its views; its contents are rewritten before use (Commit, render).
+    for (auto it = m_texturePool.rbegin(); it != m_texturePool.rend(); ++it) {
+      if (it->width == textureWidth && it->height == textureHeight && (it->rtv != UINT(-1)) == renderTarget) {
+        output = std::move(*it);
+        m_texturePool.erase(std::next(it).base());
+        return true;
+      }
+    }
+  }
   ComPtr<ID3D12Resource> resource;
   if (FAILED(m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON,
                                                renderTarget ? &clear : nullptr, IID_PPV_ARGS(&resource)))) {
@@ -1426,23 +1556,39 @@ bool DeviceDX12::CreateTexture(UINT textureWidth, UINT textureHeight, bool rende
 }
 
 void DeviceDX12::ReleaseTexture(GpuResource& texture) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (&texture == m_target) {
     SetRenderTarget(nullptr);
   }
   if (m_tableTextures[0] == &texture || m_tableTextures[1] == &texture) {
     m_tableTextures[0] = m_tableTextures[1] = nullptr;
   }
-  if (texture.resource) {
-    m_frames[m_frame].retired.push_back(std::move(texture.resource));
+  if (&texture == &m_scene) {
+    // The scene keeps no pooled views: it is only released to be recreated at another size.
+    FreeTextureDescriptors(texture);
+    texture.srv = texture.rtv = UINT(-1);
   }
-  if (texture.srv != UINT(-1)) m_freeSrv.push_back(texture.srv);
-  if (texture.rtv != UINT(-1)) m_freeRtv.push_back(texture.rtv);
+  if (texture.resource) {
+    // Kept with its views until the GPU is done with this frame, then pooled (BeginRecording).
+    m_frames[m_frame].retired.push_back(std::move(texture));
+  } else {
+    FreeTextureDescriptors(texture);
+  }
   texture = GpuResource();
 }
 
+void DeviceDX12::DropRetired(Frame& frame) {
+  for (const GpuResource& texture : frame.retired) FreeTextureDescriptors(texture);
+  frame.retired.clear();
+}
+
+void DeviceDX12::FreeTextureDescriptors(const GpuResource& texture) {
+  if (texture.srv != UINT(-1)) m_freeSrv.push_back(texture.srv);
+  if (texture.rtv != UINT(-1)) m_freeRtv.push_back(texture.rtv);
+}
+
 void DeviceDX12::UploadTexture(GpuResource& texture, const std::uint32_t* pixels, UINT pitchPixels, UINT x, UINT y, UINT copyWidth, UINT copyHeight) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   if (!texture.resource || copyWidth == 0 || copyHeight == 0) {
     return;
@@ -1467,7 +1613,7 @@ void DeviceDX12::UploadTexture(GpuResource& texture, const std::uint32_t* pixels
 }
 
 void DeviceDX12::CopyTexture(GpuResource& destination, GpuResource& source) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   if (!destination.resource || !source.resource || &destination == &source) {
     return;
@@ -1489,7 +1635,7 @@ void DeviceDX12::CopyTexture(GpuResource& destination, GpuResource& source) {
 }
 
 std::vector<std::uint32_t> DeviceDX12::ReadScene() {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return {};
   const UINT rowPitch = (width * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
   D3D12_HEAP_PROPERTIES readbackHeap = HeapProperties(D3D12_HEAP_TYPE_READBACK);
@@ -1526,6 +1672,6 @@ std::vector<std::uint32_t> DeviceDX12::ReadScene() {
 }
 
 void DeviceDX12::WriteScene(const std::uint32_t* pixels) {
-  const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  const std::lock_guard<DeviceLockDX12> lock(m_lock);
   UploadTexture(m_scene, pixels, width, 0, 0, width, height);
 }

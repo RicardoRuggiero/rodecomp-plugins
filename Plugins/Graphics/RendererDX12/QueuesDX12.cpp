@@ -272,6 +272,8 @@ void CRendererDX12::DrawAuxiliaryQueue() {
 }
 
 void CRendererDX12::DrawQueues() {
+  // One lock for the whole pass: each of its thousands of draws then only nests in it instead of taking it.
+  const DeviceDX12::Lock pass = this->device->HoldLock();
   this->ApplyFog();
   this->device->state.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
   this->device->state.SetRenderState(D3DRS_ALPHAREF, 207);
@@ -280,13 +282,17 @@ void CRendererDX12::DrawQueues() {
   this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 1);
 
   this->DrawOpaqueQueues();
+  this->device->Mark("opaque");
   this->DrawGroundQueues();
+  this->device->Mark("ground");
 
   this->device->state.SetRenderState(D3DRS_ALPHAREF, 1);
   this->device->state.SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
   this->DrawAuxiliaryQueue();
+  this->device->Mark("auxiliary");
   // The opaque world is drawn, nothing translucent yet (CRendererDX9::DrawQueues has the same order).
   this->device->RunStageCallbacks(RendererDX12Stage_Opaque);
+  this->device->Mark("opaque callbacks (shadows)");
 
   const auto drawCommand = [&](RenderCommand& command) {
     this->device->state.SetTexture(0, command.texture ? static_cast<CTextureDX12*>(command.texture) : nullptr);
@@ -345,9 +351,12 @@ void CRendererDX12::DrawQueues() {
     this->DrawDepthQueue(true, this->depthSortedAdditiveQueue);
   }
 
+  this->device->Mark("sorted alpha");
   this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
   this->DrawAlphaQueues();
+  this->device->Mark("alpha (sprites)");
   this->device->RunStageCallbacks(RendererDX12Stage_Alpha);
+  this->device->Mark("alpha callbacks");
 
   {
     ScopedDeviceStateDX12 restore(this->device->state);
@@ -376,8 +385,10 @@ void CRendererDX12::DrawQueues() {
     }
   }
 
+  this->device->Mark("additive");
   // The world is finished; what follows has no depth test (the interface, the cursor, screen-space effects).
   this->device->RunWorldCallbacks();
+  this->device->Mark("world callbacks (post)");
 
   this->device->state.SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
 

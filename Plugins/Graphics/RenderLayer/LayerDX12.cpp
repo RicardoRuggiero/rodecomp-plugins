@@ -393,6 +393,10 @@ namespace renderlayer {
       RunStageCallbacks(Frame(context), static_cast<RenderLayerStage>(stage));
     }
 
+    bool DrawWanted(const void* command, void*) {
+      return HasDrawCallbacks() && WantsDraw(command);
+    }
+
     bool DrawStage(const RendererDX12WorldContext& context, const RendererDX12Draw& draw, void*) {
       if (!HasDrawCallbacks() || !WantsDraw(draw.command) || !Attach(context)) return false;
       const RenderLayerFrame frame = Frame(context);
@@ -410,13 +414,13 @@ namespace renderlayer {
     const HMODULE module = GetModuleHandleA("RendererDX12.dll");
     if (!module) return false;
     using AddWorld = bool (*)(RendererDX12WorldCallback, void*);
-    using AddDraw = bool (*)(RendererDX12DrawCallback, void*);
     using AddStage = bool (*)(RendererDX12StageCallback, void*);
     const auto addWorld = reinterpret_cast<AddWorld>(GetProcAddress(module, "RendererDX12_AddWorldCallback"));
-    const auto addDraw = reinterpret_cast<AddDraw>(GetProcAddress(module, "RendererDX12_AddDrawCallback"));
+    using AddFilteredDraw = bool (*)(RendererDX12DrawCallback, RendererDX12DrawFilter, void*);
+    const auto addDraw = reinterpret_cast<AddFilteredDraw>(GetProcAddress(module, "RendererDX12_AddFilteredDrawCallback"));
     const auto addStage = reinterpret_cast<AddStage>(GetProcAddress(module, "RendererDX12_AddStageCallback"));
     g_textureSrv = reinterpret_cast<TextureSrvFn>(GetProcAddress(module, "RendererDX12_TextureSrv"));
-    return addWorld && addDraw && addStage && g_textureSrv && addWorld(&WorldStage, nullptr) && addDraw(&DrawStage, nullptr) &&
+    return addWorld && addDraw && addStage && g_textureSrv && addWorld(&WorldStage, nullptr) && addDraw(&DrawStage, &DrawWanted, nullptr) &&
            addStage(&Stage, nullptr);
   }
 }

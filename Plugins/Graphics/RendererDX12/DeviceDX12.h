@@ -11,11 +11,49 @@
 #include "RendererDX12Api.h"
 
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
+
+// Recursive lock taken once per draw call. Windows' locks (std::recursive_mutex through the game's old MSVCP140,
+// critical sections, SRW locks) all go through ntdll's AutoBoost ownership tracking on release, which costs as much
+// as the draw call itself. The lock is all but uncontended (only the map-loading thread competes, during loads), so
+// it is an atomic owner id: free to take and release without contention, and the waiting thread yields its time
+// slice while another holds it.
+class DeviceLockDX12 {
+public:
+  DeviceLockDX12() = default;
+  DeviceLockDX12(const DeviceLockDX12&) = delete;
+  DeviceLockDX12& operator=(const DeviceLockDX12&) = delete;
+  void lock() {
+    const LONG self = static_cast<LONG>(GetCurrentThreadId());
+    if (m_owner == self) {
+      ++m_depth;
+      return;
+    }
+    for (unsigned spins = 0; _InterlockedCompareExchange(&m_owner, self, 0) != 0; ++spins) {
+      if (spins < 64) {
+        YieldProcessor();
+      } else {
+        SwitchToThread();
+      }
+    }
+    m_depth = 1;
+  }
+  void unlock() {
+    if (--m_depth == 0) {
+      _InterlockedExchange(&m_owner, 0);
+    }
+  }
+
+private:
+  // Thread id of the holder, 0 when free. Compared to their own id by other threads, which it never holds for them.
+  volatile LONG m_owner = 0;
+  unsigned m_depth = 0;
+};
 
 class CTextureDX12;
 
@@ -61,7 +99,8 @@ private:
 
 class DeviceDX12 {
 public:
-  static constexpr UINT FrameCount = 2;
+  // Frames in flight: the CPU records one while the GPU runs the others, so neither waits for the other each frame.
+  static constexpr UINT FrameCount = 3;
 
   DeviceDX12() = default;
   ~DeviceDX12();
@@ -72,6 +111,12 @@ public:
   // the DXGI adapter driving that output is used, the default adapter when none matches or it cannot run D3D12.
   HRESULT Initialize(HWND window, UINT width, UINT height, const char* displayDevice);
   void Close();
+  // RENDERERDX12_GPUTIME=1: GPU timestamps at named points of the frame; Present logs the average GPU milliseconds
+  // between consecutive points every few seconds. Without it, Mark does nothing.
+  void Mark(const char* point);
+  // Holds the device lock for a batch of calls: those then nest in it (DeviceLockDX12) instead of taking it each.
+  using Lock = std::unique_lock<DeviceLockDX12>;
+  Lock HoldLock() { return Lock(m_lock); }
   // Resizes the swap chain, the scene and the depth buffer to width x height (all GPU work is finished first). The
   // window must already have its new size; render-target textures and every other resource are kept.
   HRESULT Resize(UINT width, UINT height);
@@ -139,8 +184,15 @@ private:
     ComPtr<ID3D12CommandAllocator> allocator;
     UINT64 fence = 0;
     std::vector<UploadPage> pages;
-    std::vector<ComPtr<ID3D12Resource>> retired;
+    std::vector<GpuResource> retired;
   };
+  // Textures the GPU finished with, kept for reuse by the next texture of the same size and kind: creating and
+  // destroying a committed resource goes to the kernel, and the interface makes and drops textures every frame.
+  std::vector<GpuResource> m_texturePool;
+  void FreeTextureDescriptors(const GpuResource& texture);
+  void DropRetired(Frame& frame);
+  UINT64 PageSize(ID3D12Resource* buffer) const;
+  void ForgetInputBindings();
 
   struct DrawConstants {
     float targetWidth;
@@ -156,6 +208,27 @@ private:
     std::uint32_t textureFactor;
   };
   static_assert(sizeof(DrawConstants) == 24 * 4);
+  // What the command list has bound since it was reset or a callback recorded into it (ForgetInputBindings).
+  struct GpuTimer {
+    static constexpr UINT maxMarks = 16;
+    ComPtr<ID3D12QueryHeap> heap;
+    ComPtr<ID3D12Resource> readback;  // FrameCount * maxMarks timestamps
+    const char* names[FrameCount][maxMarks] = {};
+    UINT marks[FrameCount] = {};
+    UINT64 frequency = 0;
+    double sums[maxMarks] = {};
+    const char* sumNames[maxMarks] = {};
+    UINT frames = 0;
+    ULONGLONG lastLog = 0;
+  };
+  std::unique_ptr<GpuTimer> m_gpuTimer;
+  void CollectGpuTimes(UINT frame);
+  DrawConstants m_boundConstants = {};
+  bool m_constantsBound = false;
+  D3D_PRIMITIVE_TOPOLOGY m_boundTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+  D3D12_GPU_VIRTUAL_ADDRESS m_boundVertexBase = 0;
+  D3D12_GPU_VIRTUAL_ADDRESS m_boundIndexBase = 0;
+  UINT m_boundStride = 0;
 
   HRESULT CreateSizedResources();
   HRESULT CreatePipelineObjects();
@@ -225,7 +298,7 @@ private:
   // The game loads map models on a worker thread (CWorld::LoadDeferredModels), and their textures upload from there
   // while the main thread records the frame. A command list, the upload pages and the descriptor allocators are not
   // thread-safe: every public entry point that touches them holds this. Recursive: they call each other.
-  std::recursive_mutex m_lock;
+  DeviceLockDX12 m_lock;
 };
 
 #endif

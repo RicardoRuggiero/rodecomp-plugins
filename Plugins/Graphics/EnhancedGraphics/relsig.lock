@@ -158,7 +158,7 @@
 ?Upload@TextureCache@@QAEPAVCTexture@@HHPBIHH_N11@Z 67b20febe4a359ea
 ?VisitChildren@UIWindow@@UAEXXZ 3df36258f54d5b76
 ?WaterLevel@GroundGeometry@@QBEMHH@Z 857ad9398501a031
-# source 89bd61f106b46dbf
+# source 448077d846b9c353
 @ ??$?0$$QAH$$Z$$V@?$pair@$$CBHH@std@@QAE@Upiecewise_construct_t@1@V?$tuple@$$QAH@1@V?$tuple@$$V@1@@Z d5d9a958c60b9a03
 @ ??$?0$$QAH$$Z$$V@?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@QAE@Upiecewise_construct_t@1@V?$tuple@$$QAH@1@V?$tuple@$$V@1@@Z 602195c71cb1e9ee
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
@@ -1193,7 +1193,7 @@
 @ ?DefaultSettings@enhanced@@YA_NAAUSettings@1@@Z 0b8f2e0a153ba0cc
 @ ?Dot@windows@enhanced@@YAMUVec@12@0@Z b5d447eb7acfa1c4
 @ ?DrawPrecipitation@enhanced@@YAXABVCView@@@Z 45a6fac5152ff88c
-@ ?DrawShadows@enhanced@@YA_NABURenderLayerFrame@@ABUShadowView@1@ABUShadowCasters@1@@Z 6cac4982ecfe2fe9
+@ ?DrawShadows@enhanced@@YA_NABURenderLayerFrame@@ABUShadowView@1@ABUShadowCasters@1@@Z f81789a8dc2ce249
 @ ?DrawSpriteShadows@enhanced@@YAXABURenderLayerFrame@@ABUShadowView@1@ABUShadowCasters@1@@Z 0238902c8ce23b65
 @ ?DrawWaterQuad@enhanced@@YA_NABURenderLayerDraw@@ABUWaterFrame@1@PBUWaterVertex@1@@Z 65dbe00200de1846
 @ ?DrawWindows@windows@enhanced@@YAXABURenderLayerFrame@@ABUShadowView@2@ABV?$vector@PBUWindow@windows@enhanced@@V?$allocator@PBUWindow@windows@enhanced@@@std@@@std@@PBMM@Z 55cce6ba769d3f59

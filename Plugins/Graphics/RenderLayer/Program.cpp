@@ -484,6 +484,15 @@ resource_view RenderLayer_TargetTexture(const RenderLayerFrame& frame, RenderLay
   return target->srv;
 }
 
+void RenderLayer_MarkGpu(const RenderLayerFrame& frame, const char* point) {
+  using MarkGpu = void (*)(const char*);
+  static const MarkGpu mark = [] {
+    const HMODULE module = GetModuleHandleA("RendererDX12.dll");
+    return module ? reinterpret_cast<MarkGpu>(GetProcAddress(module, "RendererDX12_MarkGpu")) : nullptr;
+  }();
+  if (mark && frame.device->get_api() == reshade::api::device_api::d3d12) mark(point);
+}
+
 void RenderLayer_CopyTargetTo(const RenderLayerFrame& frame, RenderLayerTarget* source, RenderLayerTarget* destination) {
   const resource resources[] = {source->texture, destination->texture};
   const resource_usage before[] = {source->readable ? resource_usage::shader_resource : resource_usage::render_target,

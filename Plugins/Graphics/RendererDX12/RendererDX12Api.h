@@ -35,10 +35,15 @@ RENDERERDX12_API long RendererDX12_Resize(CRenderSystemBase* renderSystem, unsig
 extern "C" RENDERERDX12_API bool RendererDX12_AddWorldCallback(RendererDX12WorldCallback callback, void* user);
 extern "C" RENDERERDX12_API void RendererDX12_RemoveWorldCallback(RendererDX12WorldCallback callback, void* user);
 extern "C" RENDERERDX12_API bool RendererDX12_AddDrawCallback(RendererDX12DrawCallback callback, void* user);
+// (1.7.0) A draw callback with a filter: it runs only for commands the filter accepts, and a command no callback's
+// filter accepts costs nothing.
+extern "C" RENDERERDX12_API bool RendererDX12_AddFilteredDrawCallback(RendererDX12DrawCallback callback, RendererDX12DrawFilter filter, void* user);
 extern "C" RENDERERDX12_API void RendererDX12_RemoveDrawCallback(RendererDX12DrawCallback callback, void* user);
 extern "C" RENDERERDX12_API bool RendererDX12_AddStageCallback(RendererDX12StageCallback callback, void* user);
 extern "C" RENDERERDX12_API void RendererDX12_RemoveStageCallback(RendererDX12StageCallback callback, void* user);
 extern "C" RENDERERDX12_API bool RendererDX12_TextureSrv(const void* texture, D3D12_CPU_DESCRIPTOR_HANDLE* srv);
+// (1.7.0) A GPU timestamp named `point` in the frame being recorded (RENDERERDX12_GPUTIME=1); nothing otherwise.
+extern "C" RENDERERDX12_API void RendererDX12_MarkGpu(const char* point);
 
 #ifdef RENDERERDX12_EXPORTS
 // RendererDX12 internals: RenderSystemDX12 publishes its device, DeviceDX12::Present runs the frame callbacks,
@@ -58,6 +63,8 @@ void RunWorldCallbacksDX12(const RendererDX12WorldContext& context);
 bool HasStageCallbacksDX12();
 void RunStageCallbacksDX12(const RendererDX12WorldContext& context, unsigned stage);
 bool HasDrawCallbacksDX12();
+// False when every draw callback has a filter and none wants this command: the callbacks are then not run.
+bool DrawWantedDX12(const void* command);
 bool RunDrawCallbacksDX12(const RendererDX12WorldContext& context, const RendererDX12Draw& draw);
 #endif
 
