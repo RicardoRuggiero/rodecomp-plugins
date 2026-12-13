@@ -41,7 +41,8 @@
 ?Width@CTexture@@UAEIXZ 14f7f5722e261c4a
 ?Write@CFile@@QAE_NPBXI@Z 87fefc0dddbbcd29
 ?WriteOptionInteger@CSession@@QAEXAAVCFile@@PBDH@Z f4467a057e133eba
-# source 8c17537feb2a3fb9
+# source 6a57f439709f934b
+@ ??$?0$$V@?$_Compressed_pair@U?$default_delete@UGpuTimer@DeviceDX12@@@std@@PAUGpuTimer@DeviceDX12@@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 6c36e2d8d3aa11d5
 @ ??$?0$$V@?$_Compressed_pair@U?$default_delete@VCTextureDX12@@@std@@PAVCTextureDX12@@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 6c36e2d8d3aa11d5
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -1972,12 +1973,12 @@
 @ _RendererDX12_AddFilteredDrawCallback 3c0dee0e0e77227c
 @ _RendererDX12_AddStageCallback 33961a903e47daae
 @ _RendererDX12_AddWorldCallback bbaf2f8349db0a03
-@ _RendererDX12_MarkGpu 47da6574b9450c2d
+@ _RendererDX12_MarkGpu 72d9262500c51064
 @ _RendererDX12_RemoveDrawCallback 4910a3be2fa303c1
 @ _RendererDX12_RemoveStageCallback da81d8be92aacc5f
 @ _RendererDX12_RemoveWorldCallback f5ca9e8f9015cbfd
 @ _RendererDX12_TextureSrv ef0be4c41015c5d3
-@ _RoPlugin_Init 806d5b5b00a6a3e8
+@ _RoPlugin_Init d3e8f9f889f80aa8
 @ _RtlSecureZeroMemory 6e3beda188c0c49e
 @ __InlineInterlockedExchange64 320975ae4f52d11e
 @ __InlineInterlockedExchangeAdd64 386e64c17b17dec3
@@ -2136,7 +2137,7 @@
 @ static:?FtoDW@?A@@YAKM@Z 93e56a5b52f24625
 @ static:?GetOptionInteger@SessionDX12@?A@@QAEHPBDH@Z a6755f7e12708a14
 @ static:?HeapProperties@?A@@YA?AUD3D12_HEAP_PROPERTIES@@W4D3D12_HEAP_TYPE@@@Z 2674e6db483adfb4
-@ static:?Initialize@RenderSystemHolderDX12@?A@@QAEJHPAUHWND__@@@Z 92b22d64af156f7d
+@ static:?Initialize@RenderSystemHolderDX12@?A@@QAEJHPAUHWND__@@@Z 9a926f65b4e7106d
 @ static:?IsDX9Family@?A@@YA_NH@Z 7b324ab5ed0ae09d
 @ static:?IsRenderSystemKey@?A@@YA_NPBD@Z 8783992ee1fd868c
 @ static:?Lerp@?A@@YAIIIM@Z 6ace1cbab6c4e3fc

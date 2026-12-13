@@ -6,7 +6,7 @@
 ?DrawShadow@CRenderObject@@QAEXHM@Z 81064fdb831fed85
 ?Get@ServiceOptions@@SA_NH@Z 653216127b78a451
 ?Lightmap@CGndRes@@QBEXHPAE@Z 6db75bacf0777150
-# source d44ea1edcd4ac4d4
+# source b56c4a189d2bb0f6
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
 @ ??$?0AAPAUShadowBatch@enhanced@@AAPAU01@$0A@@?$pair@PAUShadowBatch@enhanced@@PAU12@@std@@QAE@AAPAUShadowBatch@enhanced@@0@Z be5f43db2daf3062
@@ -261,7 +261,7 @@
 @ ??_H@YGXPAXIIP6EPAX0@Z@Z d73ec0f7fa80cd8f
 @ ??__Finstance@?1??conv_error_category@jsoncons@@YAABVerror_category@std@@XZ@YAXXZ a1e928dac7d269cb
 @ ?BeginShadowFrame@enhanced@@YAXXZ ca1754b86395ba9b
-@ ?DrawShadows@enhanced@@YA_NABURenderLayerFrame@@ABUShadowView@1@ABUShadowCasters@1@@Z eb0b757493ab190d
+@ ?DrawShadows@enhanced@@YA_NABURenderLayerFrame@@ABUShadowView@1@ABUShadowCasters@1@@Z 53de5bf05bd1fc60
 @ ?DrawSpriteShadows@enhanced@@YAXABURenderLayerFrame@@ABUShadowView@1@ABUShadowCasters@1@@Z a338e0b58e9f2668
 @ ?FinishShadowFrame@enhanced@@YAXABVCView@@QBMM@Z 40b240576ac3de71
 @ ?ForgetShadowWorld@enhanced@@YAXXZ 72f55f9553b30c74

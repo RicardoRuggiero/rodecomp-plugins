@@ -11,7 +11,7 @@
 ?DrawLightmappedPrimitive@CRendererDX9@@UAEXPAULightmappedPrimitive@@@Z 536c682d78f7142f
 ?DrawPrimitive@CRendererDX9@@UAEXPAURenderCommand@@@Z 58dcbd93ff03efc4
 ?DrawQueues@CRendererDX9@@QAEXXZ a07c3cbc3e77614b
-# source 8a5f51d41e3d69ba
+# source bbe8380ab962f8b5
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@U?$pair@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@I@std@@@std@@V?$_Vector_val@U?$_Simple_types@U?$pair@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@I@std@@@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@UBinding@RenderLayerProgram@@@std@@V?$_Vector_val@U?$_Simple_types@UBinding@RenderLayerProgram@@@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -1646,7 +1646,7 @@
 @ static:??__Fg_state@?A@renderlayer@@YAXXZ 9bb409e79df41ae9
 @ static:??__Fg_world@?A@@YAXXZ 9053f13dc165642a
 @ static:?Attach@?A@renderlayer@@YA_NABURendererDX12WorldContext@@@Z 7d279f3807ac6c2d
-@ static:?Begin@?A@renderlayer@@YA_NABURenderLayerFrame@@@Z 81165eebf01ffb04
+@ static:?Begin@?A@renderlayer@@YA_NABURenderLayerFrame@@@Z ddc292e472b88635
 @ static:?BeginDraw@?A@renderlayer@@YA_NABURenderLayerFrame@@@Z 6d4e3ba709d42694
 @ static:?BeginSceneDepth@?A@renderlayer@@YA_NPAUIDirect3DDevice9@@@Z 9b24f0012b843063
 @ static:?BeginWorld@?A@renderlayer@@YA_NABURenderLayerFrame@@@Z 02765f89f9fb3644
@@ -1664,7 +1664,7 @@
 @ static:?CopyTarget@?A@renderlayer@@YA_NABURenderLayerFrame@@Uresource@api@reshade@@@Z fe0e6d5ed2c24719
 @ static:?CreateRendererDetour@HolderHook@?A@@QAEPAVCRenderer@@XZ 1745a37deb6ab0db
 @ static:?Destroy@?A@renderlayer@@YAXAAUUpload@12@@Z 5a607682abf37546
-@ static:?Draw@?A@renderlayer@@YA_NABURenderLayerFrame@@PBXII@Z dcb4486925f1e196
+@ static:?Draw@?A@renderlayer@@YA_NABURenderLayerFrame@@PBXII@Z d3f1fc84bb74c961
 @ static:?DrawAlphaQueuesDetour@RendererHook@?A@renderlayer@@QAEXXZ bc1c7c82189e0db9
 @ static:?DrawAuxiliaryDetour@RendererHook@?A@renderlayer@@QAEXPAULightmappedCommand@@@Z a00651c260cf810c
 @ static:?DrawAuxiliaryQueueDetour@RendererHook@?A@renderlayer@@QAEXXZ b0855375314e2d16
