@@ -79,7 +79,7 @@ public:
   // Copies the scene into the swap chain, presents, and starts recording the next frame.
   HRESULT Present();
   // Executes everything recorded so far and waits for the GPU.
-  void Flush();
+  bool Flush();
 
   // nullptr: the scene (the game's back buffer, with depth); otherwise a render-target texture, without depth.
   RENDERERDX12_API void SetRenderTarget(GpuResource* target);
@@ -162,9 +162,10 @@ private:
   ID3D12PipelineState* Pipeline(std::uint32_t key);
   Allocation Allocate(UINT64 size, UINT64 alignment);
   void Transition(GpuResource& resource, D3D12_RESOURCE_STATES state);
-  void BeginRecording();
-  void Submit();
-  void WaitForFence(UINT64 value);
+  bool CheckGpu(const char* operation, HRESULT result);
+  bool BeginRecording();
+  bool Submit();
+  bool WaitForFence(UINT64 value);
   // Once the GPU stops answering (a driver reset: Windows event 153 from nvlddmkm, or a removed device), logs the
   // reason and, with DRED, the last commands the GPU ran and the faulting address. Further frames are not drawn.
   void ReportDeviceLost(const char* where, HRESULT result);

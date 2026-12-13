@@ -121,11 +121,6 @@ struct RenderLayerProgram {
   std::vector<std::pair<std::string, uint32_t>> uniforms;
   unsigned uniformSize = 0;
   std::vector<sampler> samplers;
-  // Outside Direct3D 9: the texture views last pushed, to skip a push that would bind the same ones again.
-  command_list* lastList = nullptr;
-  unsigned lastSerial = 0;
-  uint32_t lastSlots = 0;
-  resource_view lastViews[16] = {};
 };
 
 namespace {
@@ -411,7 +406,10 @@ void RenderLayer_BindPassTo(const RenderLayerProgram* program, const RenderLayer
 
 void RenderLayer_BindTextures(const RenderLayerProgram* program, const RenderLayerFrame& frame, unsigned pass, const resource_view* textures) {
   const RenderLayerProgram::Pass& p = program->passes[pass];
-  if (!p.slots) return;
+  if (!p.slots) {
+    if (!program->d3d9) frame.backend->bindViews(program->layout, nullptr, 0);
+    return;
+  }
   if (program->d3d9) {
     sampler_with_resource_view views[16] = {};
     for (const auto& b : p.bindings) views[b.slot] = {program->samplers[b.sampler], textures[b.texture]};
@@ -423,18 +421,7 @@ void RenderLayer_BindTextures(const RenderLayerProgram* program, const RenderLay
     for (uint32_t slot = 0; slot < p.slots; ++slot) views[slot] = frame.backend->nullTexture;
     for (const auto& b : p.bindings)
       if (textures[b.texture] != 0) views[b.slot] = textures[b.texture];
-    // The same views as the last push on this list with this layout are still bound: a push allocates transient
-    // descriptors under a lock and copies them, which the shadow casters would otherwise do once per batch.
-    auto* mutableProgram = const_cast<RenderLayerProgram*>(program);
-    if (mutableProgram->lastList == frame.list && mutableProgram->lastSlots == p.slots &&
-        std::memcmp(mutableProgram->lastViews, views, sizeof(resource_view) * p.slots) == 0 && *frame.backend->bindSerial == mutableProgram->lastSerial)
-      return;
-    frame.list->push_descriptors(shader_stage::vertex | shader_stage::pixel, program->layout, 2,
-                                 descriptor_table_update{{}, 0, 0, p.slots, descriptor_type::texture_shader_resource_view, views});
-    mutableProgram->lastList = frame.list;
-    mutableProgram->lastSlots = p.slots;
-    std::memcpy(mutableProgram->lastViews, views, sizeof(resource_view) * p.slots);
-    mutableProgram->lastSerial = *frame.backend->bindSerial;
+    frame.backend->bindViews(program->layout, views, p.slots);
   }
 }
 
@@ -449,7 +436,10 @@ RenderLayerTarget* RenderLayer_CreateTarget(device* device, unsigned width, unsi
   target->format = format;
   const resource_desc desc(width, height, 1, 1, format, 1, memory_heap::default_,
                            resource_usage::render_target | resource_usage::shader_resource | resource_usage::copy_source | resource_usage::copy_dest);
-  if (!device->create_resource(desc, nullptr, resource_usage::shader_resource, &target->texture) ||
+  const bool farClear = depth && device->get_api() == device_api::d3d12;
+  const bool created = farClear ? renderlayer::CreateFarTargetDX12(device, desc, resource_usage::shader_resource, &target->texture)
+                                : device->create_resource(desc, nullptr, resource_usage::shader_resource, &target->texture);
+  if (!created ||
       !device->create_resource_view(target->texture, resource_usage::render_target, resource_view_desc(format), &target->rtv) ||
       !device->create_resource_view(target->texture, resource_usage::shader_resource, resource_view_desc(format), &target->srv)) {
     RenderLayer_DestroyTarget(device, target.release());
@@ -462,8 +452,10 @@ RenderLayerTarget* RenderLayer_CreateTarget(device* device, unsigned width, unsi
     // Direct3D 9 makes a depth buffer that is not a texture a surface.
     const resource_desc surfaceDesc(resource_type::surface, width, height, 1, 1, target->depthFormat, 1, memory_heap::default_,
                                     resource_usage::depth_stencil);
-    if (!device->create_resource(device->get_api() == device_api::d3d9 ? surfaceDesc : depthDesc, nullptr, resource_usage::depth_stencil_write,
-                                 &target->depth) ||
+    const bool depthCreated = farClear ? renderlayer::CreateFarTargetDX12(device, depthDesc, resource_usage::depth_stencil_write, &target->depth)
+                                       : device->create_resource(device->get_api() == device_api::d3d9 ? surfaceDesc : depthDesc,
+                                                                 nullptr, resource_usage::depth_stencil_write, &target->depth);
+    if (!depthCreated ||
         !device->create_resource_view(target->depth, resource_usage::depth_stencil, resource_view_desc(target->depthFormat), &target->dsv)) {
       RenderLayer_DestroyTarget(device, target.release());
       return nullptr;
@@ -523,6 +515,7 @@ bool RenderLayer_UploadBuffer(const RenderLayerFrame& frame, RenderLayerBuffer* 
 void RenderLayer_DrawBuffer(const RenderLayerFrame& frame, const RenderLayerBuffer* buffer, unsigned stride, unsigned firstVertex,
                             unsigned vertexCount) {
   if (buffer->buffer == 0 || vertexCount == 0) return;
+  if (frame.backend->viewsFailed && *frame.backend->viewsFailed) return;
   const uint64_t offset = 0;
   frame.list->bind_vertex_buffers(0, 1, &buffer->buffer, &offset, &stride);
   frame.list->draw(vertexCount, 1, firstVertex, 0);

@@ -518,9 +518,10 @@ HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetH
   if (FAILED(hr)) return hr;
 
   m_frame = 0;
-  BeginRecording();
+  if (!BeginRecording()) return DXGI_ERROR_DEVICE_REMOVED;
   const std::uint32_t white = 0xFFFFFFFFu;
   UploadTexture(m_white, &white, 1, 0, 0, 1, 1);
+  if (m_lost) return DXGI_ERROR_DEVICE_REMOVED;
   Clear(true, true, 0xFF000000u);
 
   // DeviceOwnerDX9::SetInitialStates: the game relies on these instead of the D3D9 defaults.
@@ -560,12 +561,11 @@ HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetH
 
 void DeviceDX12::Close() {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
-  if (m_device && m_queue && m_fence) {
+  if (!m_lost && m_device && m_queue && m_fence && m_fenceEvent) {
     // The list is open (BeginRecording) after a successful Initialize; drain it before teardown.
     m_list->Close();
     ++m_fenceValue;
-    m_queue->Signal(m_fence.Get(), m_fenceValue);
-    WaitForFence(m_fenceValue);
+    if (CheckGpu("signalling shutdown", m_queue->Signal(m_fence.Get(), m_fenceValue))) WaitForFence(m_fenceValue);
   }
 
   m_pipelines.clear();
@@ -599,6 +599,7 @@ void DeviceDX12::Close() {
   m_device.Reset();
   m_factory.Reset();
   m_fenceValue = 0;
+  m_lost = false;
 }
 
 HRESULT DeviceDX12::CreateSizedResources() {
@@ -647,13 +648,13 @@ HRESULT DeviceDX12::CreateSizedResources() {
 
 HRESULT DeviceDX12::Resize(UINT targetWidth, UINT targetHeight) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return DXGI_ERROR_DEVICE_REMOVED;
   if (!m_swapChain || targetWidth == 0 || targetHeight == 0) {
     return E_INVALIDARG;
   }
 
   // Everything recorded so far runs at the old size; then no command list references the old buffers.
-  Submit();
-  WaitForFence(m_fenceValue);
+  if (!Submit() || !WaitForFence(m_fenceValue)) return DXGI_ERROR_DEVICE_REMOVED;
   for (Frame& frame : m_frames) {
     frame.retired.clear();
   }
@@ -678,7 +679,8 @@ HRESULT DeviceDX12::Resize(UINT targetWidth, UINT targetHeight) {
     hr = CreateSizedResources();
   }
   m_frame = m_swapChain->GetCurrentBackBufferIndex() % FrameCount;
-  BeginRecording();
+  if (!CheckGpu("resizing the scene", hr)) return hr;
+  if (!BeginRecording()) return DXGI_ERROR_DEVICE_REMOVED;
   return hr;
 }
 
@@ -841,10 +843,11 @@ DeviceDX12::Allocation DeviceDX12::Allocate(UINT64 size, UINT64 alignment) {
   page.size = std::max(uploadPageSize, (size + alignment + 0xFFFF) & ~UINT64(0xFFFF));
   D3D12_HEAP_PROPERTIES uploadHeap = HeapProperties(D3D12_HEAP_TYPE_UPLOAD);
   D3D12_RESOURCE_DESC desc = BufferDesc(page.size);
-  m_device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&page.buffer));
+  if (!CheckGpu("allocating upload memory", m_device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &desc,
+                 D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&page.buffer)))) return {};
   D3D12_RANGE noRead = {0, 0};
   void* cpu = nullptr;
-  page.buffer->Map(0, &noRead, &cpu);
+  if (!CheckGpu("mapping upload memory", page.buffer->Map(0, &noRead, &cpu))) return {};
   page.cpu = static_cast<std::uint8_t*>(cpu);
   page.gpu = page.buffer->GetGPUVirtualAddress();
   page.used = size;  // a fresh page starts at offset 0, which satisfies every alignment
@@ -866,11 +869,17 @@ void DeviceDX12::Transition(GpuResource& resource, D3D12_RESOURCE_STATES next) {
   }
 }
 
-void DeviceDX12::BeginRecording() {
+bool DeviceDX12::CheckGpu(const char* operation, HRESULT result) {
+  if (SUCCEEDED(result)) return true;
+  const HRESULT reason = m_device->GetDeviceRemovedReason();
+  ReportDeviceLost(operation, FAILED(reason) ? reason : result);
+  return false;
+}
+
+bool DeviceDX12::BeginRecording() {
   Frame& frame = m_frames[m_frame];
-  WaitForFence(frame.fence);
-  frame.allocator->Reset();
-  m_list->Reset(frame.allocator.Get(), nullptr);
+  if (!WaitForFence(frame.fence) || !CheckGpu("resetting the allocator", frame.allocator->Reset()) ||
+      !CheckGpu("resetting the command list", m_list->Reset(frame.allocator.Get(), nullptr))) return false;
   for (UploadPage& page : frame.pages) {
     page.used = 0;
   }
@@ -884,32 +893,42 @@ void DeviceDX12::BeginRecording() {
   ID3D12DescriptorHeap* heaps[] = {m_gpuSrvHeap.Get()};
   m_list->SetDescriptorHeaps(1, heaps);
   m_list->SetGraphicsRootSignature(m_rootSignature.Get());
+  return true;
 }
 
-void DeviceDX12::Submit() {
-  m_list->Close();
+bool DeviceDX12::Submit() {
+  if (m_lost || !CheckGpu("closing the command list", m_list->Close())) return false;
   ID3D12CommandList* lists[] = {m_list.Get()};
   m_queue->ExecuteCommandLists(1, lists);
   ++m_fenceValue;
-  m_queue->Signal(m_fence.Get(), m_fenceValue);
+  if (!CheckGpu("signalling the GPU fence", m_queue->Signal(m_fence.Get(), m_fenceValue))) return false;
   m_frames[m_frame].fence = m_fenceValue;
+  return true;
 }
 
-void DeviceDX12::WaitForFence(UINT64 value) {
-  if (m_fence->GetCompletedValue() < value) {
-    m_fence->SetEventOnCompletion(value, m_fenceEvent);
-    // A lost device never signals; a fence value of UINT64_MAX is how D3D12 reports it.
-    if (WaitForSingleObject(m_fenceEvent, 5000) == WAIT_TIMEOUT || m_fence->GetCompletedValue() == UINT64_MAX) {
-      ReportDeviceLost("waiting for the GPU", m_device->GetDeviceRemovedReason());
+bool DeviceDX12::WaitForFence(UINT64 value) {
+  if (m_lost) return false;
+  UINT64 done = m_fence->GetCompletedValue();
+  if (done < value) {
+    if (!CheckGpu("arming the GPU fence", m_fence->SetEventOnCompletion(value, m_fenceEvent))) return false;
+    for (;;) {
+      const DWORD wait = WaitForSingleObject(m_fenceEvent, 5000);
+      if (wait == WAIT_FAILED) return CheckGpu("waiting for the GPU", HRESULT_FROM_WIN32(GetLastError()));
+      done = m_fence->GetCompletedValue();
+      if (wait != WAIT_TIMEOUT || done >= value) break;
+      // Slow work is not removal. Keep the same event armed and all referenced resources alive.
+      if (!CheckGpu("waiting for the GPU", m_device->GetDeviceRemovedReason())) return false;
     }
   }
+  // Removal reports UINT64_MAX even on the first poll. A wakeup alone never authorizes reuse.
+  if (done == UINT64_MAX) return CheckGpu("waiting for the GPU", DXGI_ERROR_DEVICE_REMOVED);
+  if (done < value) return CheckGpu("waiting for the GPU", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+  return true;
 }
 
-void DeviceDX12::Flush() {
+bool DeviceDX12::Flush() {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
-  Submit();
-  WaitForFence(m_fenceValue);
-  BeginRecording();
+  return Submit() && BeginRecording();
 }
 
 HRESULT DeviceDX12::Present() {
@@ -919,13 +938,14 @@ HRESULT DeviceDX12::Present() {
   }
   // Dependent plugins draw over the finished frame (scene and HUD) before it is copied to the swap chain.
   RunFrameCallbacksDX12(*this);
+  if (m_lost) return DXGI_ERROR_DEVICE_REMOVED;
   const UINT index = m_swapChain->GetCurrentBackBufferIndex();
   GpuResource& backBuffer = m_backBuffers[index];
   Transition(m_scene, D3D12_RESOURCE_STATE_COPY_SOURCE);
   Transition(backBuffer, D3D12_RESOURCE_STATE_COPY_DEST);
   m_list->CopyResource(backBuffer.resource.Get(), m_scene.resource.Get());
   Transition(backBuffer, D3D12_RESOURCE_STATE_PRESENT);
-  Submit();
+  if (!Submit()) return DXGI_ERROR_DEVICE_REMOVED;
 
   // ALLOW_TEARING is only valid with sync interval 0 and not in exclusive fullscreen (this renderer never enters it).
   const HRESULT hr = m_uncapped ? m_swapChain->Present(0, m_swapChainFlags ? DXGI_PRESENT_ALLOW_TEARING : 0)
@@ -935,7 +955,7 @@ HRESULT DeviceDX12::Present() {
     ReportDeviceLost("presenting", hr == DXGI_ERROR_DEVICE_REMOVED ? m_device->GetDeviceRemovedReason() : hr);
     return hr;
   }
-  BeginRecording();
+  if (!BeginRecording()) return DXGI_ERROR_DEVICE_REMOVED;
   return hr;
 }
 
@@ -1004,6 +1024,7 @@ void DeviceDX12::ReportDeviceLost(const char* where, HRESULT result) {
 
 void DeviceDX12::SetRenderTarget(GpuResource* target) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return;
   if (target == &m_scene) {
     target = nullptr;
   }
@@ -1040,6 +1061,7 @@ void DeviceDX12::BindTarget() {
 
 void DeviceDX12::Clear(bool color, bool depth, DWORD argb) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return;
   BindTarget();
   if (color) {
     GpuResource& target = m_target ? *m_target : m_scene;
@@ -1062,6 +1084,7 @@ GpuResource* DeviceDX12::Bound(UINT stage) {
 void DeviceDX12::Draw(D3DPRIMITIVETYPE type, UINT primitiveCount, const void* vertices, UINT vertexCount, UINT stride, const std::uint16_t* indices,
                       UINT indexCount, bool lightmapped) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return;
   if (primitiveCount == 0 || vertexCount == 0) {
     return;
   }
@@ -1172,7 +1195,7 @@ void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void
   // Descriptors first: running out flushes, which recycles this frame's upload memory.
   if (m_gpuSrvUsed < 2 || m_tableTextures[0] != texture0 || m_tableTextures[1] != texture1) {
     if (m_gpuSrvUsed + 2 > gpuSrvPerFrame) {
-      Flush();
+      if (!Flush()) return;
     }
     const UINT base = m_frame * gpuSrvPerFrame + m_gpuSrvUsed;
     D3D12_CPU_DESCRIPTOR_HANDLE destination = m_gpuSrvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -1205,6 +1228,7 @@ void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void
 
   const UINT vertexBytes = vertexCount * stride;
   const Allocation vertexMemory = Allocate(vertexBytes, 16);
+  if (!vertexMemory.cpu) return;
   std::memcpy(vertexMemory.cpu, vertices, vertexBytes);
   const D3D12_VERTEX_BUFFER_VIEW vertexView = {vertexMemory.gpu, vertexBytes, stride};
   m_list->IASetVertexBuffers(0, 1, &vertexView);
@@ -1212,6 +1236,7 @@ void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void
   if (indices) {
     const UINT indexBytes = count * sizeof(std::uint16_t);
     const Allocation indexMemory = Allocate(indexBytes, 4);
+    if (!indexMemory.cpu) return;
     std::memcpy(indexMemory.cpu, indices, indexBytes);
     const D3D12_INDEX_BUFFER_VIEW indexView = {indexMemory.gpu, (indexBytes + 3) & ~3u, DXGI_FORMAT_R16_UINT};
     m_list->IASetIndexBuffer(&indexView);
@@ -1223,6 +1248,7 @@ void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void
 
 void DeviceDX12::RunWorldCallbacks() {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return;
   if (!HasWorldCallbacksDX12()) {
     return;
   }
@@ -1234,6 +1260,7 @@ void DeviceDX12::RunWorldCallbacks() {
 
 void DeviceDX12::RunStageCallbacks(unsigned stage) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return;
   if (!HasStageCallbacksDX12()) {
     return;
   }
@@ -1244,6 +1271,7 @@ void DeviceDX12::RunStageCallbacks(unsigned stage) {
 
 D3D12_CPU_DESCRIPTOR_HANDLE DeviceDX12::TextureSrv(CTextureDX12* texture) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return {};
   GpuResource* resource = texture ? texture->Resource() : nullptr;
   if (!resource || !resource->resource) resource = &m_white;
   Transition(*resource, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -1254,6 +1282,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE DeviceDX12::TextureSrv(CTextureDX12* texture) {
 
 bool DeviceDX12::RunDrawCallbacks(const void* command) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return false;
   if (!HasDrawCallbacksDX12() || m_target) {
     return false;
   }
@@ -1299,6 +1328,7 @@ void DeviceDX12::Rebind() {
 
 void DeviceDX12::Blit(GpuResource& source, const RECT& from, const RECT& to) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return;
   struct Vertex {
     float x, y, z, rhw;
     DWORD diffuse, specular;
@@ -1353,11 +1383,14 @@ UINT DeviceDX12::AllocateDescriptor(std::vector<UINT>& free, UINT& next, UINT ca
 
 bool DeviceDX12::CreateTexture(UINT textureWidth, UINT textureHeight, bool renderTarget, GpuResource& output) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return false;
   D3D12_HEAP_PROPERTIES defaultHeap = HeapProperties(D3D12_HEAP_TYPE_DEFAULT);
   D3D12_RESOURCE_DESC desc = TextureDesc(textureWidth, textureHeight, colorFormat,
                                          renderTarget ? D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET : D3D12_RESOURCE_FLAG_NONE);
+  // Startup and ClearDepth use opaque black; world fog can still override it. Offscreen targets clear to zero.
   D3D12_CLEAR_VALUE clear = {};
   clear.Format = colorFormat;
+  if (&output == &m_scene) clear.Color[3] = 1.0f;
   ComPtr<ID3D12Resource> resource;
   if (FAILED(m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON,
                                                renderTarget ? &clear : nullptr, IID_PPV_ARGS(&resource)))) {
@@ -1410,11 +1443,13 @@ void DeviceDX12::ReleaseTexture(GpuResource& texture) {
 
 void DeviceDX12::UploadTexture(GpuResource& texture, const std::uint32_t* pixels, UINT pitchPixels, UINT x, UINT y, UINT copyWidth, UINT copyHeight) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return;
   if (!texture.resource || copyWidth == 0 || copyHeight == 0) {
     return;
   }
   const UINT rowPitch = (copyWidth * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
   const Allocation memory = Allocate(UINT64(rowPitch) * copyHeight, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+  if (!memory.cpu) return;
   for (UINT row = 0; row < copyHeight; ++row) {
     std::memcpy(memory.cpu + SIZE_T(row) * rowPitch, pixels + SIZE_T(row) * pitchPixels, copyWidth * 4);
   }
@@ -1433,6 +1468,7 @@ void DeviceDX12::UploadTexture(GpuResource& texture, const std::uint32_t* pixels
 
 void DeviceDX12::CopyTexture(GpuResource& destination, GpuResource& source) {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return;
   if (!destination.resource || !source.resource || &destination == &source) {
     return;
   }
@@ -1454,6 +1490,7 @@ void DeviceDX12::CopyTexture(GpuResource& destination, GpuResource& source) {
 
 std::vector<std::uint32_t> DeviceDX12::ReadScene() {
   const std::lock_guard<std::recursive_mutex> lock(m_lock);
+  if (m_lost) return {};
   const UINT rowPitch = (width * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
   D3D12_HEAP_PROPERTIES readbackHeap = HeapProperties(D3D12_HEAP_TYPE_READBACK);
   D3D12_RESOURCE_DESC desc = BufferDesc(UINT64(rowPitch) * height);
@@ -1472,7 +1509,7 @@ std::vector<std::uint32_t> DeviceDX12::ReadScene() {
   source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
   Transition(m_scene, D3D12_RESOURCE_STATE_COPY_SOURCE);
   m_list->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
-  Flush();
+  if (!Flush()) return {};
 
   std::vector<std::uint32_t> pixels(SIZE_T(width) * height);
   const D3D12_RANGE range = {0, SIZE_T(desc.Width)};
