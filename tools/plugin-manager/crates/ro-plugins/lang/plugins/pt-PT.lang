@@ -727,6 +727,9 @@ Fonts.Height.label=Altura
 Fonts.Height.description=Altura da letra ou altura da linha em píxeis, conforme escolhido acima.
 Fonts.HeightOffset.label=Desvio de altura
 Fonts.HeightOffset.description=Somado à altura de todos os tipos de letra.
+# FixNameBalloonFps
+FixNameBalloonFps.description=Impede que o nome mostrado sobre a personagem sob o rato seja reconstruído e redesenhado em cada fotograma: só é redesenhado quando o texto, a cor ou o ícone mudam.
+
 Fonts.HeightMin.label=Altura de célula mínima
 Fonts.HeightMin.description=A menor altura de linha, 0 para nenhuma.
 Fonts.HeightMax.label=Altura de célula máxima
@@ -1187,6 +1190,9 @@ FastObsoleteCheck.description=Inicia o jogo vários segundos mais depressa: a ve
 LuaFiles.description=Base para plugins que carregam ficheiros Lua extra: permite-lhes substituir um ficheiro Lua que o cliente carrega por outro, carregar mais ficheiros logo a seguir ou ignorar uma falha ao carregar um ficheiro.
 
 # LuaOverrides
+# ActorLookup
+ActorLookup.description=Mantém o jogo rápido em multidões: encontrar uma personagem ou monstro pelo id já não percorre todos à sua volta, e descobrir que sprite uma personagem mostra (montada, traje) leva uma verificação em vez de várias. O jogo faz ambas as coisas para todos à sua volta em cada fotograma. Nada muda no ecrã.
+
 LuaOverrides.description=Carrega os ficheiros Lua de substituição do llchrisll (ou os seus): substitui alguns ficheiros Lua do cliente e carrega outros logo a seguir aos originais que estendem. Os ficheiros não estão incluídos.
 LuaOverrides.Replace.label=Ficheiros substituídos
 LuaOverrides.Replace.description=Original=Substituto, ambos dentro de Lua Files\\ sem extensão: o substituto é carregado no lugar.

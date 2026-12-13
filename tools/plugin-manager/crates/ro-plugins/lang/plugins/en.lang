@@ -727,6 +727,9 @@ Fonts.Height.label=Height
 Fonts.Height.description=Letter height or line height in pixels, as picked above.
 Fonts.HeightOffset.label=Height offset
 Fonts.HeightOffset.description=Added to every font height.
+# FixNameBalloonFps
+FixNameBalloonFps.description=Stops the name shown over the character under the mouse from being rebuilt and redrawn on every frame: it is redrawn only when its text, colour or icon changes.
+
 Fonts.HeightMin.label=Minimum cell height
 Fonts.HeightMin.description=The lowest line height, 0 for none.
 Fonts.HeightMax.label=Maximum cell height
@@ -1187,6 +1190,9 @@ FastObsoleteCheck.description=Starts the game several seconds faster: the check 
 LuaFiles.description=Base for plugins that load extra Lua files: lets them replace a Lua file the client loads by another, load more files right after it, or ignore a failed load of a file.
 
 # LuaOverrides
+# ActorLookup
+ActorLookup.description=Keeps the game fast in crowds: finding a character or monster by its id no longer searches through everyone around you, and working out which sprite a character shows (mount, costume) takes one check instead of many. The game does both for everyone around you each frame. Nothing changes on screen.
+
 LuaOverrides.description=Loads llchrisll's Lua override files (or your own): replaces some of the client's Lua files and loads others right after the originals they extend. The files themselves are not included.
 LuaOverrides.Replace.label=Replaced files
 LuaOverrides.Replace.description=Original=Replacement, both under Lua Files\\ without extension: the replacement is loaded instead.

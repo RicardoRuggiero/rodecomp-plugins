@@ -297,11 +297,8 @@ namespace renderlayer {
       return true;
     }
 
-    // Direct3D 9 binds textures by setting them on the device, which costs nothing like a Direct3D 12 descriptor push;
-    // Program.cpp's skip is only for Direct3D 12.
-    const unsigned kNoSerial = 0;
-    const RenderLayerBackend kWorld = {BeginWorld, EndWorld, CopyTarget, ReadDepth, Draw, WorldDepth, Clear, GameTexture, Upload, UpdateTexture, {0}, &kNoSerial};
-    const RenderLayerBackend kDraw = {BeginDraw, EndDraw, CopyTarget, ReadDepth, Draw, WorldDepth, Clear, GameTexture, Upload, UpdateTexture, {0}, &kNoSerial};
+    const RenderLayerBackend kWorld = {BeginWorld, EndWorld, CopyTarget, ReadDepth, Draw, WorldDepth, Clear, GameTexture, Upload, UpdateTexture, {0}, nullptr};
+    const RenderLayerBackend kDraw = {BeginDraw, EndDraw, CopyTarget, ReadDepth, Draw, WorldDepth, Clear, GameTexture, Upload, UpdateTexture, {0}, nullptr};
 
     // The current render target as a frame; false when it cannot be read. `target` holds a reference.
     bool Frame(IDirect3DDevice9* native, const RenderLayerBackend& backend, RenderLayerFrame& frame, IDirect3DSurface9*& target) {

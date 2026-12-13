@@ -9,18 +9,30 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
+#include <vector>
 
 namespace {
-  bool Before(const DepthPrimitive& left, const DepthPrimitive& right) {
-    if (left.depth < right.depth) {
-      return true;
+  // Ordered by depth, then by pointer for equal depths (the game's order), sorted on one integer per entry: the depth's bits made monotonic (-0 counts as +0, as the
+  // float comparison does), then the pointer, so the comparison is a single inlined 64-bit compare.
+  void SortByDepth(std::vector<DepthPrimitive>& queue) {
+    if (queue.size() < 2) return;
+    thread_local std::vector<std::uint64_t> keys;
+    keys.resize(queue.size());
+    for (std::size_t i = 0; i < queue.size(); ++i) {
+      const float depth = queue[i].depth == 0.0f ? 0.0f : queue[i].depth;
+      std::uint32_t bits;
+      std::memcpy(&bits, &depth, sizeof(bits));
+      bits = (bits & 0x80000000u) ? ~bits : (bits | 0x80000000u);
+      keys[i] = (std::uint64_t(bits) << 32) | reinterpret_cast<std::uintptr_t>(queue[i].primitive);
     }
-
-    if (right.depth < left.depth) {
-      return false;
+    std::sort(keys.begin(), keys.end());
+    for (std::size_t i = 0; i < queue.size(); ++i) {
+      const std::uint32_t bits = std::uint32_t(keys[i] >> 32);
+      const std::uint32_t raw = (bits & 0x80000000u) ? (bits & 0x7FFFFFFFu) : ~bits;
+      std::memcpy(&queue[i].depth, &raw, sizeof(raw));
+      queue[i].primitive = reinterpret_cast<RenderCommand*>(std::uintptr_t(std::uint32_t(keys[i])));
     }
-
-    return left.depth == right.depth && reinterpret_cast<std::uintptr_t>(left.primitive) < reinterpret_cast<std::uintptr_t>(right.primitive);
   }
 
   bool WritesDepth(const RenderCommand& command) {
@@ -272,6 +284,8 @@ void CRendererDX12::DrawAuxiliaryQueue() {
 }
 
 void CRendererDX12::DrawQueues() {
+  // One lock for the whole pass: each of its thousands of draws then only nests in it instead of taking it.
+  const DeviceDX12::Lock pass = this->device->HoldLock();
   this->ApplyFog();
   this->device->state.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
   this->device->state.SetRenderState(D3DRS_ALPHAREF, 207);
@@ -280,13 +294,17 @@ void CRendererDX12::DrawQueues() {
   this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 1);
 
   this->DrawOpaqueQueues();
+  this->device->Mark("opaque");
   this->DrawGroundQueues();
+  this->device->Mark("ground");
 
   this->device->state.SetRenderState(D3DRS_ALPHAREF, 1);
   this->device->state.SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
   this->DrawAuxiliaryQueue();
+  this->device->Mark("auxiliary");
   // The opaque world is drawn, nothing translucent yet (CRendererDX9::DrawQueues has the same order).
   this->device->RunStageCallbacks(RendererDX12Stage_Opaque);
+  this->device->Mark("opaque callbacks (shadows)");
 
   const auto drawCommand = [&](RenderCommand& command) {
     this->device->state.SetTexture(0, command.texture ? static_cast<CTextureDX12*>(command.texture) : nullptr);
@@ -316,17 +334,7 @@ void CRendererDX12::DrawQueues() {
 
   {
     ScopedDeviceStateDX12 restore(this->device->state);
-    std::sort(this->depthSortedAlphaQueue.begin(), this->depthSortedAlphaQueue.end(), [](const DepthPrimitive& left, const DepthPrimitive& right) {
-      if (left.depth < right.depth) {
-        return true;
-      }
-
-      if (right.depth < left.depth) {
-        return false;
-      }
-
-      return left.depth == right.depth && reinterpret_cast<std::uintptr_t>(left.primitive) < reinterpret_cast<std::uintptr_t>(right.primitive);
-    });
+    SortByDepth(this->depthSortedAlphaQueue);
     this->device->state.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
     this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 1);
     this->device->state.SetRenderState(D3DRS_ALPHAREF, 159);
@@ -345,9 +353,12 @@ void CRendererDX12::DrawQueues() {
     this->DrawDepthQueue(true, this->depthSortedAdditiveQueue);
   }
 
+  this->device->Mark("sorted alpha");
   this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
   this->DrawAlphaQueues();
+  this->device->Mark("alpha (sprites)");
   this->device->RunStageCallbacks(RendererDX12Stage_Alpha);
+  this->device->Mark("alpha callbacks");
 
   {
     ScopedDeviceStateDX12 restore(this->device->state);
@@ -376,8 +387,10 @@ void CRendererDX12::DrawQueues() {
     }
   }
 
+  this->device->Mark("additive");
   // The world is finished; what follows has no depth test (the interface, the cursor, screen-space effects).
   this->device->RunWorldCallbacks();
+  this->device->Mark("world callbacks (post)");
 
   this->device->state.SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
 
@@ -509,12 +522,8 @@ void CRendererDX12::DrawGroundQueues() {
 
 void CRendererDX12::DrawAlphaQueues() {
   ScopedDeviceStateDX12 restore(this->device->state);
-  const auto before = [](const DepthPrimitive& left, const DepthPrimitive& right) {
-    return Before(left, right);
-  };
-
-  std::sort(this->alphaTestedQueue.begin(), this->alphaTestedQueue.end(), before);
-  std::sort(this->secondaryAlphaQueue.begin(), this->secondaryAlphaQueue.end(), before);
+  SortByDepth(this->alphaTestedQueue);
+  SortByDepth(this->secondaryAlphaQueue);
   this->device->state.SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
   this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
   this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);

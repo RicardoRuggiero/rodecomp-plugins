@@ -14,6 +14,8 @@ namespace {
   std::vector<std::pair<RendererDX12FrameCallback, void*>> g_frameCallbacks;
   std::vector<std::pair<RendererDX12WorldCallback, void*>> g_worldCallbacks;
   std::vector<std::pair<RendererDX12DrawCallback, void*>> g_drawCallbacks;
+  // One per draw callback, in the same order; null: the callback wants every command.
+  std::vector<RendererDX12DrawFilter> g_drawFilters;
   std::vector<std::pair<RendererDX12StageCallback, void*>> g_stageCallbacks;
 }
 
@@ -59,14 +61,29 @@ bool RendererDX12_AddDrawCallback(RendererDX12DrawCallback callback, void* user)
     return false;
   }
   g_drawCallbacks.push_back(entry);
+  g_drawFilters.push_back(nullptr);
+  return true;
+}
+
+bool RendererDX12_AddFilteredDrawCallback(RendererDX12DrawCallback callback, RendererDX12DrawFilter filter, void* user) {
+  if (!RendererDX12_AddDrawCallback(callback, user)) return false;
+  g_drawFilters.back() = filter;
   return true;
 }
 
 void RendererDX12_RemoveDrawCallback(RendererDX12DrawCallback callback, void* user) {
   const auto found = std::find(g_drawCallbacks.begin(), g_drawCallbacks.end(), std::make_pair(callback, user));
   if (found != g_drawCallbacks.end()) {
+    g_drawFilters.erase(g_drawFilters.begin() + (found - g_drawCallbacks.begin()));
     g_drawCallbacks.erase(found);
   }
+}
+
+bool DrawWantedDX12(const void* command) {
+  for (std::size_t i = 0; i < g_drawCallbacks.size(); ++i) {
+    if (!g_drawFilters[i] || g_drawFilters[i](command, g_drawCallbacks[i].second)) return true;
+  }
+  return false;
 }
 
 bool RendererDX12_AddStageCallback(RendererDX12StageCallback callback, void* user) {
@@ -91,6 +108,10 @@ bool RendererDX12_TextureSrv(const void* texture, D3D12_CPU_DESCRIPTOR_HANDLE* s
   }
   *srv = g_device->TextureSrv(static_cast<CTextureDX12*>(const_cast<CTexture*>(static_cast<const CTexture*>(texture))));
   return true;
+}
+
+void RendererDX12_MarkGpu(const char* point) {
+  if (g_device) g_device->Mark(point);
 }
 
 long RendererDX12_Resize(CRenderSystemBase* renderSystem, unsigned width, unsigned height, bool fullscreen) {

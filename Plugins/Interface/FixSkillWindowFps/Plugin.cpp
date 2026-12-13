@@ -17,6 +17,15 @@
 //   last full paint) and draws the character and what Paint draws after it; any other invalidation is a full paint.
 // - OnCreate of either window drops the kept copy: a reopened window can get the closed one's address.
 // - Another player's equipment window (also a UIEquipWnd) keeps the game's Paint.
+//
+// ProcessMouse also invalidates the hovered window and its root every frame. With the cursor or the keyboard focus on
+// the chat window, that repainted it (and uploaded its 57,600 pixels) on every frame. Of what the chat window and
+// its input lines draw, only the edit lines' contents change on their own: text, selection and composition (IME)
+// state, and the caret, which blinks every 500 ms (timeGetTime() / 500, UIEditPaint.inl). So for the chat window
+// (UINewChatWnd) and its children, an invalidation made by ProcessMouse's own body (its return address inside
+// ProcessMouse, whose end is the next function the exe exports) is dropped while a signature of those is unchanged
+// since the last paint. Handlers ProcessMouse dispatches (wheel, clicks, hover) and every other invalidation
+// (typing, new messages, tabs, resizing) repaint as before.
 // Both Paints are the rodecomp bodies (UINewSkillListWnd.cpp, UIChooseSellBuyWnd.cpp) with that split; the skill one
 // also loads the skill_upbar_mid bitmap once before its tiling loop instead of on every pass and null-guards
 // skill_botbar_mid.
@@ -38,6 +47,11 @@
 #include "UI/Skill/UINewSkillListWnd.h"
 #include "UI/Window/UIEnums.h"
 #include "UI/Window/UIWindow.h"
+#include <intrin.h>
+#include "Client/Input/InputCharset.h"
+#include "Client/Input/Language.h"
+#include "UI/Chat/UINewChatWnd.h"
+#include "UI/Edit/UIEditCtrl.h"
 #include "UI/Window/UIWindowMgr.h"
 #include "Utility/Text/FormatString.h"
 
@@ -175,9 +189,72 @@ namespace {
     }
   };
 
+  // What the chat window's edit lines draw that can change without their own invalidation (UIEditPaint.inl).
+  std::uint64_t ChatSignature() {
+    std::uint64_t hash = 14695981039346656037ull;
+    const auto add = [&hash](std::uint64_t word) { hash = (hash ^ word) * 1099511628211ull; };
+    const auto addText = [&add](const std::string& text) {
+      add(text.size());
+      for (const char c : text) add(static_cast<unsigned char>(c));
+    };
+    UINewChatWnd* chat = g_windowMgr.chatWnd;
+    add(timeGetTime() / 500);
+    add(reinterpret_cast<std::uintptr_t>(g_windowMgr.GetHoverWindow()));
+    add(IsInputSuggestionAllowed());
+    for (UIEditCtrl* edit : {static_cast<UIEditCtrl*>(chat->m_chatEdit), static_cast<UIEditCtrl*>(chat->m_whisperEdit)}) {
+      if (!edit) continue;
+      addText(edit->text);
+      add(edit->firstVisible);
+      add(edit->anchor);
+      add(edit->cursor);
+      add(edit->textColor);
+    }
+    if (const CLanguageBase* language = g_serverLanguage) {
+      add(language->cursor);
+      add(language->anchor);
+      addText(language->candidate);
+      addText(language->composition);
+    }
+    return hash;
+  }
+  std::uint64_t g_chatSignature;
+  bool g_chatPainted;
+
+  // [start, end) of UIWindowMgr::ProcessMouse in the exe: end is the lowest exported address above its start.
+  std::uintptr_t g_mouseStart, g_mouseEnd;
+  void FindProcessMouse(const RoHostApi* host) {
+    // The exe's own address: &UIWindowMgr::ProcessMouse in a plugin is its import thunk.
+    g_mouseStart = reinterpret_cast<std::uintptr_t>(host->Resolve("?ProcessMouse@UIWindowMgr@@QAEHXZ"));
+    if (!g_mouseStart) return;
+    const auto base = reinterpret_cast<const std::uint8_t*>(GetModuleHandleA(nullptr));
+    const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    const IMAGE_DATA_DIRECTORY& entry = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if (!entry.VirtualAddress) return;
+    const auto exports = reinterpret_cast<const IMAGE_EXPORT_DIRECTORY*>(base + entry.VirtualAddress);
+    const auto functions = reinterpret_cast<const DWORD*>(base + exports->AddressOfFunctions);
+    std::uintptr_t end = ~std::uintptr_t(0);
+    for (DWORD i = 0; i < exports->NumberOfFunctions; ++i) {
+      const std::uintptr_t address = reinterpret_cast<std::uintptr_t>(base) + functions[i];
+      if (address > g_mouseStart && address < end) end = address;
+    }
+    if (end != ~std::uintptr_t(0)) g_mouseEnd = end;
+  }
+
+  bool InChatWindow(UIWindow* window) {
+    UINewChatWnd* chat = g_windowMgr.chatWnd;
+    return chat && (window == chat || window->Root() == chat);
+  }
+
   struct WindowHook : UIWindow {
     void InvalidateDetour() {
       const bool fromProcessMouse = g_processMouseDepth != 0 && g_handlerDepth == 0;
+      if (fromProcessMouse && g_chatPainted && g_mouseEnd && InChatWindow(this)) {
+        const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+        if (caller > g_mouseStart && caller < g_mouseEnd && ChatSignature() == g_chatSignature) {
+          return;
+        }
+      }
       if (this == SkillWindow()) {
         if (!fromProcessMouse) {
           g_skill.full = true;
@@ -210,6 +287,16 @@ namespace {
         g_equip.full = true;
       }
       (this->*g_invalidateChildren)();
+    }
+  };
+
+  void (UINewChatWnd::*g_chatPaint)();
+
+  struct ChatHook : UINewChatWnd {
+    void PaintDetour() {
+      (this->*g_chatPaint)();
+      g_chatSignature = ChatSignature();
+      g_chatPainted = true;
     }
   };
 
@@ -473,6 +560,7 @@ namespace {
 }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
+  FindProcessMouse(host);
   using Skill = SkillListHook;
   using Equip = EquipHook;
   return ro::HookVirtual<&UINewSkillListWnd::Paint>(host, &Skill::PaintDetour, g_skillPaint, kName) &&
@@ -497,5 +585,6 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
          ro::HookVirtual<&UIEquipWnd::SendMsg>(host, &Equip::SendMsgDetour, g_equipSendMsg, kName) &&
          ro::HookVirtual<&UIWindow::Invalidate>(host, &WindowHook::InvalidateDetour, g_invalidate, kName) &&
          ro::Hook(host, &UIWindow::InvalidateChildren, &WindowHook::InvalidateChildrenDetour, g_invalidateChildren, kName) &&
-         ro::Hook(host, &UIWindowMgr::ProcessMouse, &MgrHook::ProcessMouseDetour, g_processMouse, kName);
+         ro::Hook(host, &UIWindowMgr::ProcessMouse, &MgrHook::ProcessMouseDetour, g_processMouse, kName) &&
+         ro::HookVirtual<&UINewChatWnd::Paint>(host, &ChatHook::PaintDetour, g_chatPaint, kName);
 }

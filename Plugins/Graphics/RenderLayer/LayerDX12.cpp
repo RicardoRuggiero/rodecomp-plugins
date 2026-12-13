@@ -14,6 +14,7 @@
 // This file sees ReShade's own, newer Direct3D 12 headers (its DirectX-Headers submodule, which its D3D12 layer
 // needs: the toolchain's Windows SDK is older); they come first on the include path.
 #include <d3d12.h>
+#include <wrl/client.h>
 
 #include "Layer.h"
 
@@ -32,6 +33,27 @@
 #include <vector>
 
 namespace renderlayer {
+  // ReShade supplies zero optimized clears. The shadow target stores far depth in both colour and depth.
+  bool CreateFarTargetDX12(reshade::api::device* device, const reshade::api::resource_desc& desc,
+                           reshade::api::resource_usage state, reshade::api::resource* output) {
+    D3D12_RESOURCE_DESC texture = {};
+    D3D12_HEAP_PROPERTIES heap = {};
+    D3D12_HEAP_FLAGS flags = D3D12_HEAP_FLAG_NONE;
+    reshade::d3d12::convert_resource_desc(desc, texture, heap, flags);
+    D3D12_CLEAR_VALUE clear = {};
+    clear.Format = reshade::d3d12::convert_format(desc.texture.format);
+    if (state == reshade::api::resource_usage::depth_stencil_write)
+      clear.DepthStencil.Depth = 1.0f;
+    else
+      for (float& channel : clear.Color) channel = 1.0f;
+    auto* native = reinterpret_cast<ID3D12Device*>(device->get_native());
+    ID3D12Resource* resource = nullptr;
+    if (FAILED(native->CreateCommittedResource(&heap, flags, &texture, reshade::d3d12::convert_usage_to_resource_states(state),
+                                               &clear, IID_PPV_ARGS(&resource)))) return false;
+    output->handle = reinterpret_cast<uintptr_t>(resource);
+    return true;
+  }
+
   namespace {
     using namespace reshade::api;
 
@@ -46,7 +68,12 @@ namespace renderlayer {
     // The wrapper remembers the root signatures and heaps it bound last; RendererDX12 binds its own in between.
     struct List : reshade::d3d12::command_list_impl {
       using command_list_impl::command_list_impl;
+      resource_view views[16] = {};
+      ID3D12RootSignature* viewsRoot = nullptr;
+      unsigned count = 0;
+      void BindViews(ID3D12GraphicsCommandList* list, pipeline_layout layout, const resource_view* source, unsigned size);
       void Forget() {
+        count = 0;
         _current_root_signature[0] = _current_root_signature[1] = nullptr;
         _current_descriptor_heaps[0] = _current_descriptor_heaps[1] = nullptr;
       }
@@ -60,6 +87,8 @@ namespace renderlayer {
       uint64_t size = 0;
     };
     struct Slot {
+      std::vector<Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>> heaps;
+      unsigned page = 0, next = 0;
       std::vector<Upload> buffers;  // the last one is written; the others are retired when the slot comes round again
       std::vector<resource> retired;  // released kept buffers and their uploads, destroyed when the slot comes round
       uint64_t used = 0;
@@ -67,6 +96,13 @@ namespace renderlayer {
     };
     std::vector<Slot> g_slots;
     const RendererDX12WorldContext* g_context;
+    // The vertex buffer Draw last bound: forgotten when RendererDX12 records in between (Begin) or a kept buffer is
+    // bound (ForgetVertexBinding, RenderLayer_DrawBuffer).
+    struct BoundVertices {
+      uint64_t buffer = 0;
+      unsigned stride = 0;
+      command_list* list = nullptr;
+    } g_boundVertices;
 
     void Destroy(Upload& upload) {
       g_device->unmap_buffer_region(upload.buffer);
@@ -90,9 +126,61 @@ namespace renderlayer {
       g_nullSrv = {};
     }
 
-    // Moves on whenever RendererDX12 may have bound its own tables, or the list changed: a program's last push is no
-    // longer bound.
-    unsigned g_bindSerial = 1;
+    bool g_viewsFailed = false;
+
+    // Only the current list's binding survives. Never wrap into a page referenced by earlier draws.
+    void List::BindViews(ID3D12GraphicsCommandList* list, pipeline_layout layout, const resource_view* source, unsigned size) {
+      auto* root = reinterpret_cast<ID3D12RootSignature*>(layout.handle);
+      if (_current_root_signature[0] != root) {
+        list->SetGraphicsRootSignature(root);
+        _current_root_signature[0] = root;
+        count = 0;
+      }
+      if (!size) {
+        count = 0;
+        return;
+      }
+      // push_constants can already have changed the root signature before this call.
+      if (viewsRoot == root && count == size && std::memcmp(views, source, size * sizeof(*source)) == 0) return;
+      constexpr unsigned capacity = 2048;
+      Slot& slot = g_slots[g_context->frameIndex];
+      if (slot.next + size > capacity) {
+        ++slot.page;
+        slot.next = 0;
+      }
+      if (slot.page == slot.heaps.size()) {
+        D3D12_DESCRIPTOR_HEAP_DESC desc = {D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, capacity, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0};
+        Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap;
+        if (FAILED(g_deviceNative->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&heap)))) {
+          g_viewsFailed = true;
+          g_host->Log("%s: unable to allocate DX12 texture descriptors; skipping effect draws", kName);
+          return;
+        }
+        slot.heaps.push_back(std::move(heap));
+      }
+      auto* heap = slot.heaps[slot.page].Get();
+      if (_current_descriptor_heaps[0] != heap) {
+        list->SetDescriptorHeaps(1, &heap);
+        _current_descriptor_heaps[0] = heap;
+      }
+      const UINT step = g_deviceNative->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+      auto cpu = heap->GetCPUDescriptorHandleForHeapStart();
+      auto gpu = heap->GetGPUDescriptorHandleForHeapStart();
+      cpu.ptr += slot.next * step;
+      gpu.ptr += slot.next * step;
+      D3D12_CPU_DESCRIPTOR_HANDLE handles[16];
+      for (unsigned i = 0; i < size; ++i) handles[i].ptr = static_cast<SIZE_T>(source[i].handle);
+      g_deviceNative->CopyDescriptors(1, &cpu, &size, size, handles, nullptr, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+      list->SetGraphicsRootDescriptorTable(2, gpu);
+      slot.next += size;
+      count = size;
+      viewsRoot = root;
+      std::memcpy(views, source, size * sizeof(*source));
+    }
+
+    void BindViews(pipeline_layout layout, const resource_view* source, unsigned size) {
+      if (!g_viewsFailed) g_list->BindViews(g_listNative, layout, source, size);
+    }
 
     bool Attach(const RendererDX12WorldContext& context) {
       if (g_deviceNative != context.device) {
@@ -114,7 +202,6 @@ namespace renderlayer {
       if (g_listNative != context.list) {
         g_list = std::make_unique<List>(g_device.get(), context.list);
         g_listNative = context.list;
-        ++g_bindSerial;
       }
       if (g_slots.size() != context.frameCount) {
         for (Slot& slot : g_slots) {
@@ -128,6 +215,8 @@ namespace renderlayer {
       if (g_renderer && slot.frame != g_renderer->frame) {
         slot.frame = g_renderer->frame;
         slot.used = 0;
+        slot.page = slot.next = 0;
+        g_viewsFailed = false;
         for (const resource r : slot.retired) g_device->destroy_resource(r);
         slot.retired.clear();
         while (slot.buffers.size() > 1) {
@@ -144,7 +233,7 @@ namespace renderlayer {
     bool Begin(const RenderLayerFrame&) {
       if (!g_keepBindings) {
         g_list->Forget();
-        ++g_bindSerial;
+        g_boundVertices = {};  // RendererDX12 drew in between: its own vertex buffer is bound
       }
       return true;
     }
@@ -169,6 +258,7 @@ namespace renderlayer {
     }
 
     bool Draw(const RenderLayerFrame& frame, const void* vertices, unsigned count, unsigned stride) {
+      if (g_viewsFailed) return false;
       Slot& slot = g_slots[g_context->frameIndex];
       const uint64_t bytes = uint64_t(count) * stride;
       const uint64_t offset = (slot.used + 15) & ~uint64_t(15);
@@ -188,11 +278,22 @@ namespace renderlayer {
         slot.used = 0;
         return Draw(frame, vertices, count, stride);
       }
+      // Vertices start at a multiple of the stride: the buffer stays bound from its start and each draw picks its
+      // first vertex, instead of binding the buffer again for every draw.
       Upload& upload = slot.buffers.back();
-      std::memcpy(upload.cpu + offset, vertices, static_cast<size_t>(bytes));
-      slot.used = offset + bytes;
-      frame.list->bind_vertex_buffers(0, 1, &upload.buffer, &offset, &stride);
-      frame.list->draw(count, 1, 0, 0);
+      const uint64_t start = (offset + stride - 1) / stride * stride;
+      if (start + bytes > upload.size) {
+        slot.used = upload.size;
+        return Draw(frame, vertices, count, stride);
+      }
+      std::memcpy(upload.cpu + start, vertices, static_cast<size_t>(bytes));
+      slot.used = start + bytes;
+      if (g_boundVertices.buffer != upload.buffer.handle || g_boundVertices.stride != stride || g_boundVertices.list != frame.list) {
+        const uint64_t zero = 0;
+        frame.list->bind_vertex_buffers(0, 1, &upload.buffer, &zero, &stride);
+        g_boundVertices = {upload.buffer.handle, stride, frame.list};
+      }
+      frame.list->draw(count, 1, static_cast<uint32_t>(start / stride), 0);
       return true;
     }
 
@@ -290,7 +391,7 @@ namespace renderlayer {
       return true;
     }
 
-    RenderLayerBackend kBackend = {Begin, End, CopyTargetCommon, ReadDepth, Draw, WorldDepth, ClearCommon, GameTexture, Upload, UpdateTexture, {0}, &g_bindSerial};
+    RenderLayerBackend kBackend = {Begin, End, CopyTargetCommon, ReadDepth, Draw, WorldDepth, ClearCommon, GameTexture, Upload, UpdateTexture, {0}, BindViews, &g_viewsFailed};
 
     RenderLayerFrame Frame(const RendererDX12WorldContext& context) {
       // The null view belongs to the attached device (Attach makes it).
@@ -311,6 +412,10 @@ namespace renderlayer {
       RunStageCallbacks(Frame(context), static_cast<RenderLayerStage>(stage));
     }
 
+    bool DrawWanted(const void* command, void*) {
+      return HasDrawCallbacks() && WantsDraw(command);
+    }
+
     bool DrawStage(const RendererDX12WorldContext& context, const RendererDX12Draw& draw, void*) {
       if (!HasDrawCallbacks() || !WantsDraw(draw.command) || !Attach(context)) return false;
       const RenderLayerFrame frame = Frame(context);
@@ -323,18 +428,22 @@ namespace renderlayer {
     }
   }
 
+  void ForgetVertexBinding() {
+    g_boundVertices = {};
+  }
+
   bool RegisterLayerDX12(const RoHostApi* host) {
     g_host = host;
     const HMODULE module = GetModuleHandleA("RendererDX12.dll");
     if (!module) return false;
     using AddWorld = bool (*)(RendererDX12WorldCallback, void*);
-    using AddDraw = bool (*)(RendererDX12DrawCallback, void*);
     using AddStage = bool (*)(RendererDX12StageCallback, void*);
     const auto addWorld = reinterpret_cast<AddWorld>(GetProcAddress(module, "RendererDX12_AddWorldCallback"));
-    const auto addDraw = reinterpret_cast<AddDraw>(GetProcAddress(module, "RendererDX12_AddDrawCallback"));
+    using AddFilteredDraw = bool (*)(RendererDX12DrawCallback, RendererDX12DrawFilter, void*);
+    const auto addDraw = reinterpret_cast<AddFilteredDraw>(GetProcAddress(module, "RendererDX12_AddFilteredDrawCallback"));
     const auto addStage = reinterpret_cast<AddStage>(GetProcAddress(module, "RendererDX12_AddStageCallback"));
     g_textureSrv = reinterpret_cast<TextureSrvFn>(GetProcAddress(module, "RendererDX12_TextureSrv"));
-    return addWorld && addDraw && addStage && g_textureSrv && addWorld(&WorldStage, nullptr) && addDraw(&DrawStage, nullptr) &&
+    return addWorld && addDraw && addStage && g_textureSrv && addWorld(&WorldStage, nullptr) && addDraw(&DrawStage, &DrawWanted, nullptr) &&
            addStage(&Stage, nullptr);
   }
 }

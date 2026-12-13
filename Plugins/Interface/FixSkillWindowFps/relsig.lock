@@ -4,30 +4,32 @@
 ??1FuncDrawWNDChar@@UAE@XZ e107fdf82a6e8d57
 ?ClearSurface@UIWindow@@QAEXI@Z 90851ea2c2b0ebb6
 ?DragAndDrop@UIEquipWnd@@UAEXHHH@Z 6545c06959edb493
-?Draw@FuncDrawWNDChar@@QAEX_N@Z bd98544364a87226
+?Draw@FuncDrawWNDChar@@QAEX_N@Z fffc9f539ffa54d3
 ?DrawBitmap@UIWindow@@QAEXHHPAVCBitmapRes@@H@Z f95ec6250429f855
 ?DrawCenteredText@UIWindow@@QAEXHHPBDHHHIE@Z 023001da0b0f7c99
 ?DrawCharacter@UINewSkillListWnd@@QAEXXZ 45bbf121a13c1fc3
 ?DrawDamageSkinPage@UIEquipWnd@@QAEXXZ 51910f25c3bfbcf5
-?DrawEquipSlots@UIEquipWnd@@QAEXXZ dac70b5409afbd40
+?DrawEquipSlots@UIEquipWnd@@QAEXXZ fa32e8eba8db65d0
 ?DrawItemIcon@UIWindow@@QAEXHHABUITEM_INFO@@E@Z ada0fc40488e1417
 ?DrawItemName@UIFrameWnd@@QAEHHHHPBUITEM_INFO@@HHH@Z 9af541dc2c9a1661
 ?DrawPanelBackground@UIWindow@@QAEXHHPBD@Z 36bbda3a14d23cd6
 ?DrawRectOutline@UIWindow@@QAEXHHHHI@Z 240b3e5230a2f315
 ?DrawRoundedOutline@UIWindow@@QAEXHHHHI@Z 818432cc0a170d8b
-?DrawSkillList@UINewSkillListWnd@@QAEXXZ 3ecc7f33b2b30195
-?DrawSkillTree@UINewSkillListWnd@@QAEXXZ 10ec06f538ac742e
+?DrawSkillList@UINewSkillListWnd@@QAEXXZ 6fe453214b42812d
+?DrawSkillTree@UINewSkillListWnd@@QAEXXZ 57b6dee592e8a575
 ?DrawTextAt@UIWindow@@QAEXHHPBDHHHIEE@Z 7bcefe6d1782c54d
 ?DrawWrappedFormattedText@UIWindow@@QAEHHHABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@HHHHHIE@Z 04533f5d59f013c5
 ?FillRegion@UIWindow@@QAEXHHHHI@Z d7070a7539613005
+?GetHoverWindow@UIWindowMgr@@QAEPAVUIWindow@@XZ 00bd37c0b0a9008e
 ?GetJobTitleString@CSession@@QAE?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@H@Z 4ea390a3ae122cf8
 ?Instance@ResourceMgr@@SAAAV1@XZ 5590d0e9fb60c3ec
 ?Invalidate@UIWindow@@UAEXXZ 585940dbfbbeb092
 ?InvalidateChildren@UIWindow@@QAEXXZ b189a59121d1aa96
-?Load@ResourceMgr@@QAEPAVCRes@@PBD@Z 2f6c558d3fdfd254
+?IsInputSuggestionAllowed@@YA_NXZ a7f3a85c175d1aa7
+?Load@ResourceMgr@@QAEPAVCRes@@PBD@Z 9d25fa04300034c9
 ?LookupClientItemByIdentity@CSession@@QBE?AUITEM_INFO@@I@Z 5c13956d85432f38
 ?LookupMessage@@YAPBDH@Z dc6e12be29c10a63
-?OnCreate@UIEquipWnd@@UAEXHH@Z 8b42ecd511a0b37d
+?OnCreate@UIEquipWnd@@UAEXHH@Z d217b3ed3a08fda8
 ?OnCreate@UINewSkillListWnd@@UAEXHH@Z e26f8e687b74cbce
 ?OnLBtnDblClk@UIEquipWnd@@UAEXHH@Z 533aa745dffd45c1
 ?OnLBtnDblClk@UINewSkillListWnd@@UAEXHH@Z 4e5127db84f88304
@@ -42,22 +44,25 @@
 ?OnRBtnUp@UINewSkillListWnd@@UAEXHH@Z 773d1b804a8ce6a1
 ?OnWheel@UIEquipWnd@@UAEXH@Z 7ff66f4d3c39b87e
 ?OnWheel@UINewSkillListWnd@@UAEXH@Z f4fc94cfd534db58
-?Paint@UIEquipWnd@@UAEXXZ 045ed9eb5c60c000
+?Paint@UIEquipWnd@@UAEXXZ 1766e852c9587207
+?Paint@UINewChatWnd@@UAEXXZ 3c545d162d1eaa98
 ?Paint@UINewSkillListWnd@@UAEXXZ def083e0b23d4769
-?ProcessMouse@UIWindowMgr@@QAEHXZ d76ee51c5412c13a
-?RefreshLook@UIEquipWnd@@QAEXXZ 5fc9870252986b80
+?ProcessMouse@UIWindowMgr@@QAEHXZ deaec972d1b31d03
+?RefreshLook@UIEquipWnd@@QAEXXZ 2cde3b17d7b96f97
 ?Resolve@@YAPBDPBD@Z 45763d7379b2c968
-?SendMsg@UIEquipWnd@@UAEHPAVUIWindow@@HHHHH@Z 5535824daf0590bb
-?SendMsg@UINewSkillListWnd@@UAEHPAVUIWindow@@HHHHH@Z 4af54dfcd6aadb34
+?Root@UIWindow@@QAEPAV1@XZ 81dd38640ed1cd06
+?SendMsg@UIEquipWnd@@UAEHPAVUIWindow@@HHHHH@Z 2d5436fa796e52ed
+?SendMsg@UINewSkillListWnd@@UAEHPAVUIWindow@@HHHHH@Z 5799c53e83d75d3e
 ?StringFormat@@YAHPADIIPBDZZ 6625f176c01e5647
 ?TextWidth@UIWindow@@QAEHPBDIHHEE@Z ae0fcdd4ba883a60
-# source 80de961bafbc07a2
+# source 2272c6e48932033b
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$Address@P8UIEquipWnd@@AEHPAVUIWindow@@HHHHH@Z@ro@@YAPAXP8UIEquipWnd@@AEHPAVUIWindow@@HHHHH@Z@Z 93e56a5b52f24625
 @ ??$Address@P8UIEquipWnd@@AEXH@Z@ro@@YAPAXP8UIEquipWnd@@AEXH@Z@Z 93e56a5b52f24625
 @ ??$Address@P8UIEquipWnd@@AEXHH@Z@ro@@YAPAXP8UIEquipWnd@@AEXHH@Z@Z 93e56a5b52f24625
 @ ??$Address@P8UIEquipWnd@@AEXHHH@Z@ro@@YAPAXP8UIEquipWnd@@AEXHHH@Z@Z 93e56a5b52f24625
 @ ??$Address@P8UIEquipWnd@@AEXXZ@ro@@YAPAXP8UIEquipWnd@@AEXXZ@Z 93e56a5b52f24625
+@ ??$Address@P8UINewChatWnd@@AEXXZ@ro@@YAPAXP8UINewChatWnd@@AEXXZ@Z 93e56a5b52f24625
 @ ??$Address@P8UINewSkillListWnd@@AEHPAVUIWindow@@HHHHH@Z@ro@@YAPAXP8UINewSkillListWnd@@AEHPAVUIWindow@@HHHHH@Z@Z 93e56a5b52f24625
 @ ??$Address@P8UINewSkillListWnd@@AEXH@Z@ro@@YAPAXP8UINewSkillListWnd@@AEXH@Z@Z 93e56a5b52f24625
 @ ??$Address@P8UINewSkillListWnd@@AEXHH@Z@ro@@YAPAXP8UINewSkillListWnd@@AEXHH@Z@Z 93e56a5b52f24625
@@ -98,11 +103,13 @@
 @ ??$addressof@PAD@std@@YAPAPADAAPAD@Z 93e56a5b52f24625
 @ ??$advance@PAIH@std@@YAXAAPAIH@Z ad71fb80c606c6c0
 @ ??$assign@PAI$0A@@?$vector@IV?$allocator@I@std@@@std@@QAEXPAI0@Z 9ea2f876226ba07b
+@ ??$begin@PAVUIEditCtrl@@@std@@YAPBQAVUIEditCtrl@@V?$initializer_list@PAVUIEditCtrl@@@0@@Z 93e56a5b52f24625
 @ ??$construct@IAAI@?$_Default_allocator_traits@V?$allocator@I@std@@@std@@SAXAAV?$allocator@I@1@QAIAAI@Z 343a28a66bd2c2a1
 @ ??$construct_at@DABDX@std@@YAPADQADABD@Z 43497c97a4a07aa1
 @ ??$construct_at@IAAIX@std@@YAPAIQAIAAI@Z 074ae1766f7197f8
 @ ??$construct_at@PADABQADX@std@@YAPAPADQAPADABQAD@Z 074ae1766f7197f8
 @ ??$distance@PAI@std@@YAHPAI0@Z 96f09aefd5820a08
+@ ??$end@PAVUIEditCtrl@@@std@@YAPBQAVUIEditCtrl@@V?$initializer_list@PAVUIEditCtrl@@@0@@Z 6df3a864d1e4c451
 @ ??$forward@AAI@std@@YAAAIAAI@Z 93e56a5b52f24625
 @ ??$forward@ABD@std@@YAABDABD@Z 93e56a5b52f24625
 @ ??$forward@ABQAD@std@@YAABQADABQAD@Z 93e56a5b52f24625
@@ -114,6 +121,7 @@
 @ ??0?$_Uninitialized_backout_al@V?$allocator@I@std@@@std@@QAE@PAIAAV?$allocator@I@1@@Z ddbac96abc1addb6
 @ ??0?$allocator@D@std@@QAE@XZ 03ca90960a9ca28f
 @ ??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@QBD@Z 1c31e5629375f555
+@ ??0?$initializer_list@PAVUIEditCtrl@@@std@@QAE@PBQAVUIEditCtrl@@0@Z bd32e9d837d43420
 @ ??0_Bxty@?$_String_val@U?$_Simple_types@D@std@@@std@@QAE@XZ ef505ec2e91129c0
 @ ??0_Fake_proxy_ptr_impl@std@@QAE@ABU_Fake_allocator@1@ABU_Container_base0@1@@Z 87bf524aadec02d5
 @ ??0bad_alloc@std@@AAE@QBD@Z 19d2013aa9f35733
@@ -174,6 +182,8 @@
 @ ?_Tidy@?$vector@IV?$allocator@I@std@@@std@@AAEXXZ 46b0f71520c72a4e
 @ ?_Tidy_deallocate@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AAEXXZ 6f95119d4cb709d8
 @ ?_Tidy_init@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AAEXXZ 30cef2349a404a1d
+@ ?_Unchecked_begin@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QBEPBDXZ d1573a3edfcb1490
+@ ?_Unchecked_end@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QBEPBDXZ 318f8adaf2bace4a
 @ ?_Xlen_string@std@@YAXXZ d4f96b6931b0c976
 @ ?_Xlength@?$vector@IV?$allocator@I@std@@@std@@CAXXZ c78d1c8577f87c55
 @ ?__empty_global_delete@@YAXPAX@Z a1e928dac7d269cb
@@ -187,6 +197,7 @@
 @ ?assign@?$_Narrow_char_traits@DH@std@@SAXAADABD@Z 43497c97a4a07aa1
 @ ?assign@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAEAAV12@QBD@Z 78d77a8551b15433
 @ ?assign@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAEAAV12@QBDI@Z 2e815ad7a550973e
+@ ?begin@?$initializer_list@PAVUIEditCtrl@@@std@@QBEPBQAVUIEditCtrl@@XZ afd9af5832996bc9
 @ ?c_str@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QBEPBDXZ d1573a3edfcb1490
 @ ?capacity@?$vector@IV?$allocator@I@std@@@std@@QBEIXZ ed5631eee1d2f18a
 @ ?category@error_code@std@@QBEABVerror_category@2@XZ 78e4fbf1d9d96d3d
@@ -198,6 +209,7 @@
 @ ?deallocate@?$allocator@D@std@@QAEXQADI@Z c85411fd1da3ed4b
 @ ?deallocate@?$allocator@I@std@@QAEXQAII@Z 261278d708452645
 @ ?default_error_condition@error_category@std@@UBE?AVerror_condition@2@H@Z f4ceec2f672b9a63
+@ ?end@?$initializer_list@PAVUIEditCtrl@@@std@@QBEPBQAVUIEditCtrl@@XZ 78e4fbf1d9d96d3d
 @ ?equivalent@error_category@std@@UBE_NABVerror_code@2@H@Z 05cad28c7b0594e0
 @ ?equivalent@error_category@std@@UBE_NHABVerror_condition@2@@Z e1928fc54a02df56
 @ ?is_constant_evaluated@std@@YA_NXZ bbc58e31feeae2a8
@@ -210,11 +222,12 @@
 @ ?message@conv_error_category_impl@detail@jsoncons@@UBE?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@H@Z 911f2b88af864aa7
 @ ?move@?$_Char_traits@DH@std@@SAPADQADQBDI@Z 09c5a94a1667395b
 @ ?name@conv_error_category_impl@detail@jsoncons@@UBEPBDXZ f680dd51a44f082e
+@ ?size@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QBEIXZ 0ebf5f24c0ac3096
 @ ?size@?$vector@IV?$allocator@I@std@@@std@@QBEIXZ 1703624a7b190f16
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init aa56e1ae26796cd6
+@ _RoPlugin_Init 8cc9610e3689d9ff
 @ ___local_stdio_printf_options a431d737766799e3
 @ __vsnprintf_l 35357b6c05e7a4b6
 @ __vsprintf_l b21d07dc306b8679
@@ -233,6 +246,7 @@
 @ static:??$HookVirtual@$MP8UIEquipWnd@@AEXHH@Z1??_91@$BIA@AEP8EquipHook@?A@@AEXHH@Z@ro@@YA_NPBURoHostApi@@P8EquipHook@?A@@AEXHH@ZAAP8UIEquipWnd@@AEXHH@ZPBD@Z 705abe7c917b626c
 @ static:??$HookVirtual@$MP8UIEquipWnd@@AEXHHH@Z1??_91@$BCI@AEP8EquipHook@?A@@AEXHHH@Z@ro@@YA_NPBURoHostApi@@P8EquipHook@?A@@AEXHHH@ZAAP8UIEquipWnd@@AEXHHH@ZPBD@Z b14bb4725170f761
 @ static:??$HookVirtual@$MP8UIEquipWnd@@AEXXZ1??_91@$BFA@AEP8EquipHook@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8EquipHook@?A@@AEXXZAAP8UIEquipWnd@@AEXXZPBD@Z 41984899e03a2e00
+@ static:??$HookVirtual@$MP8UINewChatWnd@@AEXXZ1??_91@$BFA@AEP8ChatHook@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8ChatHook@?A@@AEXXZAAP8UINewChatWnd@@AEXXZPBD@Z 85bdeda014fa495e
 @ static:??$HookVirtual@$MP8UINewSkillListWnd@@AEHPAVUIWindow@@HHHHH@Z1??_91@$BJE@AEP8SkillListHook@?A@@AEH0HHHHH@Z@ro@@YA_NPBURoHostApi@@P8SkillListHook@?A@@AEHPAVUIWindow@@HHHHH@ZAAP8UINewSkillListWnd@@AEH1HHHHH@ZPBD@Z d31bce9a3e8f7767
 @ static:??$HookVirtual@$MP8UINewSkillListWnd@@AEXH@Z1??_91@$BIM@AEP8SkillListHook@?A@@AEXH@Z@ro@@YA_NPBURoHostApi@@P8SkillListHook@?A@@AEXH@ZAAP8UINewSkillListWnd@@AEXH@ZPBD@Z 9aad405d5a265fba
 @ static:??$HookVirtual@$MP8UINewSkillListWnd@@AEXHH@Z1??_91@$BDM@AEP8SkillListHook@?A@@AEXHH@Z@ro@@YA_NPBURoHostApi@@P8SkillListHook@?A@@AEXHH@ZAAP8UINewSkillListWnd@@AEXHH@ZPBD@Z 7439c23820e899b3
@@ -243,20 +257,27 @@
 @ static:??$HookVirtual@$MP8UINewSkillListWnd@@AEXHH@Z1??_91@$BIE@AEP8SkillListHook@?A@@AEXHH@Z@ro@@YA_NPBURoHostApi@@P8SkillListHook@?A@@AEXHH@ZAAP8UINewSkillListWnd@@AEXHH@ZPBD@Z 7a93402ff82f2c56
 @ static:??$HookVirtual@$MP8UINewSkillListWnd@@AEXXZ1??_91@$BFA@AEP8SkillListHook@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8SkillListHook@?A@@AEXXZAAP8UINewSkillListWnd@@AEXXZPBD@Z 6207da92b23b80f2
 @ static:??$HookVirtual@$MP8UIWindow@@AEXXZ1??_91@$BJI@AEP8WindowHook@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8WindowHook@?A@@AEXXZAAP8UIWindow@@AEXXZPBD@Z 90d775e7a201f431
+@ static:??0<lambda_1>@?1??ChatSignature@?A@@YA_KXZ@QAE@AA_K@Z e8f6a3b3591e8dbb
+@ static:??0<lambda_2>@?1??ChatSignature@?A@@YA_KXZ@QAE@ABV<lambda_1>@?1??12@YA_KXZ@@Z e8f6a3b3591e8dbb
 @ static:??0HandlerScope@?A@@QAE@XZ 49082c53e3361b0d
 @ static:??1HandlerScope@?A@@QAE@XZ 89a0270933e524bc
 @ static:??1PaintCache@?A@@QAE@XZ 42fe7e7b6d617b03
+@ static:??R<lambda_1>@?1??ChatSignature@?A@@YA_KXZ@QBE@_K@Z e5c757fb58dc04cf
+@ static:??R<lambda_2>@?1??ChatSignature@?A@@YA_KXZ@QBE@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 93b942deb7059d30
 @ static:??__Eg_bound@?A@@YAXXZ 5bec7a7193b1c4b0
 @ static:??__Fg_equip@?A@@YAXXZ 7757104790d56719
 @ static:??__Fg_skill@?A@@YAXXZ 694990a4fb15e801
 @ static:?AnimationStep@?A@@YAIPBVUINewSkillListWnd@@@Z e44fcc72040471ef
 @ static:?CanRestore@PaintCache@?A@@QAE_NPAVUIWindow@@@Z 3c60b63e28991e0a
+@ static:?ChatSignature@?A@@YA_KXZ 947db31f65643114
 @ static:?DragAndDropDetour@EquipHook@?A@@QAEXHHH@Z 0b73017b1c1954ca
 @ static:?DrawCharacterAndAfter@EquipHook@?A@@QAEXXZ 0fdb86885ad3a45d
 @ static:?EquipCharacterOnly@?A@@YA_NPAVUIEquipWnd@@@Z ac2cbf200a18197b
 @ static:?EquipWindow@?A@@YAPAVUIWindow@@XZ 20ce7dd57f330c0a
+@ static:?FindProcessMouse@?A@@YAXPBURoHostApi@@@Z ed50fa313ac980dc
+@ static:?InChatWindow@?A@@YA_NPAVUIWindow@@@Z 9b0a804fcab64d31
 @ static:?InvalidateChildrenDetour@WindowHook@?A@@QAEXXZ cbb83c95541924cd
-@ static:?InvalidateDetour@WindowHook@?A@@QAEXXZ d411407427800114
+@ static:?InvalidateDetour@WindowHook@?A@@QAEXXZ b77c1a2d39aeb186
 @ static:?LoadBitmapA@?A@@YAPAVCBitmapRes@@PBD@Z 60a80482cf16adb9
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?OnCreateDetour@EquipHook@?A@@QAEXHH@Z c9ce499fb77e84f0
@@ -274,6 +295,7 @@
 @ static:?OnRBtnUpDetour@SkillListHook@?A@@QAEXHH@Z 0970fbd3901c1f8b
 @ static:?OnWheelDetour@EquipHook@?A@@QAEXH@Z c6ae4d022850e049
 @ static:?OnWheelDetour@SkillListHook@?A@@QAEXH@Z 46ceeb3d8571bd4a
+@ static:?PaintDetour@ChatHook@?A@@QAEXXZ 19cdfc4b6e77c836
 @ static:?PaintDetour@EquipHook@?A@@QAEXXZ c3c98b69641a14da
 @ static:?PaintDetour@SkillListHook@?A@@QAEXXZ a26b3cf4005b2eda
 @ static:?Painted@PaintCache@?A@@QAEXPAVUIWindow@@@Z fb4bc9fa9e802057

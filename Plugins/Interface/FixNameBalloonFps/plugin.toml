@@ -1,0 +1,4 @@
+name = "FixNameBalloonFps"
+category = "Interface"
+version = "1.0.0"
+description = "Stops the name shown over the character under the mouse from being rebuilt and redrawn on every frame: it is redrawn only when its text, colour or icon changes."

@@ -155,6 +155,9 @@ RENDERLAYER_API void RenderLayer_BindPassTo(const RenderLayerProgram* program, c
 RENDERLAYER_API reshade::api::resource_view RenderLayer_TargetTexture(const RenderLayerFrame& frame, RenderLayerTarget* target);
 // Copies `source`'s picture into `destination`, both the same size and format.
 RENDERLAYER_API void RenderLayer_CopyTargetTo(const RenderLayerFrame& frame, RenderLayerTarget* source, RenderLayerTarget* destination);
+// (0.4.5) A named GPU timestamp for the renderer's frame timing (Direct3D 12 with RENDERERDX12_GPUTIME=1); nothing
+// otherwise. `point` must stay valid (a string literal).
+RENDERLAYER_API void RenderLayer_MarkGpu(const RenderLayerFrame& frame, const char* point);
 // Changes the bound pass's textures only.
 RENDERLAYER_API void RenderLayer_BindTextures(const RenderLayerProgram* program, const RenderLayerFrame& frame, unsigned pass,
                                               const reshade::api::resource_view* textures);
