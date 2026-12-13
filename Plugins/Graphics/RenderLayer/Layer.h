@@ -46,12 +46,13 @@ struct RenderLayerBackend {
   // What an unset texture slot is bound to: a view that reads 0. Direct3D 9 binds a null texture as such, so 0 works
   // there; Direct3D 12 copies descriptors, and copying from a null handle crashes the driver.
   reshade::api::resource_view nullTexture;
-  // Changes whenever the renderer may have bound its own descriptor tables since RenderLayer last pushed some (each
-  // callback on Direct3D 12, as RendererDX12 draws in between): a program pushes again only after it changes.
-  const unsigned* bindSerial;
+  void (*bindViews)(reshade::api::pipeline_layout, const reshade::api::resource_view*, unsigned);
+  const bool* viewsFailed = nullptr;
 };
 
 namespace renderlayer {
+  bool CreateFarTargetDX12(reshade::api::device* device, const reshade::api::resource_desc& desc,
+                           reshade::api::resource_usage state, reshade::api::resource* output);
   constexpr const char* kName = "RenderLayer";
 
   // False while no plugin asked for that stage: the renderer's side then does nothing at all.
