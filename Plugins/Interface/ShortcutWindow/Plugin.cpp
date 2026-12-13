@@ -10,7 +10,7 @@
 //   FixSkillbarReset does: moves and resizes WID_SHORTCUTWND to the saved geometry, shows or hides it, sends it
 //   UM_SETINFO with the saved window and UM_COMMAND 588/589 (item slots on/off).
 // - AllItems: inside UIShortCutWnd::DragAndDrop, CSession::LookupClientItemByIdentity reports a non-wearable item
-//   (identity[2] == 0) of an unlisted type as TYPE_SPECIAL, the case the drop switch accepts, as WARP sends every type
+//   (location == 0) of an unlisted type as TYPE_SPECIAL, the case the drop switch accepts, as WARP sends every type
 //   to the same case. Using it later goes through MM_USEITEM. UIQuickSlotWnd::DragAndDrop (the second shortcut bar)
 //   has the same type switch and is scoped the same way (WARP ShortcutForAll patches both).
 // - HideItemBar: after UIShortCutWnd::OnCreate and SendMsg the private m_showItems/m_hideItems (0x184/0x188, the last
@@ -189,8 +189,8 @@ namespace {
   struct SessionHook : CSession {
     ITEM_INFO LookupDetour(std::uint32_t id) const {
       ITEM_INFO item = (this->*g_lookup)(id);
-      if (g_inDrop && item.identity[2] == 0 && !Accepted(item.identity[0])) {
-        item.identity[0] = TYPE_SPECIAL;
+      if (g_inDrop && item.location == 0 && !Accepted(item.itemType)) {
+        item.itemType = TYPE_SPECIAL;
       }
       return item;
     }

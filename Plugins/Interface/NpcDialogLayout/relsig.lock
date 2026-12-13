@@ -3,7 +3,7 @@
 ?Capture@UIWindowMgr@@QBEPAVUIWindow@@XZ 8513b38e52a4f749
 ?IsValid@ChooseWndInfo@@QBEHXZ 37c574eca2d21eac
 ?IsValid@SayDialogWndInfo@@QBEHXZ b516aa905f14d25f
-?OnMouseMove@UIFrameWnd@@UAEXHH@Z ff0caf24c76f2cd0
+?OnMouseMove@UIFrameWnd@@UAEXHH@Z 2d51abdc22efd64a
 ?ReceiveWindow17Entries@CGameMode@@QAEXPBE@Z dc6f3f8822d1f5f9
 ?SendMsg@UISayDialogWnd@@UAEHPAVUIWindow@@HHHHH@Z 4c15e2c74db46ff8
 ?SendMsg@UITagTextViewer@@UAEHPAVUIWindow@@HHHHH@Z 4acc7fc9e3ed4d36

@@ -500,7 +500,7 @@ EnhancedGraphics.Gray.Always.description=A vista 3D fica sempre em tons de cinza
 EnhancedGraphics.Gray.WhenDead.label=Ao morrer
 EnhancedGraphics.Gray.WhenDead.description=A vista 3D fica cinza enquanto seu personagem está morto e volta às cores ao ser revivido.
 EnhancedGraphics.Shadows.label=Sombras
-EnhancedGraphics.Shadows.description=O chão (morros e penhascos), construções, árvores, personagens e monstros projetam sombras reais a partir do sol do mapa sobre o chão, as construções e os personagens: nítidas onde tocam o chão, mais suaves quanto mais longe. Elas substituem as sombras do próprio jogo: a redonda sob os personagens e as pintadas no chão (a partir do próximo mapa carregado). A opção de exibir sombras do jogo as liga e desliga. O valor é o quão escuras são as sombras; 0 mantém a imagem do jogo.
+EnhancedGraphics.Shadows.description=O chão (morros e penhascos), construções, árvores, personagens e monstros projetam sombras reais a partir do sol do mapa sobre o chão, as construções e os personagens: nítidas onde tocam o chão, mais suaves quanto mais longe. Elas substituem as sombras do próprio jogo: a redonda sob os personagens e as pintadas no chão (a partir do próximo mapa carregado). Com a opção de exibir sombras do jogo desligada, nenhuma sombra é desenhada, nem mesmo as redondas do jogo. O valor é o quão escuras são as sombras; 0 mantém as sombras do próprio jogo.
 EnhancedGraphics.ShadowSoftness.label=Suavidade das sombras
 EnhancedGraphics.ShadowSoftness.description=A rapidez com que a borda de uma sombra se desfoca com a distância do que a projeta: 0 é de bordas duras, 1 é natural.
 EnhancedGraphics.Water.label=Água
@@ -509,6 +509,31 @@ EnhancedGraphics.SmoothAnimations.label=Animações do mapa suaves
 EnhancedGraphics.SmoothAnimations.description=Objetos animados do mapa (moinhos, bandeiras, rodas d'água) se movem suavemente na sua taxa de quadros em vez de em pequenos saltos. Objetos de mapa antigos mantêm a animação do jogo.
 EnhancedGraphics.SmoothSprites.label=AnimaÃ§Ãµes de personagens suaves
 EnhancedGraphics.SmoothSprites.description=Monstros, NPCs e personagens dos jogadores se movem passando por imagens intermediÃ¡rias extras geradas a partir dos quadros da prÃ³pria animaÃ§Ã£o, de modo que suas animaÃ§Ãµes ficam vÃ¡rias vezes mais suaves; os quadros desenhados nÃ£o sÃ£o alterados e as imagens intermediÃ¡rias usam apenas as cores do prÃ³prio sprite. AnimaÃ§Ãµes cujos quadros sÃ£o diferentes demais para serem ligados mantÃªm a animaÃ§Ã£o do jogo. Ativado por padrÃ£o.
+EnhancedGraphics.WindowLights.label=Janelas iluminadas
+EnhancedGraphics.WindowLights.description=Ao anoitecer, as janelas dos prédios compatíveis se iluminam aos poucos e projetam luz quente nas superfícies próximas. Ativado por padrão com o ciclo de dia e noite em mapas abertos. Os efeitos reduzidos apagam as luzes.
+EnhancedGraphics.TimeOfDay.label=Hora do dia
+EnhancedGraphics.TimeOfDay.description=Dias e noites nos mapas abertos: o sol se move, a luz e as cores o acompanham do amanhecer até a noite, as sombras e a água seguem o sol, e lâmpadas e janelas acesas mantêm o brilho no escuro. Todos os jogadores veem a mesma hora, tirada do relógio de cada computador em tempo universal, então nenhum servidor é necessário; configure igual para todos que jogam juntos. Mapas internos mantêm a própria luz.
+EnhancedGraphics.TimeOfDay.Off.label=Desligado
+EnhancedGraphics.TimeOfDay.Off.description=Cada mapa mantém a própria luz, como no jogo.
+EnhancedGraphics.TimeOfDay.RealTime.label=Hora real
+EnhancedGraphics.TimeOfDay.RealTime.description=A hora real no fuso horário escolhido; as noites são mais longas no inverno e mais curtas no verão.
+EnhancedGraphics.TimeOfDay.Cycle.label=Ciclo rápido
+EnhancedGraphics.TimeOfDay.Cycle.description=Um dia completo dura um número definido de minutos reais.
+EnhancedGraphics.DayMinutes.label=Duração do dia (minutos)
+EnhancedGraphics.DayMinutes.description=Quantos minutos reais duram um dia e uma noite completos.
+EnhancedGraphics.UtcOffset.label=Fuso horário (horas a partir do UTC)
+EnhancedGraphics.UtcOffset.description=O fuso horário cujo relógio define a hora, sem horário de verão: 1 para Paris, 0 para Londres, -5 para Nova York, -3 para São Paulo.
+EnhancedGraphics.SummerTime.label=Horário de verão
+EnhancedGraphics.SummerTime.None.label=Nenhum
+EnhancedGraphics.SummerTime.None.description=O relógio nunca muda.
+EnhancedGraphics.SummerTime.Europe.label=Europa
+EnhancedGraphics.SummerTime.Europe.description=Uma hora a mais do último domingo de março ao último domingo de outubro.
+EnhancedGraphics.SummerTime.NorthAmerica.label=América do Norte
+EnhancedGraphics.SummerTime.NorthAmerica.description=Uma hora a mais do segundo domingo de março ao primeiro domingo de novembro.
+EnhancedGraphics.Latitude.label=Latitude
+EnhancedGraphics.Latitude.description=Onde o nascer e o pôr do sol reais são tomados, em graus norte (negativo ao sul): define quanto duram os dias e as noites ao longo do ano. 48.85 é Paris.
+EnhancedGraphics.Longitude.label=Longitude
+EnhancedGraphics.Longitude.description=Onde o nascer e o pôr do sol reais são tomados, em graus leste (negativo a oeste). 2.35 é Paris.
 
 # HatEffectDepth
 HatEffectDepth.description=Efeitos STR de espaço de tela que seguem um personagem no mundo, como os efeitos de chapéu, passam por teste de profundidade na profundidade do personagem, então paredes, modelos e personagens mais próximos os escondem.
@@ -543,6 +568,11 @@ MagicPowerGlow.Glow.description=A arma pisca brilhando enquanto a Amplificação
 MapQuality.description=Mantém toda a profundidade de cor da luz e das sombras do chão (lightmaps), removendo as faixas das texturas de lightmap de 16 bits do jogo.
 MapQuality.TrueColorLightmaps.label=Lightmaps do chão em 32 bits
 MapQuality.TrueColorLightmaps.description=A iluminação e as sombras do chão usam texturas de 32 bits em vez de 16: sombreamento mais suave, um pouco mais de memória de vídeo por mapa.
+
+# RenderDocCapture
+RenderDocCapture.description=Inicie o jogo pelo RenderDoc em DirectX 12 e pressione Ctrl+Shift+F11 para capturar quadros. Não afeta a inicialização normal.
+RenderDocCapture.Frames.label=Quadros por captura
+RenderDocCapture.Frames.description=Quadros consecutivos por acionamento do atalho. Cada quadro pode ocupar centenas de megabytes.
 
 # RendererDX12
 RendererDX12.description=Sistema de renderização Direct3D 12, oferecido como "DirectX 12" ao lado dos modos DirectX 7 e DirectX 9 do jogo.
@@ -697,6 +727,9 @@ ExpBars.BottomBarTrackColor.description=Cor da parte vazia da barra inferior com
 # FixMinimapWindowFps
 FixMinimapWindowFps.description=Impede que o minimapa se redesenhe a cada quadro nos mapas que mostram botões de cidade sobre ele: ele só é redesenhado quando muda a sua posição ou um dos botões.
 
+# FixNameBalloonFps
+FixNameBalloonFps.description=Impede que o nome mostrado sobre o personagem sob o mouse seja reconstruído e redesenhado a cada quadro: ele só é redesenhado quando o texto, a cor ou o ícone mudam.
+
 # FixShortcutWindowFps
 FixShortcutWindowFps.description=Impede que as duas barras de atalhos (F12) se redesenhem a cada quadro: cada uma só é redesenhada quando muda um espaço, a quantidade de um item, o nível de uma habilidade ou o espaço destacado. Os tempos de recarga das habilidades continuam animados.
 
@@ -727,9 +760,6 @@ Fonts.Height.label=Altura
 Fonts.Height.description=Altura da letra ou altura da linha em pixels, conforme escolhido acima.
 Fonts.HeightOffset.label=Ajuste de altura
 Fonts.HeightOffset.description=Somado à altura de toda fonte.
-# FixNameBalloonFps
-FixNameBalloonFps.description=Impede que o nome mostrado sobre o personagem sob o mouse seja reconstruído e redesenhado a cada quadro: ele só é redesenhado quando o texto, a cor ou o ícone mudam.
-
 Fonts.HeightMin.label=Altura mínima da célula
 Fonts.HeightMin.description=A menor altura de linha, 0 para nenhuma.
 Fonts.HeightMax.label=Altura máxima da célula
@@ -1160,6 +1190,9 @@ WebServices.MerchantStoreLoadPath.description=Caminho no serviço web de onde os
 WebServices.DefaultBrowser.label=Abrir páginas no seu navegador
 WebServices.DefaultBrowser.description=As páginas web que o jogo abre (/web, Loja de Cash e links de NPC) abrem no seu navegador padrão em vez da janela de navegador do próprio jogo.
 
+# ActorLookup
+ActorLookup.description=Mantém o jogo rápido em multidões: encontrar um personagem ou monstro pelo id não percorre mais todos ao seu redor, e descobrir qual sprite um personagem mostra (montaria, fantasia) leva uma verificação em vez de várias. O jogo faz as duas coisas para todos ao seu redor a cada quadro. Nada muda na tela.
+
 # AllowMultipleInstances
 AllowMultipleInstances.description=Permite rodar vários clientes do jogo ao mesmo tempo, ignorando a verificação de instância única "MutexInit" ao iniciar.
 
@@ -1190,9 +1223,6 @@ FastObsoleteCheck.description=Inicia o jogo vários segundos mais rápido: a ver
 LuaFiles.description=Base para plugins que carregam arquivos Lua extras: permite substituir um arquivo Lua que o cliente carrega por outro, carregar mais arquivos logo depois dele ou ignorar uma falha ao carregar um arquivo.
 
 # LuaOverrides
-# ActorLookup
-ActorLookup.description=Mantém o jogo rápido em multidões: encontrar um personagem ou monstro pelo id não percorre mais todos ao seu redor, e descobrir qual sprite um personagem mostra (montaria, fantasia) leva uma verificação em vez de várias. O jogo faz as duas coisas para todos ao seu redor a cada quadro. Nada muda na tela.
-
 LuaOverrides.description=Carrega os arquivos Lua de substituição do llchrisll (ou os seus): substitui alguns arquivos Lua do cliente e carrega outros logo depois dos originais que eles estendem. Os arquivos em si não estão incluídos.
 LuaOverrides.Replace.label=Arquivos substituídos
 LuaOverrides.Replace.description=Original=Substituto, os dois dentro de Lua Files\\ sem extensão: o substituto é carregado no lugar.

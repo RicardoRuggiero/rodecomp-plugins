@@ -2,10 +2,10 @@
 # relsig-id v1-msvc14.29.30133-968a3e817ad4
 ??0NSyncObject@@QAE@PAU_RTL_CRITICAL_SECTION@@@Z 101775f655462238
 ??1NSyncObject@@UAE@XZ 2e71f45191b6f16f
-?DecodeBitmap@CBitmapRes@@QAE_NPBXH_N@Z f76ce778bac92b7c
-?DecodeJpeg@CBitmapRes@@QAE_NPBXH@Z c43d4b07605a414c
-?DecodeTga@CBitmapRes@@QAE_NPBXH@Z 28e098b12ef57549
-?Extract@CGPak@@QAE_NPBUPakEntry@myGPack@@PAX@Z 86bff78e543f26b9
+?DecodeBitmap@CBitmapRes@@QAE_NPBXH_N@Z 74f3615764b0332c
+?DecodeJpeg@CBitmapRes@@QAE_NPBXH@Z abb7a449416ea659
+?DecodeTga@CBitmapRes@@QAE_NPBXH@Z c78b84b80646311a
+?Extract@CGPak@@QAE_NPBUPakEntry@myGPack@@PAX@Z 67a18a7454842ac5
 ?Extract@PakAuxiliary@@QAE_NV?$basic_string_view@DU?$char_traits@D@std@@@std@@PBEIV?$span@$$CBE$0PPPPPPPP@@3@PAXI_N@Z 9d81adb6a734cd56
 ?Find@CGPak@@QBE_NABVPakName@myGPack@@PAUPakEntry@3@@Z 8a0ee77b47e75d9e
 ?Open@CGPak@@QAE_NPAVCPakFile@@@Z d5652eca09acf3f4

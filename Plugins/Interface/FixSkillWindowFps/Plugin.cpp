@@ -459,21 +459,21 @@ namespace {
     /// UIEquipWnd::Paint from the character on.
     void DrawCharacterAndAfter() {
       this->RefreshLook();
-      const int job = this->appearance[0];
-      const unsigned char sex = static_cast<unsigned char>(this->appearance[1]);
-      const short head = static_cast<short>(this->appearance[2]);
-      const short weapon = static_cast<short>(this->appearance[3]);
-      const short shield = static_cast<short>(this->appearance[4]);
-      const short accessory = static_cast<short>(this->appearance[5]);
+      const int job = this->displayJob;
+      const unsigned char sex = static_cast<unsigned char>(this->displaySex);
+      const short head = static_cast<short>(this->displayHead);
+      const short weapon = static_cast<short>(this->upperHeadgear);
+      const short shield = static_cast<short>(this->middleHeadgear);
+      const short accessory = static_cast<short>(this->lowerHeadgear);
       const short costumeJob = static_cast<short>(this->costumeJob);
-      FuncDrawWNDChar(this, this->geometry.width / 2 + 1, 149, sex, job, this->appearance[0], costumeJob, head, weapon, shield, accessory,
-                      this->robeId, 0, g_session.madogearType, this->appearance[6], this->appearance[7], 0, 0, this->m_updateTick)
+      FuncDrawWNDChar(this, this->geometry.width / 2 + 1, 149, sex, job, this->displayJob, costumeJob, head, weapon, shield, accessory,
+                      this->robeId, 0, g_session.madogearType, this->bodyStyle, this->headPalette, 0, 0, this->m_updateTick)
         .Draw(false);
 
       if (this->m_viewOther == 0) {
         if (this->m_page == EQUIPMENT_PAGE_NORMAL) {
           ITEM_INFO dragItem = g_session.LookupClientItemByIdentity(g_session.equippedArrowIndex);
-          if (dragItem.identity[1] > 0) {
+          if (dragItem.itemIndex > 0) {
             this->DrawItemIcon(this->geometry.width / 2 - 25, this->m_contentTop + 44, dragItem, 0);
             this->DrawItemName(this->geometry.width / 2 - 25, this->m_contentTop + 68, 40, &dragItem, 0, 0, 12);
           }

@@ -2,7 +2,7 @@
 # relsig-id v1-msvc14.29.30133-968a3e817ad4
 ?CloseWindow@UIWindowMgr@@QAE_NH@Z 82504858a4da90a6
 ?CoinType@UIRoulletteWnd@@QBEHXZ 3774d2502a137e76
-?ProcessHotkeyAction@UIWindowMgr@@QAE_NHH@Z 826808c175e550bc
+?ProcessHotkeyAction@UIWindowMgr@@QAE_NHH@Z a4c119121ceb36ea
 ?StartSpin@RouletteMgr@@QAEXHHHH@Z e804c08d2bf289ef
 ?UpdateButtons@UIRoulletteWnd@@QAEXXZ 423b4dccf89cb9aa
 # source 4a1acff48cd84dad

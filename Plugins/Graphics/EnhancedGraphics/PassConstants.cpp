@@ -2,6 +2,7 @@
 
 #include "FrameState.h"
 #include "Settings.h"
+#include "Sun.h"
 
 #include <windows.h>
 
@@ -30,8 +31,28 @@ namespace enhanced {
     constants.k[5][3] = g_frame.groundDepth[1];
     constants.k[6][3] = g_frame.groundDepth[2];
     std::copy_n(g_frame.focus, 3, constants.k[9]);
+    const DayLook& day = SkyLook();
+    if (SkyActive()) {
+      // The authored gains are display-space ratios. Square them for the shader's gamma-2 working space.
+      for (int i = 0; i < 3; ++i) {
+        const float gain = day.light[i] * day.scale[i];
+        constants.k[11][i] = gain * gain;
+        constants.k[12][i] = (day.splitShadows[i] - 0.5f) * day.split;
+        constants.k[13][i] = (day.splitHighlights[i] - 0.5f) * day.split;
+      }
+      constants.k[11][3] = day.saturation;
+      constants.k[12][3] = day.contrast;
+      constants.k[13][3] = day.gamma;
+      constants.k[1][2] = SkyNight();
+      constants.k[7][2] = s.grade == Grade::Cinematic ? SkyNight() : 0.0f;
+    }
     float fog = 0.0f;
     float fogColor[3] = {0.0f, 0.0f, 0.0f};
+    if (SkyActive() && day.rays > 0.0f) {
+      constants.k[8][0] = day.raysX;
+      constants.k[8][1] = 0.08f;
+      constants.k[8][2] = day.rays;
+    }
     switch (s.weather) {
       case Weather::Sunrise:
       case Weather::Sunset: {
@@ -67,10 +88,15 @@ namespace enhanced {
       default:
         break;
     }
+    fog *= s.weatherStrength;
+    if (fog == 0.0f && SkyActive()) {
+      fog = day.veil;
+      std::copy_n(day.veilColor, 3, fogColor);
+    }
     constants.k[3][0] = fogColor[0];
     constants.k[3][1] = fogColor[1];
     constants.k[3][2] = fogColor[2];
-    constants.k[3][3] = fog * s.weatherStrength;
+    constants.k[3][3] = fog;
   }
 
   void FillPassConstants(Constants& constants, unsigned width, unsigned height, float stepU, float stepV) {

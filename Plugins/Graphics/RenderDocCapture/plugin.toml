@@ -1,0 +1,16 @@
+name = "RenderDocCapture"
+category = "Graphics"
+version = "1.0.0"
+libs = ["user32.lib"]
+description = "Launch the game through RenderDoc in DirectX 12, then press Ctrl+Shift+F11 to capture frames. Normal launches are unaffected."
+
+[dependencies]
+RendererDX12 = "^1.6.4"
+
+[settings.Frames]
+type = "int"
+label = "Frames per capture"
+description = "Consecutive frames to record per shortcut press. Each frame can use hundreds of megabytes."
+default = 1
+min = 1
+max = 8

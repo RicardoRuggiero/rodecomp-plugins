@@ -4,6 +4,8 @@
 #include "Precipitation.h"
 #include "Settings.h"
 #include "Shadows.h"
+#include "Sun.h"
+#include "WindowLights.h"
 
 #include "RenderLayerApi.h"
 
@@ -28,6 +30,8 @@ namespace enhanced {
       void RenderDetour() {
         const int backend = Backend();
         g_inWorld = backend == RENDER_BACKEND_DX9 || backend == kBackendDX12;
+        // First: every feature below reads this frame's time of day.
+        UpdateSky(g_inWorld);
         // Read each frame: the panel turns effects on and off while the game runs.
         const bool post = g_inWorld && g_settings.PostProcessing();
         if (post) MeasureFrame(*this);
@@ -36,6 +40,7 @@ namespace enhanced {
         if (shadows) BeginShadowFrame();
         (this->*g_render)();
         if (shadows) FinishShadowFrame(*this);
+        if (shadows) windows::Prepare(*this);
         if (g_inWorld) DrawPrecipitation(*this);
         g_frame.pending = post;
         // The tilt-shift reads the world's depth in the post-processing pass (PostEffect).

@@ -31,14 +31,17 @@ uniform float4 MapV;     // view -> map v
 uniform float4 MapZ;     // view -> map depth
 uniform float4 Map;      // one map texel (uv), depth bias, blocker search radius (uv), largest depth slope per uv
 uniform float4 Shade;    // the colour of the shade
+uniform float4 History; // previous visibility weight and maximum retained difference
+texture PreviousTexture { Format = R32F; };
+sampler Previous { Texture = PreviousTexture; AddressU = CLAMP; AddressV = CLAMP; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 
 texture CasterTexture { Format = RGBA8; };
 texture DepthTexture { Format = R32F; };
 texture ShadowMapTexture { Format = R32F; };
 texture SpriteTexture { Format = RGBA8; };
 // The map's models repeat their textures; sprites are clamped.
-sampler CasterWrap { Texture = CasterTexture; AddressU = WRAP; AddressV = WRAP; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
-sampler CasterClamp { Texture = CasterTexture; AddressU = CLAMP; AddressV = CLAMP; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+sampler CasterWrap { Texture = CasterTexture; AddressU = WRAP; AddressV = WRAP; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
+sampler CasterClamp { Texture = CasterTexture; AddressU = CLAMP; AddressV = CLAMP; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
 sampler Depth { Texture = DepthTexture; AddressU = CLAMP; AddressV = CLAMP; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler ShadowMap { Texture = ShadowMapTexture; AddressU = CLAMP; AddressV = CLAMP; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler Sprite { Texture = SpriteTexture; AddressU = CLAMP; AddressV = CLAMP; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
@@ -110,28 +113,48 @@ float4 PSReceive(float4 pixelPosition : SV_Position, float2 uv : TEXCOORD0) : SV
   slope = clamp(slope, -Map.w, Map.w);
   float reference = light.z - Map.y;
 
-  // Blocker search: the average depth of what stands between the pixel and the sun.
-  float blockers = 0.0, blockerDepth = 0.0;
+  // Filter the blocker decision, not raw depths: interpolating across a silhouette would invent
+  // a caster between the feet and the ground. A moving texel now changes the penumbra gradually.
+  float blockers = 0.0, separation = 0.0;
   for (int i = 0; i < 12; ++i) {
-    float2 offset = Disc(i, 12.0) * Map.z;
-    float d = MapDepth(light.xy + offset);
-    if (d < reference + dot(slope, offset)) {
-      blockerDepth += d;
-      blockers += 1.0;
+    float2 sampleUV = light.xy + Disc(i, 12.0) * Map.z;
+    float2 grid = sampleUV / Map.x - 0.5;
+    float2 f = frac(grid);
+    float2 base = (floor(grid) + 0.5) * Map.x;
+    for (int j = 0; j < 4; ++j) {
+      float2 corner = float2(j % 2, j / 2);
+      float2 tap = base + corner * Map.x;
+      float2 w = lerp(1.0 - f, f, corner);
+      float gap = reference + dot(slope, tap - light.xy) - MapDepth(tap);
+      float weight = w.x * w.y * saturate(gap / Map.y);
+      blockers += weight;
+      separation += weight * (gap + Map.y);
     }
   }
-  // The penumbra widens with the distance from the caster: sharp at the feet, soft at the far end.
-  float radius = clamp((light.z - blockerDepth / max(blockers, 1.0)) * Decode.w, Map.x, Map.z);
+  float radius = clamp(separation * Decode.w / max(blockers, 1.0), Map.x, Map.z);
   // A blocker only just inside the search is far from the pixel: the filter grows with how many were found, so the
   // shadow's outer edge fades in instead of starting where the search first meets it.
   radius = lerp(Map.x, radius, saturate(blockers / 4.0));
   float lit = 0.0;
   for (int j = 0; j < 24; ++j) lit += Lit(light.xy + Disc(j, 24.0) * radius, light.xy, reference, slope);
   float shadow = 1.0 - lit / 24.0;
+  // Edge-on faces cover less than a texel and their depth slope changes sign at grazing incidence.
+  // Fade the unreliable comparison into partial shade there. Shade.w converts depth to UV units.
+  float3 plane = cross(dx, dy);
+  plane.xy *= Shade.w;
+  float incidence = abs(plane.z) * rsqrt(max(dot(plane, plane), 1e-30));
+  shadow = lerp(0.5, shadow, smoothstep(0.02, 0.16, incidence));
 
   // Nothing beyond the map's edge, on the sky, or outside the map's depth.
   float2 edge = min(light.xy, 1.0 - light.xy);
   shadow *= saturate(min(edge.x, edge.y) * 24.0) * step(z, 0.99999) * step(light.z, 1.0);
+  // Filter visibility only, never the character or the world colour. Limit history at moving edges.
+  float prior = tex2Dlod(Previous, float4(uv, 0.0, 0.0)).r;
+  shadow += History.x * clamp(prior - shadow, -History.y, History.y);
+  return float4(shadow, 0.0, 0.0, 1.0);
+}
+float4 PSApply(float4 pixel : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
+  float shadow = tex2Dlod(Previous, float4(uv, 0.0, 0.0)).r;
   return float4(lerp(float3(1.0, 1.0, 1.0), Shade.rgb, shadow * Decode.z), 1.0);
 }
 
@@ -173,6 +196,11 @@ technique Receive {
     VertexShader = VSScreen;
     PixelShader = PSReceive;
     PrimitiveTopology = TRIANGLESTRIP;
+  }
+  pass {
+    VertexShader = VSScreen;
+    PixelShader = PSApply;
+    PrimitiveTopology = TRIANGLESTRIP;
     BlendEnable = true;
     SrcBlend = ZERO;
     DestBlend = SRCCOLOR;
@@ -212,10 +240,10 @@ technique Sprites {
       {2, "TEXCOORD", 2, format::r32g32b32_float, 0, offsetof(ShadowReceiverVertex, worldX)},
     };
 
-    enum Row { kLightX, kLightY, kLightZ, kScreen, kRay, kDecode, kMapU, kMapV, kMapZ, kMap, kShade, kRows };
-    const char* const kRowNames[kRows] = {"LightX", "LightY", "LightZ", "Screen", "Ray", "Decode", "MapU", "MapV", "MapZ", "Map", "Shade"};
-    enum Tex { kCaster, kDepth, kShadowMap, kSprite, kTextures };
-    const char* const kTextureNames[kTextures] = {"CasterTexture", "DepthTexture", "ShadowMapTexture", "SpriteTexture"};
+    enum Row { kLightX, kLightY, kLightZ, kScreen, kRay, kDecode, kMapU, kMapV, kMapZ, kMap, kShade, kHistory, kRows };
+    const char* const kRowNames[kRows] = {"LightX", "LightY", "LightZ", "Screen", "Ray", "Decode", "MapU", "MapV", "MapZ", "Map", "Shade", "History"};
+    enum Tex { kCaster, kDepth, kShadowMap, kSprite, kPrevious, kTextures };
+    const char* const kTextureNames[kTextures] = {"CasterTexture", "DepthTexture", "ShadowMapTexture", "SpriteTexture", "PreviousTexture"};
     enum CasterPass { kSolid, kCutoutWrap, kCutoutClamp };
 
     struct Program {
@@ -229,6 +257,10 @@ technique Sprites {
       device* owner = nullptr;
       bool failed = false;
       Program casters, receive, sprites;
+      RenderLayerTarget* history[2] = {};
+      unsigned width = 0, height = 0;
+      ShadowView previous = {};
+      ULONGLONG tick = 0;
       RenderLayerTarget* map = nullptr;         // R32F with its own depth buffer
       RenderLayerTarget* staticMap = nullptr;   // the map with the terrain and the models only
       bool staticReady = false;                 // staticMap is this frame's
@@ -236,6 +268,8 @@ technique Sprites {
       unsigned fixedRevision = 0;
       unsigned fixedCount = 0;
       bool fixedUploaded = false;
+      float anchor[3] = {};
+      bool anchored = false;
     } g_state;
 
     void Fail(device* device, const char* why) {
@@ -264,10 +298,27 @@ technique Sprites {
         g_state.owner = frame.device;
       }
       if (g_state.failed) return false;
+      if (frame.width != g_state.width || frame.height != g_state.height) {
+        g_state.width = frame.width;
+        g_state.height = frame.height;
+        g_state.tick = 0;
+        for (auto& target : g_state.history) {
+          RenderLayer_DestroyTarget(frame.device, target);
+          target = RenderLayer_CreateTarget(frame.device, frame.width, frame.height, format::r32_float, false);
+          if (!target) {
+            Fail(frame.device, "visibility history allocation failed");
+            return false;
+          }
+        }
+      }
       if (g_state.map) return true;
       if (!Create(frame, g_state.casters, "Casters", kCasterInputs, 2) || !Create(frame, g_state.receive, "Receive", kScreenInputs, 1) ||
           !Create(frame, g_state.sprites, "Sprites", kSpriteInputs, 3)) {
         Fail(frame.device, "their shaders could not be built");
+        return false;
+      }
+      if (g_state.receive.textures[kPrevious] < 0) {
+        Fail(frame.device, "visibility history sampler is unavailable");
         return false;
       }
       g_state.map = RenderLayer_CreateTarget(frame.device, kMapSize, kMapSize, format::r32_float, true);
@@ -317,11 +368,23 @@ technique Sprites {
       for (float& value : right) value /= length;
       Cross(forward, right, up);
 
-      // The map moves with the focus in whole texels, so a caster always lands on the same texels: no shimmer.
+      // Snap camera motion, not the rotating projection of the entire world. Keep the grid
+      // anchored near the player so the sun's angular velocity acts on local distances only.
       const float texel = 2.0f * view.radius / kMapSize;
-      const float centreRight = std::round(Dot(view.focus, right) / texel) * texel;
-      const float centreUp = std::round(Dot(view.focus, up) / texel) * texel;
-      const float centreForward = Dot(view.focus, forward);
+      float* anchor = g_state.anchor;
+      if (!g_state.anchored) {
+        std::copy_n(view.focus, 3, anchor);
+        g_state.anchored = true;
+      }
+      const float delta[3] = {view.focus[0] - anchor[0], view.focus[1] - anchor[1], view.focus[2] - anchor[2]};
+      const float shiftX = std::round(Dot(delta, right) / texel) * texel;
+      const float shiftY = std::round(Dot(delta, up) / texel) * texel;
+      const float shiftZ = Dot(delta, forward);
+      for (int i = 0; i < 3; ++i)
+        anchor[i] += right[i] * shiftX + up[i] * shiftY + forward[i] * shiftZ;
+      const float centreRight = Dot(anchor, right);
+      const float centreUp = Dot(anchor, up);
+      const float centreForward = Dot(anchor, forward);
       const float inverseRadius = 1.0f / view.radius, inverseDepth = 0.5f / kDepthRange;
 
       rows = {};
@@ -375,6 +438,7 @@ technique Sprites {
       r[kMap][2] = std::min(5.0f / (2.0f * view.radius), 7.0f * texelUv);
       r[kMap][3] = 6.0f * bias / texelUv;  // a slope steeper than this is an edge between two surfaces, not a plane
       r[kShade][0] = 0.26f, r[kShade][1] = 0.30f, r[kShade][2] = 0.42f;  // the sky's light is left in the shade: cool, not black
+      r[kShade][3] = kDepthRange / view.radius;
       return true;
     }
 
@@ -420,11 +484,23 @@ technique Sprites {
     const resource_view depth = RenderLayer_ReadDepth(frame);
     if (depth == 0) return false;
     if (g_state.fixedRevision != casters.fixedRevision || !g_state.fixedUploaded) {
+      g_state.tick = 0;
       const size_t bytes = casters.fixed.size() * sizeof(ShadowVertex);
       g_state.fixedUploaded = RenderLayer_UploadBuffer(frame, g_state.fixed, casters.fixed.data(), bytes);
       g_state.fixedRevision = casters.fixedRevision;
       g_state.fixedCount = g_state.fixedUploaded ? static_cast<unsigned>(casters.fixed.size()) : 0;
     }
+    // Without motion vectors, only reuse a pixel when its camera and projection are stationary.
+    const ULONGLONG now = GetTickCount64();
+    const auto& last = g_state.previous;
+    const bool reuse = g_state.tick && now - g_state.tick < 120 &&
+                       !std::memcmp(view.view, last.view, sizeof(view.view)) && view.scaleX == last.scaleX &&
+                       view.scaleY == last.scaleY && view.centerX == last.centerX && view.centerY == last.centerY &&
+                       view.offset == last.offset && view.numerator == last.numerator && Dot(view.towardsLight, last.towardsLight) > 0.999f;
+    rows.r[kHistory][0] = reuse ? std::exp(-static_cast<float>(std::max<ULONGLONG>(1, now - g_state.tick)) / 65.0f) : 0.0f;
+    rows.r[kHistory][1] = 0.35f;
+    g_state.previous = view;
+    g_state.tick = now;
     Fill(g_state.casters, rows);
     Fill(g_state.receive, rows);
     Fill(g_state.sprites, rows);
@@ -439,14 +515,25 @@ technique Sprites {
       g_state.staticReady = true;
     }
     DrawBatches(frame, casters.movingBatches, casters.moving.data(), static_cast<unsigned>(casters.moving.size()), kCutoutClamp);
+    RenderLayer_MarkGpu(frame, "shadow casters");
 
     // 2. The world's pixels the sun does not reach are darkened: the target is multiplied by the pass's colour.
     Program& p = g_state.receive;
     resource_view textures[kTextures] = {};
     if (p.textures[kDepth] >= 0) textures[p.textures[kDepth]] = depth;
     if (p.textures[kShadowMap] >= 0) textures[p.textures[kShadowMap]] = RenderLayer_TargetTexture(frame, g_state.map);
-    RenderLayer_BindPass(p.program, frame, 0, p.uniforms.data(), textures);
     static constexpr float quad[8] = {-1, 1, 1, 1, -1, -1, 1, -1};
+    if (!reuse) {
+      const float empty[4] = {};
+      RenderLayer_ClearTarget(frame, g_state.history[0], empty, 1.0f);
+    }
+    textures[p.textures[kPrevious]] = RenderLayer_TargetTexture(frame, g_state.history[0]);
+    RenderLayer_BindPassTo(p.program, frame, 0, g_state.history[1], p.uniforms.data(), textures);
+    RenderLayer_Draw(frame, quad, 4, 2 * sizeof(float));
+    RenderLayer_MarkGpu(frame, "shadow receive");
+    std::swap(g_state.history[0], g_state.history[1]);
+    textures[p.textures[kPrevious]] = RenderLayer_TargetTexture(frame, g_state.history[0]);
+    RenderLayer_BindPass(p.program, frame, 1, p.uniforms.data(), textures);
     RenderLayer_Draw(frame, quad, 4, 2 * sizeof(float));
     return true;
   }
@@ -477,6 +564,7 @@ technique Sprites {
   void ReleaseShadowEffect(device* device) {
     if (!device || device != g_state.owner) return;
     RenderLayer_DestroyBuffer(device, g_state.fixed);
+    for (auto* target : g_state.history) RenderLayer_DestroyTarget(device, target);
     RenderLayer_DestroyTarget(device, g_state.staticMap);
     RenderLayer_DestroyTarget(device, g_state.map);
     RenderLayer_DestroyProgram(g_state.sprites.program);

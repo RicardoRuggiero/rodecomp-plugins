@@ -3,9 +3,9 @@
 ?Frame@CActRes@@QBEABUActionFrame@@II@Z 14561c17ae5ff05d
 ?GetBgmFileName@CSession@@QAEPBDPBD@Z 3e2a05e5b61ee5a1
 ?GetGameMode@CModeMgr@@QAEPAVCGameMode@@XZ bc7a35d21756db8c
-?Initialize@CSoundMgr@@QAE_NXZ 61095b4ea5dec297
+?Initialize@CSoundMgr@@QAE_NXZ 81b1abca489aead7
 ?Pause@CSoundMgr@@QAEXH@Z 70dfbaa4cab145d5
-?PlayFrameSounds@CRenderObject@@QAEXXZ 8be1092557008c26
+?PlayFrameSounds@CRenderObject@@QAEXXZ 8f71d174a884caaf
 ?PlayStream@CSoundMgr@@QAEXPBDH_N@Z 6c1c215bfff4c9cb
 ?PlayWave@CSoundMgr@@QAEXPBDMMMHHMH@Z e0c92a9a201ca3c9
 ?Set3DVolume@CSoundMgr@@QAEXH@Z 7e23409384bbaa20

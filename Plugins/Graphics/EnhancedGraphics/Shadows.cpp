@@ -15,10 +15,13 @@
 // The sprites are drawn after that: its alpha stage runs once they all are, and the same quads are drawn again there
 // to darken those the ground or a model shades (a sprite's own card, and other sprites', do not shade it).
 //
-// The game's Shadow Display setting (TT_LIGHTMAP_ON_OFF) turns these shadows on and off along with the ground's
-// lightmap, which it switches in the game. The setting itself is never faked: the ground is built and drawn with it,
-// and must see one value. The game's own shadows are left out instead:
-// - the round blot CRenderObject::DrawShadow (hooked) draws under every actor, while these are drawn;
+// The game's Shadow Display setting (TT_LIGHTMAP_ON_OFF) decides which shadows show, with the Shadows value:
+// - on, Shadows > 0: these shadows only; on, Shadows 0 (or a device that refused them): the game's own shadows;
+// - off: none. The game draws its round blots whatever the setting; they are left out here too.
+// The setting turns the ground's lightmap on and off in the game, and is never faked: the ground is built and drawn
+// with it, and must see one value. The game's own shadows are left out instead:
+// - the round blots under actors and items (CRenderObject::DrawShadow, hooked) and under NPCs that are drawn as
+//   characters (CCharacterRender::DrawShadow, hooked: returns no primitive);
 // - the shadows painted on the ground, when the map loads: CGndRes::Lightmap (hooked) decodes each 8x8 lightmap tile
 //   for GroundLightmapSet::Build; its first 64 bytes are the shadow mask (255 lit, 0 shadowed), which is cleared. The
 //   tile's coloured lighting is untouched. Decided per map load: a map loaded without these shadows keeps its own.
@@ -28,12 +31,14 @@
 #include "ModelTriangles.h"
 #include "Settings.h"
 #include "ShadowEffect.h"
+#include "Sun.h"
 #include "WorldFrame.h"
 
 #include "RenderLayerApi.h"
 
 #include "RoPlugin.h"
 
+#include "Contents/Actors/CharacterRender.h"
 #include "Contents/Actors/RenderObject.h"
 #include "Contents/Camera/Camera.h"
 #include "Contents/Configuration/ServiceOptions.h"
@@ -90,6 +95,7 @@ namespace enhanced {
     bool g_terrainBuilt;  // the ground of State::ground is in the fixed casters
 
     void (CRenderObject::*g_objectShadow)(int, float);
+    RenderPrimitive* (CCharacterRender::*g_characterShadow)(const float*, float) const;
     void (CRenderObject::*g_drawQuad)(const SpriteQuad&, const std::uint32_t*, int, float, float, int);
     decltype(&CGndRes::Lightmap) g_lightmap;
 
@@ -216,15 +222,14 @@ namespace enhanced {
       if (s.cards.empty() || rightLength < 1e-4f) return;
       rightX /= rightLength;
       rightZ /= rightLength;
-      // Across the sun's direction on the ground, on the same side as the camera's right: the outline is not mirrored.
+      // Keep a fixed winding around the sun. Matching camera right mirrors asymmetric sprites at side light.
       float acrossX = view.towardsLight[2], acrossZ = -view.towardsLight[0];
       const float acrossLength = std::sqrt(acrossX * acrossX + acrossZ * acrossZ);
       if (acrossLength < 0.05f) {
         acrossX = rightX, acrossZ = rightZ;  // sun overhead
       } else {
-        const float side = acrossX * rightX + acrossZ * rightZ < 0.0f ? -1.0f : 1.0f;
-        acrossX *= side / acrossLength;
-        acrossZ *= side / acrossLength;
+        acrossX /= acrossLength;
+        acrossZ /= acrossLength;
       }
       std::vector<ShadowReceiverVertex>& receivers = s.casters.receivers;
       for (const Card& card : s.cards) {
@@ -282,6 +287,11 @@ namespace enhanced {
       }
     }
 
+    // The game's round shadows: with Shadow Display on and these shadows not drawn in this frame.
+    bool GameShadows() {
+      return ServiceOptions::Get(TT_LIGHTMAP_ON_OFF) && !(g_state.gathering && !g_state.unavailable);
+    }
+
     struct RenderObjectHook : CRenderObject {
       void DrawQuadDetour(const SpriteQuad& quad, const std::uint32_t* palette, int blend, float offsetX, float offsetY, int depthOffset) {
         // Sprite cells only: no additive or custom-blend overlays (auras, flashes, outlines), nothing half faded, and
@@ -296,8 +306,14 @@ namespace enhanced {
       }
 
       void DrawShadowDetour(int argument, float scale) {
-        if (g_state.gathering && !g_state.unavailable) return;
+        if (!GameShadows()) return;
         (this->*g_objectShadow)(argument, scale);
+      }
+    };
+
+    struct CharacterRenderHook : CCharacterRender {
+      RenderPrimitive* DrawShadowDetour(const float* matrix, float scale) const {
+        return GameShadows() ? (this->*g_characterShadow)(matrix, scale) : nullptr;
       }
     };
 
@@ -387,19 +403,11 @@ namespace enhanced {
     out.centerY = static_cast<float>(viewport.centerY);
     out.numerator = g_projectionDepthNumerator;
     out.offset = g_projectionDepthOffset;
-    // g_worldLightDirection is the way the map's light travels: the ground is lit where its inward normal agrees with
-    // it (GroundGeometry::Build). y grows downwards, so a sun above the map has a negative y towards it; a map whose
-    // light is level or below is given a sun 20 degrees up, so shadows stay finite.
-    float towards[3] = {-g_worldLightDirection.x, -g_worldLightDirection.y, -g_worldLightDirection.z};
-    float length = std::sqrt(towards[0] * towards[0] + towards[1] * towards[1] + towards[2] * towards[2]);
-    if (length < 1e-4f) {
-      towards[0] = 0.0f, towards[1] = -1.0f, towards[2] = 0.0f;
-      length = 1.0f;
-    }
-    for (float& value : towards) value /= length;
-    towards[1] = std::min(towards[1], -0.34f);
-    length = std::sqrt(towards[0] * towards[0] + towards[1] * towards[1] + towards[2] * towards[2]);
-    for (int i = 0; i < 3; ++i) out.towardsLight[i] = towards[i] / length;
+    // The light comes from the time of day's sun or moon (Sun.h), or the map's own light without it: g_worldLightDirection
+    // is the way that light travels (GroundGeometry::Build). y grows downwards, so a light above the map has a
+    // negative y towards it. Kept high enough that shadows stay finite: at most about 1.8 times as long as what casts
+    // them under the moving sun, and a level map light is given a sun 20 degrees up.
+    SunTowards(out.towardsLight, SkyActive() ? -0.55f : -0.34f);
     const vector3d& target = view.camera.target;
     out.focus[0] = target.x, out.focus[1] = target.y, out.focus[2] = target.z;
     // The depth map covers the ground in view and no more, so its texels stay small on screen: half the view's
@@ -410,7 +418,7 @@ namespace enhanced {
     const float halfHeight = viewport.height * 0.5f / std::fabs(viewport.scaleY * out.numerator);
     const float wanted = std::clamp(view.camera.distance * std::max(halfWidth, 2.0f * halfHeight) * 1.8f, 200.0f, 1600.0f);
     out.radius = 200.0f * std::pow(1.25f, std::ceil(std::log(wanted / 200.0f) / std::log(1.25f)));
-    out.opacity = g_settings.shadows;
+    out.opacity = g_settings.shadows * SunShadowScale();
     out.softness = g_settings.shadowSoftness;
 
     // A model up to one radius outside the area still reaches into it with its shadow.
@@ -449,6 +457,7 @@ namespace enhanced {
     return ro::Hook(host, &CGndRes::Lightmap, &GroundResourceHook::LightmapDetour, g_lightmap, kName) &&
            ro::Hook(host, &CRenderObject::DrawQuad, &RenderObjectHook::DrawQuadDetour, g_drawQuad, kName) &&
            ro::Hook(host, &CRenderObject::DrawShadow, &RenderObjectHook::DrawShadowDetour, g_objectShadow, kName) &&
+           ro::Hook(host, &CCharacterRender::DrawShadow, &CharacterRenderHook::DrawShadowDetour, g_characterShadow, kName) &&
            RenderLayer_AddStageCallback(&Stage, nullptr) && RenderLayer_AddReleaseCallback(&Release, nullptr);
   }
 }

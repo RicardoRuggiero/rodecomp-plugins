@@ -500,7 +500,7 @@ EnhancedGraphics.Gray.Always.description=The 3D view is always in shades of grey
 EnhancedGraphics.Gray.WhenDead.label=When dead
 EnhancedGraphics.Gray.WhenDead.description=The 3D view fades to grey while your character is dead, and back to colour when revived.
 EnhancedGraphics.Shadows.label=Shadows
-EnhancedGraphics.Shadows.description=The ground (hills and cliffs), buildings, trees, characters and monsters cast real shadows from the map's sun onto the ground, the buildings and the characters: sharp where they touch the ground, softer further away. They replace the game's own shadows: the round one under characters, and those painted on the ground (from the next map loaded). The game's Shadow Display setting turns them on and off. The value is how dark the shadows are; 0 keeps the game's picture.
+EnhancedGraphics.Shadows.description=The ground (hills and cliffs), buildings, trees, characters and monsters cast real shadows from the map's sun onto the ground, the buildings and the characters: sharp where they touch the ground, softer further away. They replace the game's own shadows: the round one under characters, and those painted on the ground (from the next map loaded). With the game's Shadow Display setting off, no shadows are drawn at all, not even the game's round ones. The value is how dark the shadows are; 0 keeps the game's own shadows.
 EnhancedGraphics.ShadowSoftness.label=Shadow softness
 EnhancedGraphics.ShadowSoftness.description=How quickly the edge of a shadow blurs with distance from what casts it: 0 is hard-edged, 1 is natural.
 EnhancedGraphics.Water.label=Water
@@ -509,6 +509,31 @@ EnhancedGraphics.SmoothAnimations.label=Smooth map animations
 EnhancedGraphics.SmoothAnimations.description=Animated map objects (windmills, flags, water wheels) move smoothly at your frame rate instead of in small steps. Older map objects keep the game's animation.
 EnhancedGraphics.SmoothSprites.label=Smooth character animations
 EnhancedGraphics.SmoothSprites.description=Monsters, NPCs and player characters move through extra in-between images generated from their own animation frames, so their animations look several times smoother; the drawn frames are untouched and the in-betweens use only the sprite's own colours. Animations whose frames are too different to connect keep the game's animation. On by default.
+EnhancedGraphics.WindowLights.label=Lit windows
+EnhancedGraphics.WindowLights.description=At dusk, windows in supported buildings gradually light up and cast warm light onto nearby surfaces. On by default with the outdoor day and night cycle. Reduced effects turn the lights off.
+EnhancedGraphics.TimeOfDay.label=Time of day
+EnhancedGraphics.TimeOfDay.description=Days and nights on outdoor maps: the sun moves, the light and the colours follow it from dawn to night, shadows and water follow the sun, and lamps and lit windows keep their glow in the dark. Every player sees the same hour, taken from each computer's own clock in universal time, so no server is needed; set it the same for everyone who plays together. Indoor maps keep their own light.
+EnhancedGraphics.TimeOfDay.Off.label=Off
+EnhancedGraphics.TimeOfDay.Off.description=Each map keeps its own light, as in the game.
+EnhancedGraphics.TimeOfDay.RealTime.label=Real time
+EnhancedGraphics.TimeOfDay.RealTime.description=The real hour in the chosen time zone; nights are longer in winter and shorter in summer.
+EnhancedGraphics.TimeOfDay.Cycle.label=Fast cycle
+EnhancedGraphics.TimeOfDay.Cycle.description=A full day lasts a set number of real minutes.
+EnhancedGraphics.DayMinutes.label=Day length (minutes)
+EnhancedGraphics.DayMinutes.description=How many real minutes a full day and night take.
+EnhancedGraphics.UtcOffset.label=Time zone (hours from UTC)
+EnhancedGraphics.UtcOffset.description=The time zone whose clock sets the hour, without summer time: 1 for Paris, 0 for London, -5 for New York, -3 for São Paulo.
+EnhancedGraphics.SummerTime.label=Summer time
+EnhancedGraphics.SummerTime.None.label=None
+EnhancedGraphics.SummerTime.None.description=The clock never changes.
+EnhancedGraphics.SummerTime.Europe.label=Europe
+EnhancedGraphics.SummerTime.Europe.description=One hour ahead from the last Sunday of March to the last Sunday of October.
+EnhancedGraphics.SummerTime.NorthAmerica.label=North America
+EnhancedGraphics.SummerTime.NorthAmerica.description=One hour ahead from the second Sunday of March to the first Sunday of November.
+EnhancedGraphics.Latitude.label=Latitude
+EnhancedGraphics.Latitude.description=Where the real sunrise and sunset are taken, in degrees north (negative south): it decides how long days and nights are through the year. 48.85 is Paris.
+EnhancedGraphics.Longitude.label=Longitude
+EnhancedGraphics.Longitude.description=Where the real sunrise and sunset are taken, in degrees east (negative west). 2.35 is Paris.
 
 # HatEffectDepth
 HatEffectDepth.description=Screen-space STR effects that follow an actor in the world, such as hat effects, are depth tested at the actor's depth, so walls, models and closer characters hide them.
@@ -543,6 +568,11 @@ MagicPowerGlow.Glow.description=The weapon blinks brightly while Mystical Amplif
 MapQuality.description=Keeps the full colour depth of the ground's light and shadow (lightmaps), removing the banding of the game's 16-bit lightmap textures.
 MapQuality.TrueColorLightmaps.label=32-bit ground lightmaps
 MapQuality.TrueColorLightmaps.description=Ground lighting and shadows use 32-bit textures instead of 16-bit ones: smoother shading, a little more video memory per map.
+
+# RenderDocCapture
+RenderDocCapture.description=Launch the game through RenderDoc in DirectX 12, then press Ctrl+Shift+F11 to capture frames. Normal launches are unaffected.
+RenderDocCapture.Frames.label=Frames per capture
+RenderDocCapture.Frames.description=Consecutive frames to record per shortcut press. Each frame can use hundreds of megabytes.
 
 # RendererDX12
 RendererDX12.description=Direct3D 12 render system, offered as "DirectX 12" next to the game's DirectX 7 and DirectX 9 backends.
@@ -697,6 +727,9 @@ ExpBars.BottomBarTrackColor.description=Colour of the empty part of the bottom b
 # FixMinimapWindowFps
 FixMinimapWindowFps.description=Stops the minimap from repainting itself on every frame on maps that show town buttons on it: it is redrawn only when your position or one of its buttons changes.
 
+# FixNameBalloonFps
+FixNameBalloonFps.description=Stops the name shown over the character under the mouse from being rebuilt and redrawn on every frame: it is redrawn only when its text, colour or icon changes.
+
 # FixShortcutWindowFps
 FixShortcutWindowFps.description=Stops the two shortcut bars (F12) from repainting themselves on every frame: each is redrawn only when a slot, an item count, a skill level or the highlighted slot changes. Skill cooldowns still animate.
 
@@ -727,9 +760,6 @@ Fonts.Height.label=Height
 Fonts.Height.description=Letter height or line height in pixels, as picked above.
 Fonts.HeightOffset.label=Height offset
 Fonts.HeightOffset.description=Added to every font height.
-# FixNameBalloonFps
-FixNameBalloonFps.description=Stops the name shown over the character under the mouse from being rebuilt and redrawn on every frame: it is redrawn only when its text, colour or icon changes.
-
 Fonts.HeightMin.label=Minimum cell height
 Fonts.HeightMin.description=The lowest line height, 0 for none.
 Fonts.HeightMax.label=Maximum cell height
@@ -1160,6 +1190,9 @@ WebServices.MerchantStoreLoadPath.description=Path on the web service where a ve
 WebServices.DefaultBrowser.label=Open pages in your browser
 WebServices.DefaultBrowser.description=Web pages the game opens (/web, cash shop and NPC links) open in your default browser instead of the game's own browser window.
 
+# ActorLookup
+ActorLookup.description=Keeps the game fast in crowds: finding a character or monster by its id no longer searches through everyone around you, and working out which sprite a character shows (mount, costume) takes one check instead of many. The game does both for everyone around you each frame. Nothing changes on screen.
+
 # AllowMultipleInstances
 AllowMultipleInstances.description=Allows several game clients to run at the same time by ignoring the single-instance "MutexInit" check at startup.
 
@@ -1190,9 +1223,6 @@ FastObsoleteCheck.description=Starts the game several seconds faster: the check 
 LuaFiles.description=Base for plugins that load extra Lua files: lets them replace a Lua file the client loads by another, load more files right after it, or ignore a failed load of a file.
 
 # LuaOverrides
-# ActorLookup
-ActorLookup.description=Keeps the game fast in crowds: finding a character or monster by its id no longer searches through everyone around you, and working out which sprite a character shows (mount, costume) takes one check instead of many. The game does both for everyone around you each frame. Nothing changes on screen.
-
 LuaOverrides.description=Loads llchrisll's Lua override files (or your own): replaces some of the client's Lua files and loads others right after the originals they extend. The files themselves are not included.
 LuaOverrides.Replace.label=Replaced files
 LuaOverrides.Replace.description=Original=Replacement, both under Lua Files\\ without extension: the replacement is loaded instead.

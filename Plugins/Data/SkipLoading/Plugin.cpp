@@ -21,7 +21,7 @@ namespace {
 
   void(__fastcall* g_initializeSignBoardManager)(CSignBoardMgr*);
   bool (CTownInfoMgr::*g_loadScript)();
-  bool (CSession::*g_loadMapViewParameters)();
+  BOOL (CSession::*g_loadMapViewParameters)();
   bool (CMapInfoMgr::*g_loadMapInfo)();
 
   void __fastcall InitializeSignBoardManagerDetour(CSignBoardMgr*) {
@@ -34,9 +34,9 @@ namespace {
   };
 
   struct SessionHook : CSession {
-    bool LoadMapViewParametersDetour() {
+    BOOL LoadMapViewParametersDetour() {
       this->m_mapViewParameters.clear();
-      return false;
+      return FALSE;
     }
   };
 

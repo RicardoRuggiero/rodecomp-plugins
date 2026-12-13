@@ -6,7 +6,7 @@
 //   "%d C" line next to the refresh label shows 0 C.
 // - PreviewInShop: CGameMode::ReceiveTypedItemList (ZC_ACK_SCHEDULER_CASHITEM) reads 8-byte records (item id, price).
 //   With the setting the detour parses the packet itself, with WARP's 14-byte records that add the view sprite (+8) and
-//   the equip location (+0Ah), stored in the item (sprite, identity[2]) for the equipment preview. The original is
+//   the equip location (+0Ah), stored in the item (sprite, location) for the equipment preview. The original is
 //   not called: its stride would misread the packet.
 // - PreviewInTrader: CGameMode::ReceivePendingItem1718List (ZC_PC_CASH_POINT_ITEMLIST) reads 0x0D-byte records. With
 //   the setting the detour parses WARP's 0x19-byte records, which add the sprite (+0Dh) and location (+0Fh). They go
@@ -115,10 +115,10 @@ namespace {
         const PreviewTypedItem& entry = packet->entries[i];
         char name[256];
         ITEM_INFO item;
-        item.identity[1] = -1;
-        item.prices[0] = entry.price;
-        item.prices[1] = entry.price;
-        item.identity[0] = 4;
+        item.itemIndex = -1;
+        item.price = entry.price;
+        item.realPrice = entry.price;
+        item.itemType = 4;
         item.identified = 1;
         item.damaged = 0;
         item.refiningLevel = 0;
@@ -127,7 +127,7 @@ namespace {
           type = 0xFFFF;
         }
         item.sprite = entry.viewSprite;
-        item.identity[2] = entry.location;
+        item.location = entry.location;
         item.bindOnEquip = type;
         item.SetItemId(entry.itemId);
         int capacity = sizeof(name);
@@ -195,10 +195,10 @@ namespace {
         return (this->*g_cartSendMsg)(sender, message, a, b, c, d);
       }
       int count = static_cast<int>(b);
-      if (it->saleData.purchaseCount != 0 && it->quantity + count > it->saleData.purchaseCount) {
-        g_windowMgr.Confirm(FormatOwnedString(LookupMessage(MSI_BARGAINSALE_CASHSHOP_CHECK_COUNT_MSG), it->saleData.purchaseCount).c_str(),
+      if (it->purchaseCount != 0 && it->quantity + count > it->purchaseCount) {
+        g_windowMgr.Confirm(FormatOwnedString(LookupMessage(MSI_BARGAINSALE_CASHSHOP_CHECK_COUNT_MSG), it->purchaseCount).c_str(),
                             0, true, false, 0, "메시지", 0x118, 0x78, 0);
-        count = it->saleData.purchaseCount - it->quantity;
+        count = it->purchaseCount - it->quantity;
         if (count == 0) {
           return -1;
         }
@@ -215,7 +215,7 @@ namespace {
       if (this->parent != nullptr) {
         int price = 0;
         for (const ITEM_INFO& entry : this->m_cartItems) {
-          price += entry.prices[0] * entry.quantity;
+          price += entry.price * entry.quantity;
         }
         this->parent->SendMsg(this, UM_SET_CASHSHOP_TOTAL_PRICE, price, 0, 0, 0);
       }
