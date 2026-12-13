@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 
-namespace enhanced::windows {
+namespace litwindows {
   // Unpadded bounds in one repeat of the model texture, one box per independently lit window.
   struct MaskBox { float u0, v0, u1, v1; bool always; };
 

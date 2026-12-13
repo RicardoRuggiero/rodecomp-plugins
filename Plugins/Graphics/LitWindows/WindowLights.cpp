@@ -4,9 +4,6 @@
 #include "WindowOcclusion.h"
 #include "WindowPass.h"
 #include "ModelTriangles.h"
-#include "ShadowEffect.h"
-#include "Settings.h"
-#include "Sun.h"
 #include "RoPlugin.h"
 #include "Contents/Camera/Camera.h"
 #include "Contents/Configuration/ServiceOptions.h"
@@ -22,7 +19,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace enhanced::windows {
+namespace litwindows {
   namespace {
     constexpr int kPitch = 768 * 4;
     using Clock = std::chrono::steady_clock;
@@ -68,7 +65,7 @@ namespace enhanced::windows {
       std::vector<float> atlas;
       std::array<Slot, 144> slots{};
       unsigned frame = 0;
-      ShadowView camera{};
+      WindowView camera{};
       double last = 0;
       float dt = 0;
     } scene;
@@ -145,7 +142,7 @@ namespace enhanced::windows {
 
     void Discover(C3dActor& model, unsigned index) {
       std::vector<Group> groups;
-      VisitModelFaces(model, scene.scratch, [&](const C3dNode& node, int face, const vector3d& a, const vector3d& b, const vector3d& c) {
+      enhanced::VisitModelFaces(model, scene.scratch, [&](const C3dNode& node, int face, const vector3d& a, const vector3d& b, const vector3d& c) {
         if (node.textures.empty() || static_cast<size_t>(face) >= node.faceState.size())
           return;
         const auto* texture = node.textures[node.mesh->faces[face].texture % node.textures.size()];
@@ -237,16 +234,16 @@ namespace enhanced::windows {
         g_host->Log("%s: %zu windows on %d published models", kName, scene.lamps.size(), scene.published);
     }
 
-    void Dump() {
+    void Dump(float night) {
       FILE* file = nullptr;
-      if (fopen_s(&file, "plugins\\EnhancedGraphics.windows.txt", "w") || !file) {
+      if (fopen_s(&file, "plugins\\LitWindows.windows.txt", "w") || !file) {
         g_host->Log("%s: cannot write window diagnostics", kName);
         return;
       }
       std::fprintf(file, "%zu windows, %zu nearby, %zu visible\n", scene.lamps.size(), scene.nearby.size(), scene.visible.size());
       const auto& camera = scene.camera;
       DumpMaterials(file);
-      std::fprintf(file, "focus %g %g %g night %g\n", camera.focus[0], camera.focus[1], camera.focus[2], SkyNight());
+      std::fprintf(file, "focus %g %g %g night %g\n", camera.focus[0], camera.focus[1], camera.focus[2], night);
       for (const Lamp& w : scene.lamps) {
         std::fprintf(file, "place %u %u at %g %g %g normal %g %g %g threshold %g\n", w.model, w.ordinal,
                      w.origin.x, w.origin.y, w.origin.z, w.n.x, w.n.y, w.n.z, w.threshold);
@@ -284,18 +281,12 @@ namespace enhanced::windows {
     }
   }
 
-  bool Install() {
-    enabled = g_host->SettingBool(kName, "WindowLights");
-    if (!enabled)
-      return true;
-    return RenderLayer_AddStageCallback(Stage, nullptr) && RenderLayer_AddReleaseCallback(Release, nullptr);
-  }
-  void Forget() {
+  static void Forget() {
     scene = {};
     ClearMasks();
     InvalidateGlass();
   }
-  bool Command(const char* text) {
+  static bool Command(const char* text) {
     if (!_stricmp(text, "/windows all"))
       all = true;
     else if (!_stricmp(text, "/windows auto"))
@@ -304,8 +295,8 @@ namespace enhanced::windows {
       dump = true;
     else
       return false;
-    const char* message = !enabled ? "Window lights disabled in EnhancedGraphics."
-                          : dump   ? "Window diagnostics requested: plugins\\EnhancedGraphics.windows.txt"
+    const char* message = !enabled ? "Window lights disabled in LitWindows."
+                          : dump   ? "Window diagnostics requested: plugins\\LitWindows.windows.txt"
                           : all    ? "Windows: all supported panes lit at night."
                                    : "Windows: automatic lighting restored.";
     g_host->Log("%s: %s", kName, message);
@@ -313,13 +304,11 @@ namespace enhanced::windows {
     return true;
   }
 
-  void Prepare(const CView& view) {
+  static void Prepare(const CView& view, bool skyActive, float night) {
     InvalidateGlass();
     auto& s = scene;
     s.visible.clear();
-    if (!enabled)
-      return;
-    if (!SkyActive() || !view.scene || !view.scene->ground || !g_renderer || !ServiceOptions::Get(TT_EFFECT_ON_OFF) ||
+    if (!skyActive || !view.scene || !view.scene->ground || !g_renderer || !ServiceOptions::Get(TT_EFFECT_ON_OFF) ||
         ServiceOptions::Get(TT_MIN_EFFECT_ON_OFF))
       return;
     if (s.world != view.scene) {
@@ -341,7 +330,6 @@ namespace enhanced::windows {
     camera.focus[2] = target.z;
     if (s.published < view.scene->published)
       Publish(*view.scene);
-    const float night = SkyNight();
     if (night < .02f && !dump)
       return;
     const double now = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
@@ -423,8 +411,21 @@ namespace enhanced::windows {
     if (!s.visible.empty())
       RenderLayer_RequestDepth();
     if (dump) {
-      Dump();
+      Dump(night);
       dump = false;
     }
+  }
+
+  bool Install() {
+    enabled = g_host->SettingBool(kName, "WindowLights");
+    if (!enabled)
+      return enhanced::EnhancedGraphics_RegisterWindows({Command, nullptr, nullptr, nullptr});
+    if (!RenderLayer_AddStageCallback(Stage, nullptr)) return false;
+    if (RenderLayer_AddReleaseCallback(Release, nullptr)) {
+      if (enhanced::EnhancedGraphics_RegisterWindows({Command, Prepare, Forget, Targets})) return true;
+      RenderLayer_RemoveReleaseCallback(Release, nullptr);
+    }
+    RenderLayer_RemoveStageCallback(Stage, nullptr);
+    return false;
   }
 }

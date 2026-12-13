@@ -17,13 +17,13 @@ namespace enhanced {
     const char* const kWeathers[] = {"Off", "Sunny", "Sunrise", "Sunset", "Overcast", "Fog", "Rain", "Snow", "Night", "Moonlight"};
     const char* const kGrays[] = {"Off", "Always", "WhenDead"};
 
-    enum Index { kGrade = 4, kWeather = 6, kGray = 8, kSmoothAnimations = 12, kSmoothSprites = 13 };
+    enum Index { kGrade = 4, kWeather = 6, kGray = 8, kSmoothAnimations = 10, kSmoothSprites = 11 };
 
     // The Amount settings' fields, by index.
     float Settings::* const kAmounts[kSettingCount] = {
       &Settings::sharpen, &Settings::diffusion,       &Settings::vignette, &Settings::tiltShift, nullptr,
-      &Settings::gradeStrength, nullptr,             &Settings::weatherStrength, nullptr, &Settings::shadows,
-      &Settings::shadowSoftness, &Settings::water,   nullptr,             nullptr,
+      &Settings::gradeStrength, nullptr,             &Settings::weatherStrength, nullptr, &Settings::water,
+      nullptr, nullptr,
     };
   }
 
@@ -37,8 +37,6 @@ namespace enhanced {
     {"Weather", "Weather / time of day", Kind::Choice, 0.0f, 0.0f, kWeathers, 10},
     {"WeatherStrength", "Weather strength", Kind::Amount, 1.0f, 0.05f, nullptr, 0},
     {"Gray", "Grey screen", Kind::Choice, 0.0f, 0.0f, kGrays, 3},
-    {"Shadows", "Shadows", Kind::Amount, 1.0f, 0.05f, nullptr, 0},
-    {"ShadowSoftness", "Shadow softness", Kind::Amount, 2.0f, 0.1f, nullptr, 0},
     {"Water", "Water", Kind::Amount, 1.0f, 0.05f, nullptr, 0},
     {"SmoothAnimations", "Smooth map animations", Kind::Toggle, 0.0f, 0.0f, nullptr, 0},
     {"SmoothSprites", "Smooth monster animations", Kind::Toggle, 0.0f, 0.0f, nullptr, 0},
@@ -102,10 +100,10 @@ namespace enhanced {
 
   void LogSettings() {
     const Settings& s = g_settings;
-    g_host->Log("%s: sharpen %.2f, diffusion %.2f, vignette %.2f, tilt-shift %.2f, grade %s, weather %s, gray %s, shadows %.2f "
-                "(softness %.2f), water %.2f, smooth animations %s, smooth sprites %s",
+    g_host->Log("%s: sharpen %.2f, diffusion %.2f, vignette %.2f, tilt-shift %.2f, grade %s, weather %s, gray %s, "
+                "water %.2f, smooth animations %s, smooth sprites %s",
                 kName, s.sharpen, s.diffusion, s.vignette, s.tiltShift, kGrades[static_cast<int>(s.grade)],
-                kWeathers[static_cast<int>(s.weather)], kGrays[static_cast<int>(s.gray)], s.shadows, s.shadowSoftness, s.water,
+                kWeathers[static_cast<int>(s.weather)], kGrays[static_cast<int>(s.gray)], s.water,
                 s.smoothAnimations ? "on" : "off", s.smoothSprites ? "on" : "off");
   }
 }

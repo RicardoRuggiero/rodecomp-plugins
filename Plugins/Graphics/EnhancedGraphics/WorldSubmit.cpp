@@ -1,7 +1,6 @@
 #include "WorldSubmit.h"
 
 #include "Settings.h"
-#include "Shadows.h"
 #include "Water.h"
 #include "WorldFrame.h"
 
@@ -17,7 +16,7 @@ namespace enhanced {
       void SubmitDetour(RenderCommand* command, int flags) {
         if (InWorldRender()) {
           const Settings& s = g_settings;
-          if (s.shadows > 0.0f) OnShadowSubmit(*this, command, flags);
+          if (g_shadows.submit) g_shadows.submit(command, flags);
           if (s.water > 0.0f) OnWaterSubmit(*this, command, flags);
         }
         (this->*g_submit)(command, flags);

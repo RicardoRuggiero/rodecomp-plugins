@@ -4,7 +4,7 @@
 #include "FrameState.h"
 #include "PassConstants.h"
 #include "Settings.h"
-#include "WindowPass.h"
+#include "WindowIntegration.h"
 
 #include "RenderLayerApi.h"
 
@@ -21,7 +21,8 @@ namespace enhanced {
 
     // Every pass draws one full-target triangle; RenderLayer puts clip space on the same pixels on every device, so
     // uv is a pixel's centre in its target on both renderers.
-    const char kSource[] = R"(
+    // Skip the first line when there is no provider: no extra samplers or local lighting shader in that case.
+    const char kSource[] = R"(#define WINDOW_LIGHTING
 // k[] rows: PassConstants.h.
 uniform float4 k[14];
 
@@ -30,10 +31,12 @@ texture SecondTexture;
 texture3D WeatherTexture { Width = 32; Height = 32; Depth = 32; Format = RGBA8; };
 texture3D GradeTexture { Width = 32; Height = 32; Depth = 32; Format = RGBA8; };
 texture DepthTexture { Format = R32F; };
+#ifdef WINDOW_LIGHTING
 texture PaneTexture { Format = RG32F; };
 texture PoolTexture { Format = RGBA16F; };
 sampler Pools { Texture = PoolTexture; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler Pane { Texture = PaneTexture; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+#endif
 sampler S0s { Texture = SourceTexture; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
 sampler S1s { Texture = SecondTexture; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
 sampler3D S2s { Texture = WeatherTexture; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
@@ -177,11 +180,13 @@ float4 PSFinal(VSOut i) : SV_Target { float2 uv = i.uv;
   float3 daylight = scene;
   if (k[11].w > 0.0) {
     float3 irradiance = k[11].rgb;
+#ifdef WINDOW_LIGHTING
     if (k[7].y > 0.0) {
       float4 pool = tex2Dlod(Pools, float4(uv, 0.0, 0.0));
       float surface = 1024.0 * pool.a / max(pool.r, 0.0001);
       irradiance += pool.rgb * smoothstep(-1.0, -0.15, ViewDepth(uv) - surface);
     }
+#endif
     float3 lightRGB = scene * scene * irradiance;
     float luminance = Luma(lightRGB);
     // Low-light approximation: greater blue-green sensitivity only in dim areas. Lit surfaces
@@ -199,11 +204,13 @@ float4 PSFinal(VSOut i) : SV_Target { float2 uv = i.uv;
     lightRGB = saturate(lightRGB + lerp(k[12].rgb, k[13].rgb, Luma(lightRGB)));
     lightRGB = lerp(lightRGB, lightRGB * lightRGB * (3.0 - 2.0 * lightRGB), k[12].w);
     daylight = pow(lightRGB, k[13].w);
+#ifdef WINDOW_LIGHTING
     // Keep only visible glass warm, never a similarly coloured sprite or a foreground occluder.
     if (k[7].x > 0.0) {
       float2 glass = tex2Dlod(Pane, float4(uv, 0.0, 0.0)).rg;
       daylight = lerp(daylight, scene, saturate(glass.x) * step(glass.y - 0.1, ViewDepth(uv)));
     }
+#endif
   }
   float3 c = Lut2(daylight);
 
@@ -387,7 +394,8 @@ technique Post {
       if (g_state.failed) return false;
       if (!g_state.program) {
         std::string errors;
-        g_state.program = RenderLayer_CreateProgram(frame.device, frame.format, kSource, kInputs, 1, errors);
+        const char* source = HasWindowLighting() ? kSource : std::strchr(kSource, '\n');
+        g_state.program = RenderLayer_CreateProgram(frame.device, frame.format, source, kInputs, 1, errors);
         if (!g_state.program) {
           g_host->Log("%s: post-processing shader: %s", kName, errors.c_str());
           return Fail(frame.device, "its shader could not be built");
@@ -447,8 +455,9 @@ technique Post {
       g_frame.pending = false;
       const bool bloom = g_settings.Bloom();
       if (!pending || !Prepare(frame, bloom)) return;
-      const resource_view glass = windows::GlassKeep(frame);
-      const resource_view pool = windows::PoolLight(frame);
+      const WindowTargets targets = GetWindowTargets(frame);
+      const resource_view glass = targets.glass ? RenderLayer_TargetTexture(frame, targets.glass) : resource_view{0};
+      const resource_view pool = targets.pool ? RenderLayer_TargetTexture(frame, targets.pool) : resource_view{0};
       const resource_view depth = g_settings.tiltShift > 0.0f || glass != 0 || pool != 0 ? RenderLayer_ReadDepth(frame) : resource_view{0};
       if (!RenderLayer_CopyTarget(frame, g_state.copy)) return;
 

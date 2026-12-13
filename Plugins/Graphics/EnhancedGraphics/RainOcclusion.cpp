@@ -2,9 +2,9 @@
 
 #include "ModelTriangles.h"
 #include "Settings.h"
-#include "WindowLights.h"
-#include "Shadows.h"
+#include "WorldFrame.h"
 #include "SpriteInterpolation.h"
+#include "WindowIntegration.h"
 
 #include "RoPlugin.h"
 
@@ -142,8 +142,8 @@ namespace enhanced {
       void OnExitFrameDetour() {
         g_state.ground = nullptr;
         g_state.terrain = nullptr;
-        ForgetShadowWorld();
-        windows::Forget();
+        if (g_shadows.forget) g_shadows.forget();
+        ForgetWindows();
         ForgetSpriteInterpolation();
         (this->*g_onExitFrame)();
       }

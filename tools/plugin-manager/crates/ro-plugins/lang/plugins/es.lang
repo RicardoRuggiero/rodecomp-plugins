@@ -426,6 +426,32 @@ Auras.CostumeAuras.description=Los efectos 1325-1335 (aura de nivel 99, anillos 
 # DamageNumbers
 DamageNumbers.description=Los números flotantes de daño y curación muestran su valor completo en lugar de quedarse en 999999 cuando la visualización de daño extendida del juego está desactivada.
 
+# DayNightCycle
+DayNightCycle.description=El sol recorre los mapas exteriores y cambia la luz, las sombras y el agua desde el amanecer hasta la noche. Elige la hora real o el ciclo rápido para empezar.
+DayNightCycle.TimeOfDay.label=Hora del día
+DayNightCycle.TimeOfDay.description=Días y noches en los mapas exteriores: el sol se mueve, la luz y los colores lo siguen desde el amanecer hasta la noche, las sombras y el agua siguen al sol, y las lámparas y ventanas iluminadas conservan su brillo en la oscuridad. Todos los jugadores ven la misma hora, tomada del reloj de cada ordenador en tiempo universal, así que no hace falta servidor; configúrala igual para todos los que juegan juntos. Los mapas interiores conservan su propia luz.
+DayNightCycle.TimeOfDay.Off.label=Desactivado
+DayNightCycle.TimeOfDay.Off.description=Cada mapa conserva su propia luz, como en el juego.
+DayNightCycle.TimeOfDay.RealTime.label=Hora real
+DayNightCycle.TimeOfDay.RealTime.description=La hora real en la zona horaria elegida; las noches son más largas en invierno y más cortas en verano.
+DayNightCycle.TimeOfDay.Cycle.label=Ciclo rápido
+DayNightCycle.TimeOfDay.Cycle.description=Un día completo dura un número fijo de minutos reales.
+DayNightCycle.DayMinutes.label=Duración del día (minutos)
+DayNightCycle.DayMinutes.description=Cuántos minutos reales duran un día y una noche completos.
+DayNightCycle.UtcOffset.label=Zona horaria (horas desde UTC)
+DayNightCycle.UtcOffset.description=La zona horaria cuyo reloj fija la hora, sin horario de verano: 1 para París, 0 para Londres, -5 para Nueva York, -3 para São Paulo.
+DayNightCycle.SummerTime.label=Horario de verano
+DayNightCycle.SummerTime.None.label=Ninguno
+DayNightCycle.SummerTime.None.description=El reloj nunca cambia.
+DayNightCycle.SummerTime.Europe.label=Europa
+DayNightCycle.SummerTime.Europe.description=Una hora más desde el último domingo de marzo hasta el último domingo de octubre.
+DayNightCycle.SummerTime.NorthAmerica.label=Norteamérica
+DayNightCycle.SummerTime.NorthAmerica.description=Una hora más desde el segundo domingo de marzo hasta el primer domingo de noviembre.
+DayNightCycle.Latitude.label=Latitud
+DayNightCycle.Latitude.description=Dónde se toman el amanecer y el atardecer reales, en grados norte (negativo al sur): decide cuánto duran los días y las noches a lo largo del año. 48.85 es París.
+DayNightCycle.Longitude.label=Longitud
+DayNightCycle.Longitude.description=Dónde se toman el amanecer y el atardecer reales, en grados este (negativo al oeste). 2.35 es París.
+
 # DisableEffects
 DisableEffects.description=Desactiva las líneas de chat y animaciones de lanzador de Frost Joke y Scream, la sacudida de pantalla y el oscurecimiento de Deep Blind, y restaura los efectos de suelo de las canciones de Bardo/Bailarina, con un interruptor para cada uno.
 DisableEffects.FrostJoke.label=Sin Frost Joke
@@ -442,7 +468,7 @@ DisableEffects.Hallucination.label=Sin pantalla de alucinación
 DisableEffects.Hallucination.description=La alucinación ya no hace que tu pantalla ondule y se ponga boca abajo. Los números de daño siguen mostrando valores alterados.
 
 # EnhancedGraphics
-EnhancedGraphics.description=Renderizado moderno para DirectX 9 y DirectX 12: gradación de color, ambientes de clima y hora del día, nitidez, difusión de luz (bloom), un objetivo tilt-shift, pantalla gris al morir, sombras en tiempo real del suelo, edificios, árboles y personajes, agua con profundidad, reflejos y espuma en la orilla, y animaciones del mapa y de los monstruos más fluidas. La interfaz nunca se ve afectada. Por defecto hay activado un aspecto equilibrado; escribe /graphics en el chat para cambiar todos los ajustes mientras juegas.
+EnhancedGraphics.description=Renderizado moderno para DirectX 9 y DirectX 12: gradación de color, ambientes de clima y hora del día, nitidez, difusión de luz (bloom), un objetivo tilt-shift, pantalla gris al morir, agua con profundidad, reflejos y espuma en la orilla, y animaciones del mapa y de los monstruos más fluidas. La interfaz nunca se ve afectada. Por defecto hay activado un aspecto equilibrado; escribe /graphics en el chat para cambiar todos los ajustes mientras juegas.
 EnhancedGraphics.Sharpen.label=Nitidez
 EnhancedGraphics.Sharpen.description=Realza el detalle de texturas y sprites sin halos; se ajusta a la resolución de pantalla. 0 es la imagen del juego, 0.4 es un buen comienzo.
 EnhancedGraphics.LightDiffusion.label=Difusión de luz
@@ -499,41 +525,12 @@ EnhancedGraphics.Gray.Always.label=Siempre
 EnhancedGraphics.Gray.Always.description=La vista 3D siempre está en escala de grises; la interfaz conserva sus colores.
 EnhancedGraphics.Gray.WhenDead.label=Al morir
 EnhancedGraphics.Gray.WhenDead.description=La vista 3D pasa a gris mientras tu personaje está muerto y vuelve al color al revivir.
-EnhancedGraphics.Shadows.label=Sombras
-EnhancedGraphics.Shadows.description=El suelo (colinas y acantilados), los edificios, los árboles, los personajes y los monstruos proyectan sombras reales desde el sol del mapa sobre el suelo, los edificios y los personajes: nítidas donde tocan el suelo, más suaves a medida que se alejan. Sustituyen a las sombras del propio juego: la redonda bajo los personajes y las pintadas en el suelo (a partir del siguiente mapa cargado). Con el ajuste Mostrar sombras del juego desactivado no se dibuja ninguna sombra, ni siquiera las redondas del juego. El valor indica lo oscuras que son las sombras; 0 mantiene las sombras del propio juego.
-EnhancedGraphics.ShadowSoftness.label=Suavidad de las sombras
-EnhancedGraphics.ShadowSoftness.description=Lo rápido que se difumina el borde de una sombra al alejarse de lo que la proyecta: 0 es de bordes duros, 1 es natural.
 EnhancedGraphics.Water.label=Agua
 EnhancedGraphics.Water.description=Agua que parece agua, usando la textura de agua propia de cada mapa: transparente en la orilla y con color en lo profundo, el fondo visto a través de ella y deformado por las olas, el cielo y el sol reflejados, espuma que lame la orilla y olas que se mueven de forma continua en lugar de a saltos. El valor indica la fuerza de las olas, los reflejos y la espuma; 0 es el agua del juego.
 EnhancedGraphics.SmoothAnimations.label=Animaciones del mapa fluidas
 EnhancedGraphics.SmoothAnimations.description=Los objetos animados del mapa (molinos, banderas, norias) se mueven con fluidez a tu velocidad de fotogramas en lugar de a pequeños saltos. Los objetos de mapa antiguos mantienen la animación del juego.
 EnhancedGraphics.SmoothSprites.label=Animaciones de personajes fluidas
 EnhancedGraphics.SmoothSprites.description=Los monstruos, los NPC y los personajes de los jugadores se mueven pasando por imÃ¡genes intermedias adicionales generadas a partir de los fotogramas de su propia animaciÃ³n, de modo que sus animaciones se ven varias veces mÃ¡s fluidas; los fotogramas dibujados no se tocan y las imÃ¡genes intermedias solo usan los colores del propio sprite. Las animaciones cuyos fotogramas son demasiado distintos para enlazarse mantienen la animaciÃ³n del juego. Activado por defecto.
-EnhancedGraphics.WindowLights.label=Ventanas iluminadas
-EnhancedGraphics.WindowLights.description=Al anochecer, las ventanas de los edificios compatibles se encienden poco a poco y proyectan una luz cálida sobre las superficies cercanas. Activado por defecto con el ciclo de día y noche en exteriores. Los efectos reducidos apagan las luces.
-EnhancedGraphics.TimeOfDay.label=Hora del día
-EnhancedGraphics.TimeOfDay.description=Días y noches en los mapas exteriores: el sol se mueve, la luz y los colores lo siguen desde el amanecer hasta la noche, las sombras y el agua siguen al sol, y las lámparas y ventanas iluminadas conservan su brillo en la oscuridad. Todos los jugadores ven la misma hora, tomada del reloj de cada ordenador en tiempo universal, así que no hace falta servidor; configúrala igual para todos los que juegan juntos. Los mapas interiores conservan su propia luz.
-EnhancedGraphics.TimeOfDay.Off.label=Desactivado
-EnhancedGraphics.TimeOfDay.Off.description=Cada mapa conserva su propia luz, como en el juego.
-EnhancedGraphics.TimeOfDay.RealTime.label=Hora real
-EnhancedGraphics.TimeOfDay.RealTime.description=La hora real en la zona horaria elegida; las noches son más largas en invierno y más cortas en verano.
-EnhancedGraphics.TimeOfDay.Cycle.label=Ciclo rápido
-EnhancedGraphics.TimeOfDay.Cycle.description=Un día completo dura un número fijo de minutos reales.
-EnhancedGraphics.DayMinutes.label=Duración del día (minutos)
-EnhancedGraphics.DayMinutes.description=Cuántos minutos reales duran un día y una noche completos.
-EnhancedGraphics.UtcOffset.label=Zona horaria (horas desde UTC)
-EnhancedGraphics.UtcOffset.description=La zona horaria cuyo reloj fija la hora, sin horario de verano: 1 para París, 0 para Londres, -5 para Nueva York, -3 para São Paulo.
-EnhancedGraphics.SummerTime.label=Horario de verano
-EnhancedGraphics.SummerTime.None.label=Ninguno
-EnhancedGraphics.SummerTime.None.description=El reloj nunca cambia.
-EnhancedGraphics.SummerTime.Europe.label=Europa
-EnhancedGraphics.SummerTime.Europe.description=Una hora más desde el último domingo de marzo hasta el último domingo de octubre.
-EnhancedGraphics.SummerTime.NorthAmerica.label=Norteamérica
-EnhancedGraphics.SummerTime.NorthAmerica.description=Una hora más desde el segundo domingo de marzo hasta el primer domingo de noviembre.
-EnhancedGraphics.Latitude.label=Latitud
-EnhancedGraphics.Latitude.description=Dónde se toman el amanecer y el atardecer reales, en grados norte (negativo al sur): decide cuánto duran los días y las noches a lo largo del año. 48.85 es París.
-EnhancedGraphics.Longitude.label=Longitud
-EnhancedGraphics.Longitude.description=Dónde se toman el amanecer y el atardecer reales, en grados este (negativo al oeste). 2.35 es París.
 
 # HatEffectDepth
 HatEffectDepth.description=Los efectos STR en espacio de pantalla que siguen a un actor en el mundo, como los efectos de sombrero, se prueban en profundidad a la del actor, así que las paredes, los modelos y los personajes más cercanos los tapan.
@@ -559,6 +556,11 @@ HealthBars.BossWidth.description=Ancho en píxeles de la barra de HP sobre monst
 HealthBars.BossHeight.label=Alto de la barra de jefes
 HealthBars.BossHeight.description=Alto en píxeles de la barra de HP sobre monstruos jefe (MVP); el juego usa 5.
 
+# LitWindows
+LitWindows.description=Ilumina las ventanas de los edificios compatibles al anochecer. Elige la hora real o el ciclo rápido en DayNightCycle.
+LitWindows.WindowLights.label=Ventanas iluminadas
+LitWindows.WindowLights.description=Al anochecer, las ventanas de los edificios compatibles se encienden poco a poco y proyectan una luz cálida sobre las superficies cercanas. Activado por defecto con el ciclo de día y noche en exteriores. Los efectos reducidos apagan las luces.
+
 # MagicPowerGlow
 MagicPowerGlow.description=Hace que el arma brille mientras Amplificación Mística está activa, como en los clientes antiguos.
 MagicPowerGlow.Glow.label=Brillo de Amplificación Mística
@@ -568,6 +570,13 @@ MagicPowerGlow.Glow.description=El arma parpadea con brillo mientras Amplificaci
 MapQuality.description=Conserva toda la profundidad de color de la luz y las sombras del suelo (lightmaps), quitando las bandas de las texturas de lightmap de 16 bits del juego.
 MapQuality.TrueColorLightmaps.label=Lightmaps del suelo de 32 bits
 MapQuality.TrueColorLightmaps.description=La iluminación y las sombras del suelo usan texturas de 32 bits en lugar de 16: sombreado más suave, un poco más de memoria de vídeo por mapa.
+
+# RealTimeShadows
+RealTimeShadows.description=Sustituye las sombras del juego por sombras suaves del terreno, edificios, árboles y personajes en DirectX 9 y 12. Usa la luz del mapa o sigue al sol y a la luna con DayNightCycle. Activado por defecto al habilitar el complemento.
+RealTimeShadows.Shadows.label=Sombras
+RealTimeShadows.Shadows.description=El suelo (colinas y acantilados), los edificios, los árboles, los personajes y los monstruos proyectan sombras reales desde el sol del mapa sobre el suelo, los edificios y los personajes: nítidas donde tocan el suelo, más suaves a medida que se alejan. Sustituyen a las sombras del propio juego: la redonda bajo los personajes y las pintadas en el suelo (a partir del siguiente mapa cargado). Con el ajuste Mostrar sombras del juego desactivado no se dibuja ninguna sombra, ni siquiera las redondas del juego. El valor indica lo oscuras que son las sombras; 0 mantiene las sombras del propio juego.
+RealTimeShadows.ShadowSoftness.label=Suavidad de las sombras
+RealTimeShadows.ShadowSoftness.description=Lo rápido que se difumina el borde de una sombra al alejarse de lo que la proyecta: 0 es de bordes duros, 1 es natural.
 
 # RenderDocCapture
 RenderDocCapture.description=Inicia el juego desde RenderDoc en DirectX 12 y pulsa Ctrl+Mayús+F11 para capturar fotogramas. No afecta al inicio normal.

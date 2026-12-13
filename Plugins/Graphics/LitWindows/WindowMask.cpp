@@ -1,7 +1,7 @@
 #include "WindowMask.h"
 
 #include "RoPlugin.h"
-#include "Settings.h"
+#include "WindowLights.h"
 #include "Render/Textures/Texture.h"
 #include "Resource/Bitmap/BitmapResource.h"
 #include "Resource/ResourceMgr.h"
@@ -15,7 +15,7 @@
 #include <iterator>
 #include <unordered_map>
 
-namespace enhanced::windows {
+namespace litwindows {
   namespace {
     // One string per light. Coordinates are in the original paintings, not the reduced GPU textures.
     constexpr const char* kHouse1[] = {

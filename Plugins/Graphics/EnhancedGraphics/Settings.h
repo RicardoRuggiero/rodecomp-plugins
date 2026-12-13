@@ -24,8 +24,6 @@ namespace enhanced {
     float weatherStrength = 1.0f;
     Gray gray = Gray::Off;
     // World.
-    float shadows = 0.0f;         // opacity of the real-time shadows; 0 keeps the game's picture
-    float shadowSoftness = 1.0f;  // penumbra scale
     float water = 0.0f;
     bool smoothAnimations = false;
     bool smoothSprites = false;
@@ -46,7 +44,7 @@ namespace enhanced {
     const char* const* names;   // Choice: the stored names
     int count;
   };
-  constexpr int kSettingCount = 14;
+  constexpr int kSettingCount = 12;
   extern const SettingInfo kSettingInfo[kSettingCount];
   // An Amount's value, a Choice's index, or a Toggle's 0 / 1.
   float GetSetting(const Settings& settings, int index);

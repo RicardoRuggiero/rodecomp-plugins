@@ -7,7 +7,7 @@
 class C3dActor;
 class CWorld;
 
-namespace enhanced::windows {
+namespace litwindows {
   // Trim the glow once, after finding the glass plane and before publishing the window.
   void ClipShutters(C3dActor& model, Window& window);
 

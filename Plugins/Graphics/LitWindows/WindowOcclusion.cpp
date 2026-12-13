@@ -12,7 +12,7 @@
 #include <cmath>
 #include <vector>
 
-namespace enhanced::windows {
+namespace litwindows {
   namespace {
     constexpr int kSide = 64;
     constexpr float kHalf = kSide * .5f;
@@ -202,7 +202,7 @@ namespace enhanced::windows {
           if (!model || model->maximum[0] < p.x - reach || model->minimum[0] > p.x + reach ||
               model->maximum[1] < p.y - reach || model->minimum[1] > p.y + reach ||
               model->maximum[2] < p.z - reach || model->minimum[2] > p.z + reach) continue;
-          VisitModelFaces(*model, g_points, [&](const C3dNode& node, int face, const vector3d& a, const vector3d& b, const vector3d& c) {
+          enhanced::VisitModelFaces(*model, g_points, [&](const C3dNode& node, int face, const vector3d& a, const vector3d& b, const vector3d& c) {
             const Vec pa = Local(window, {a.x, a.y, a.z}), pb = Local(window, {b.x, b.y, b.z}), pc = Local(window, {c.x, c.y, c.z});
             const bool textured = !node.textures.empty() && static_cast<size_t>(face) < node.faceState.size();
             const CTexture* texture = textured ? node.textures[node.mesh->faces[face].texture % node.textures.size()] : nullptr;
@@ -251,7 +251,7 @@ namespace enhanced::windows {
     }
     const float height = top - bottom, width = right - left;
     float keepLeft = left, keepRight = right;
-    VisitModelFaces(model, g_points, [&](const C3dNode&, int, const vector3d& a, const vector3d& b, const vector3d& c) {
+    enhanced::VisitModelFaces(model, g_points, [&](const C3dNode&, int, const vector3d& a, const vector3d& b, const vector3d& c) {
       // The glass is one unit behind the origin. Look for an upright panel of roughly window height
       // with its hinge just inside the wall and its free end outside. This excludes the painted face
       // itself, roof slopes, sills, and full storey walls at building corners.

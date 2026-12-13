@@ -1,0 +1,19 @@
+name = "LitWindows"
+category = "Graphics"
+version = "1.0.0"
+description = "Lights up windows in supported buildings at dusk. Set Time of day in DayNightCycle to Real time or Fast cycle."
+libs = ["d3d9.lib", "winmm.lib"]
+
+[dependencies]
+EnhancedGraphics = "^6.0.0"
+DayNightCycle = "^1.0.0"
+RenderLayer = "^0.4.0"
+
+[vendor]
+includes = ["ThirdParty/reshade/include"]
+
+[settings.WindowLights]
+type = "bool"
+label = "Lit windows"
+description = "At dusk, windows in supported buildings gradually light up and cast warm light onto nearby surfaces. On by default with the outdoor day and night cycle. Reduced effects turn the lights off."
+default = true

@@ -1,6 +1,6 @@
 #include "WindowPass.h"
 
-#include "Settings.h"
+#include "WindowLights.h"
 #include "WindowMask.h"
 #include "RoPlugin.h"
 
@@ -9,7 +9,7 @@
 #include <cstring>
 #include <unordered_map>
 
-namespace enhanced::windows {
+namespace litwindows {
   namespace {
     using namespace reshade::api;
 
@@ -277,7 +277,7 @@ technique Lights {
       return false;
     }
 
-    bool Prepare(const RenderLayerFrame& frame, const ShadowView& view) {
+    bool Prepare(const RenderLayerFrame& frame, const WindowView& view) {
       auto& s = g_state;
       if (s.owner != frame.device) {
         ReleaseWindows(s.owner);
@@ -350,7 +350,7 @@ technique Lights {
       return Rotate(m, v) + Vec{m[9], m[10], m[11]};
     }
 
-    void AddGlass(const RenderLayerFrame& frame, const ShadowView& view, const Window& w) {
+    void AddGlass(const RenderLayerFrame& frame, const WindowView& view, const Window& w) {
       const float level = 0.28f * w.level;
       for (const Piece& piece : w.pieces) {
         const char* name = MaskName(piece.texture);
@@ -449,7 +449,7 @@ technique Lights {
     }
   }
 
-  void DrawWindows(const RenderLayerFrame& frame, const ShadowView& view, const std::vector<const Window*>& visible,
+  void DrawWindows(const RenderLayerFrame& frame, const WindowView& view, const std::vector<const Window*>& visible,
                    const float* atlas, float dt) {
     if (visible.empty() || !Prepare(frame, view)) return;
     auto& s = g_state;
@@ -515,16 +515,11 @@ technique Lights {
     ++g_state.frame;
   }
 
-  resource_view GlassKeep(const RenderLayerFrame& frame) {
+  enhanced::WindowTargets Targets(const RenderLayerFrame& frame) {
     const auto& s = g_state;
-    if (!s.keepReady || s.owner != frame.device || s.width != frame.width || s.height != frame.height) return {0};
-    return RenderLayer_TargetTexture(frame, s.keep);
-  }
-
-  resource_view PoolLight(const RenderLayerFrame& frame) {
-    const auto& s = g_state;
-    if (!s.poolReady || s.owner != frame.device || s.poolWidth != frame.width || s.poolHeight != frame.height) return {0};
-    return RenderLayer_TargetTexture(frame, s.irradiance);
+    if (s.owner != frame.device) return {};
+    return {s.keepReady && s.width == frame.width && s.height == frame.height ? s.keep : nullptr,
+            s.poolReady && s.poolWidth == frame.width && s.poolHeight == frame.height ? s.irradiance : nullptr};
   }
 
   void ReleaseWindows(device* d) {

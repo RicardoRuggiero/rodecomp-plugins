@@ -10,7 +10,7 @@
 #include "Panel.h"
 
 #include "Settings.h"
-#include "WindowLights.h"
+#include "WindowIntegration.h"
 
 #include "RoPlugin.h"
 
@@ -309,7 +309,7 @@ namespace enhanced {
 
     struct SessionHook : CSession {
       int GetTalkTypeDetour(const char* text, int* talkType, std::string* parts) {
-        if (text && windows::Command(text)) {
+        if (text && WindowCommand(text)) {
           *talkType = -1;
           return -1;
         }

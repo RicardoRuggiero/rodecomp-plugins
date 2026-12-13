@@ -1,0 +1,70 @@
+name = "DayNightCycle"
+category = "Graphics"
+version = "1.0.0"
+description = "Moves the sun across outdoor maps, changing the light, shadows and water from dawn to night. Choose Real time or Fast cycle to start."
+
+[dependencies]
+EnhancedGraphics = "^6.0.0"
+
+[settings.TimeOfDay]
+type = "enum"
+label = "Time of day"
+description = "Days and nights on outdoor maps: the sun moves, the light and the colours follow it from dawn to night, shadows and water follow the sun, and lamps and lit windows keep their glow in the dark. Every player sees the same hour, taken from each computer's own clock in universal time, so no server is needed; set it the same for everyone who plays together. Indoor maps keep their own light."
+values = ["Off", "RealTime", "Cycle"]
+default = "Off"
+
+[settings.TimeOfDay.choices]
+Off = { label = "Off", description = "Each map keeps its own light, as in the game." }
+RealTime = { label = "Real time", description = "The real hour in the chosen time zone; nights are longer in winter and shorter in summer." }
+Cycle = { label = "Fast cycle", description = "A full day lasts a set number of real minutes." }
+
+[settings.DayMinutes]
+type = "int"
+label = "Day length (minutes)"
+description = "How many real minutes a full day and night take."
+default = 120
+min = 1
+max = 1440
+when = { TimeOfDay = "Cycle" }
+
+[settings.UtcOffset]
+type = "float"
+label = "Time zone (hours from UTC)"
+description = "The time zone whose clock sets the hour, without summer time: 1 for Paris, 0 for London, -5 for New York, -3 for São Paulo."
+default = 1.0
+min = -12.0
+max = 14.0
+step = 0.5
+when = { TimeOfDay = "RealTime" }
+
+[settings.SummerTime]
+type = "enum"
+label = "Summer time"
+values = ["None", "Europe", "NorthAmerica"]
+default = "Europe"
+when = { TimeOfDay = "RealTime" }
+
+[settings.SummerTime.choices]
+None = { label = "None", description = "The clock never changes." }
+Europe = { label = "Europe", description = "One hour ahead from the last Sunday of March to the last Sunday of October." }
+NorthAmerica = { label = "North America", description = "One hour ahead from the second Sunday of March to the first Sunday of November." }
+
+[settings.Latitude]
+type = "float"
+label = "Latitude"
+description = "Where the real sunrise and sunset are taken, in degrees north (negative south): it decides how long days and nights are through the year. 48.85 is Paris."
+default = 48.85
+min = -66.0
+max = 66.0
+step = 0.01
+when = { TimeOfDay = "RealTime" }
+
+[settings.Longitude]
+type = "float"
+label = "Longitude"
+description = "Where the real sunrise and sunset are taken, in degrees east (negative west). 2.35 is Paris."
+default = 2.35
+min = -180.0
+max = 180.0
+step = 0.01
+when = { TimeOfDay = "RealTime" }

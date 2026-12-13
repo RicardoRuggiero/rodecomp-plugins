@@ -5,15 +5,18 @@
 // Settings: shadows (how dark, 0 keeps the game's picture) and shadowSoftness. The game's Shadow Display setting turns
 // them on and off. The game's own shadows are not drawn with them: the round one under actors, and those painted on
 // the ground of a map loaded while they are in use. DirectX 7 keeps the game's.
-#ifndef RAGEXE_PLUGIN_ENHANCEDGRAPHICS_SHADOWS_H
-#define RAGEXE_PLUGIN_ENHANCEDGRAPHICS_SHADOWS_H
+#ifndef RAGEXE_PLUGIN_REALTIMESHADOWS_SHADOWS_H
+#define RAGEXE_PLUGIN_REALTIMESHADOWS_SHADOWS_H
 
 struct RoHostApi;
-class CRenderer;
+
 class CView;
 struct RenderCommand;
 
 namespace enhanced {
+  constexpr const char* kName = "RealTimeShadows";
+  extern const RoHostApi* g_host;
+  extern float g_opacity, g_softness;
   // Hooks CRenderObject::DrawQuad (which sprite is being drawn) and DrawShadow (the game's round shadow) and
   // CGndRes::Lightmap (the painted ground shadows); registers with RenderLayer's stages (the shadow passes once the
   // ground and the models are drawn, the shadows on the sprites once they are).
@@ -22,9 +25,9 @@ namespace enhanced {
   void BeginShadowFrame();
   // After the world is submitted: adds the ground and the map models published since, and readies the frame's
   // casters and camera.
-  void FinishShadowFrame(const CView& view);
+  void FinishShadowFrame(const CView& view, const float towards[3], float strength);
   // Called by the shared CRenderer::Submit hook, before the original, for world draws.
-  void OnShadowSubmit(CRenderer& renderer, RenderCommand* command, int flags);
+  void OnShadowSubmit(RenderCommand* command, int flags);
   // The map is being unloaded: its models and textures are about to be deleted.
   void ForgetShadowWorld();
 }

@@ -27,12 +27,8 @@
 //   tile's coloured lighting is untouched. Decided per map load: a map loaded without these shadows keeps its own.
 #include "Shadows.h"
 
-#include "FrameState.h"
 #include "ModelTriangles.h"
-#include "Settings.h"
 #include "ShadowEffect.h"
-#include "Sun.h"
-#include "WorldFrame.h"
 
 #include "RenderLayerApi.h"
 
@@ -338,7 +334,7 @@ namespace enhanced {
       void LightmapDetour(int index, unsigned char* decoded) const {
         (this->*g_lightmap)(index, decoded);
         // Maps load on the active renderer; a device that refused the shadows keeps the game's.
-        if (g_settings.shadows > 0.0f && !g_state.unavailable && ShadowBackend()) std::memset(decoded, 255, 64);
+        if (!g_state.unavailable && RenderLayer_Active()) std::memset(decoded, 255, 64);
       }
     };
   }
@@ -351,10 +347,10 @@ namespace enhanced {
     s.casters.receivers.clear();
     s.casters.receiverBatches.clear();
     s.ready = false;
-    s.gathering = g_settings.shadows > 0.0f && ServiceOptions::Get(TT_LIGHTMAP_ON_OFF);
+    s.gathering = ServiceOptions::Get(TT_LIGHTMAP_ON_OFF);
   }
 
-  void OnShadowSubmit(CRenderer&, RenderCommand* command, int flags) {
+  void OnShadowSubmit(RenderCommand* command, int flags) {
     const CRenderObject* caster = g_caster;
     if (!caster || command->vertexCount != 4 || !command->texture || (flags & RSF_NO_DEPTH)) return;
     Card card;
@@ -369,7 +365,7 @@ namespace enhanced {
     g_state.cards.push_back(card);
   }
 
-  void FinishShadowFrame(const CView& view) {
+  void FinishShadowFrame(const CView& view, const float towards[3], float strength) {
     State& s = g_state;
     if (!s.gathering) return;
     s.gathering = false;
@@ -407,7 +403,7 @@ namespace enhanced {
     // is the way that light travels (GroundGeometry::Build). y grows downwards, so a light above the map has a
     // negative y towards it. Kept high enough that shadows stay finite: at most about 1.8 times as long as what casts
     // them under the moving sun, and a level map light is given a sun 20 degrees up.
-    SunTowards(out.towardsLight, SkyActive() ? -0.55f : -0.34f);
+    std::copy_n(towards, 3, out.towardsLight);
     const vector3d& target = view.camera.target;
     out.focus[0] = target.x, out.focus[1] = target.y, out.focus[2] = target.z;
     // The depth map covers the ground in view and no more, so its texels stay small on screen: half the view's
@@ -418,8 +414,8 @@ namespace enhanced {
     const float halfHeight = viewport.height * 0.5f / std::fabs(viewport.scaleY * out.numerator);
     const float wanted = std::clamp(view.camera.distance * std::max(halfWidth, 2.0f * halfHeight) * 1.8f, 200.0f, 1600.0f);
     out.radius = 200.0f * std::pow(1.25f, std::ceil(std::log(wanted / 200.0f) / std::log(1.25f)));
-    out.opacity = g_settings.shadows * SunShadowScale();
-    out.softness = g_settings.shadowSoftness;
+    out.opacity = g_opacity * strength;
+    out.softness = g_softness;
 
     // A model up to one radius outside the area still reaches into it with its shadow.
     s.casters.fixedBatches.clear();

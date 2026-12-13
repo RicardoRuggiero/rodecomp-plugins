@@ -3,7 +3,7 @@
 #include <vector>
 class CTexture;
 
-namespace enhanced::windows {
+namespace litwindows {
   struct Vec {
     float x, y, z;
   };

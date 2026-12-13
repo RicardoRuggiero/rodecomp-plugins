@@ -3,9 +3,8 @@
 #include "FrameState.h"
 #include "Precipitation.h"
 #include "Settings.h"
-#include "Shadows.h"
 #include "Sun.h"
-#include "WindowLights.h"
+#include "WindowIntegration.h"
 
 #include "RenderLayerApi.h"
 
@@ -35,12 +34,15 @@ namespace enhanced {
         // Read each frame: the panel turns effects on and off while the game runs.
         const bool post = g_inWorld && g_settings.PostProcessing();
         if (post) MeasureFrame(*this);
-        // The shadows draw through RenderLayer, on both.
-        const bool shadows = g_inWorld && RenderLayer_Active();
-        if (shadows) BeginShadowFrame();
+        const bool effects = g_inWorld && RenderLayer_Active();
+        if (effects && g_shadows.begin) g_shadows.begin();
         (this->*g_render)();
-        if (shadows) FinishShadowFrame(*this);
-        if (shadows) windows::Prepare(*this);
+        if (effects && g_shadows.finish) {
+          float towards[3];
+          SunTowards(towards, SkyActive() ? -0.55f : -0.34f);
+          g_shadows.finish(*this, towards, SunShadowScale());
+        }
+        if (effects) PrepareWindows(*this);
         if (g_inWorld) DrawPrecipitation(*this);
         g_frame.pending = post;
         // The tilt-shift reads the world's depth in the post-processing pass (PostEffect).
@@ -54,8 +56,12 @@ namespace enhanced {
     return g_inWorld;
   }
 
-  bool ShadowBackend() {
-    return RenderLayer_Active();
+  ShadowCallbacks g_shadows;
+
+  extern "C" ENHANCEDGRAPHICS_API bool EnhancedGraphics_RegisterShadows(const ShadowCallbacks& callbacks) {
+    if (g_shadows.begin || !callbacks.begin || !callbacks.submit || !callbacks.finish || !callbacks.forget) return false;
+    g_shadows = callbacks;
+    return true;
   }
 
   bool InstallWorldFrame(const RoHostApi* host) {
