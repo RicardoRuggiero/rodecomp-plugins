@@ -513,6 +513,20 @@ HealthBars.BossHeight.description=Altura em píxeis da barra de HP por cima dos 
 LitWindows.description=Ilumina as janelas dos edifícios compatíveis ao anoitecer. Escolha a hora real ou o ciclo rápido em DayNightCycle.
 LitWindows.WindowLights.label=Janelas iluminadas
 LitWindows.WindowLights.description=Ao anoitecer, as janelas dos edifícios compatíveis iluminam-se aos poucos e projetam luz quente nas superfícies próximas. Ativado por predefinição com o ciclo de dia e noite nos mapas exteriores. Os efeitos reduzidos apagam as luzes.
+LitWindows.LightChance.label=Probabilidade de acender (%)
+LitWindows.LightChance.description=Probabilidade de cada janela compatível se acender. As mesmas janelas acendem-se todas as noites. Com 0% nenhuma se acende; com 100% todas se podem acender.
+LitWindows.Brightness.label=Brilho das janelas
+LitWindows.Brightness.description=Ajusta a luz dos vidros e o brilho nas superfícies próximas. 1 é o brilho normal e 2 é o dobro.
+LitWindows.DuskDelay.label=Atraso ao anoitecer
+LitWindows.DuskDelay.description=Com valores altos, as luzes acendem-se mais tarde e apagam-se mais cedo ao amanhecer. Com 0 começam em simultâneo; 1 mantém os intervalos originais.
+LitWindows.Flicker.label=Intensidade da oscilação
+LitWindows.Flicker.description=0 mantém a luz constante e 1 preserva a oscilação suave original.
+LitWindows.Flies.label=Pirilampos por janela iluminada
+LitWindows.Flies.description=Pirilampos dourados e verdes voam junto às janelas iluminadas, piscam e desaparecem. Use 0 para desativar (predefinição).
+LitWindows.FlySpeed.label=Velocidade de voo
+LitWindows.FlySpeed.description=Velocidade do voo e dos clarões. 1 é a velocidade normal.
+LitWindows.FlySize.label=Tamanho dos pirilampos
+LitWindows.FlySize.description=Tamanho de cada ponto de luz e do seu halo. 1 é o tamanho normal.
 
 # MagicPowerGlow
 MagicPowerGlow.description=Faz a arma brilhar enquanto a Amplificação Mística está ativa, como nos clientes antigos.

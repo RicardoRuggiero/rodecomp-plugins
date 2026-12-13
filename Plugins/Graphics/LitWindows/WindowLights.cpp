@@ -71,6 +71,9 @@ namespace litwindows {
     } scene;
     unsigned revision;
     bool enabled, all, dump;
+    float chance, brightness, duskDelay, flicker;
+    int flies;
+    float flySpeed, flySize;
 
     // Clip UV and world position with identical edge weights. A triangle clipped by a box has at most seven corners.
     int Clip(const Vertex* src, int count, Vertex* dst, float Vertex::* axis, float edge, float sign) {
@@ -187,9 +190,11 @@ namespace litwindows {
         lamp.model = index;
         lamp.ordinal = ordinal++;
         auto hash = [&](unsigned channel) { return Random(index, lamp.ordinal, channel); };
-        lamp.threshold = .05f + (g.always ? .15f : .55f) * hash(2);
+        // Channel 1 selects the same panes across frames and map reloads. A threshold of 1
+        // is never crossed, but /windows all can still bypass it without rebuilding the scene.
+        lamp.threshold = hash(1) < chance ? duskDelay * (.05f + (g.always ? .15f : .55f) * hash(2)) : 1.f;
         lamp.warmth = hash(3);
-        lamp.brightness = .75f + .35f * hash(4);
+        lamp.brightness = brightness * (.75f + .35f * hash(4));
         lamp.phase = 6.2831853f * hash(5);
         lamp.pieces = std::move(g.pieces);
         ClipShutters(model, lamp);
@@ -308,7 +313,7 @@ namespace litwindows {
     InvalidateGlass();
     auto& s = scene;
     s.visible.clear();
-    if (!skyActive || !view.scene || !view.scene->ground || !g_renderer || !ServiceOptions::Get(TT_EFFECT_ON_OFF) ||
+    if ((!all && chance == 0.f && !dump) || !skyActive || !view.scene || !view.scene->ground || !g_renderer || !ServiceOptions::Get(TT_EFFECT_ON_OFF) ||
         ServiceOptions::Get(TT_MIN_EFFECT_ON_OFF))
       return;
     if (s.world != view.scene) {
@@ -333,6 +338,9 @@ namespace litwindows {
     if (night < .02f && !dump)
       return;
     const double now = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+    camera.flies = flies;
+    camera.flySize = flySize;
+    camera.flightTime = now * flySpeed;
     s.dt = static_cast<float>(now - s.last);
     s.last = now;
     ++s.frame;
@@ -405,7 +413,8 @@ namespace litwindows {
         continue;
       }
       w.on = std::clamp((night - (all ? 0.f : w.threshold)) / .12f, 0.f, 1.f) * std::min(1.f, static_cast<float>((now - w.made) / .4));
-      w.level = w.on * w.brightness * static_cast<float>(.92 + .05 * std::sin(2.3 * now + w.phase) + .03 * std::sin(6.1 * now + 1.7 * w.phase));
+      const double variation = flicker == 0.f ? 0.0 : flicker * (.05 * std::sin(2.3 * now + w.phase) + .03 * std::sin(6.1 * now + 1.7 * w.phase));
+      w.level = w.on * w.brightness * static_cast<float>(.92 + variation);
       s.visible.push_back(&w);
     }
     if (!s.visible.empty())
@@ -420,12 +429,25 @@ namespace litwindows {
     enabled = g_host->SettingBool(kName, "WindowLights");
     if (!enabled)
       return enhanced::GraphicsCore_RegisterWindows({Command, nullptr, nullptr, nullptr});
-    if (!RenderLayer_AddStageCallback(Stage, nullptr)) return false;
+    flies = static_cast<int>(g_host->SettingInt(kName, "Flies"));
+    flySpeed = static_cast<float>(g_host->SettingFloat(kName, "FlySpeed"));
+    flySize = static_cast<float>(g_host->SettingFloat(kName, "FlySize"));
+    chance = static_cast<float>(g_host->SettingInt(kName, "LightChance")) / 100.f;
+    brightness = static_cast<float>(g_host->SettingFloat(kName, "Brightness"));
+    duskDelay = static_cast<float>(g_host->SettingFloat(kName, "DuskDelay"));
+    flicker = static_cast<float>(g_host->SettingFloat(kName, "Flicker"));
+    g_host->Log("%s: chance %.0f%%, brightness %.1f, dusk delay %.1f, flicker %.1f", kName, chance * 100.f, brightness, duskDelay, flicker);
+    if (flies && !RenderLayer_AddWorldCallback(DrawFireflies, nullptr)) return false;
+    if (!RenderLayer_AddStageCallback(Stage, nullptr)) {
+      if (flies) RenderLayer_RemoveWorldCallback(DrawFireflies, nullptr);
+      return false;
+    }
     if (RenderLayer_AddReleaseCallback(Release, nullptr)) {
       if (enhanced::GraphicsCore_RegisterWindows({Command, Prepare, Forget, Targets})) return true;
       RenderLayer_RemoveReleaseCallback(Release, nullptr);
     }
     RenderLayer_RemoveStageCallback(Stage, nullptr);
+    if (flies) RenderLayer_RemoveWorldCallback(DrawFireflies, nullptr);
     return false;
   }
 }

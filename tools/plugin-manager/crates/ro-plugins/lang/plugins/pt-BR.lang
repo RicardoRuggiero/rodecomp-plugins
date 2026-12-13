@@ -513,6 +513,20 @@ HealthBars.BossHeight.description=Altura em pixels da barra de HP acima de monst
 LitWindows.description=Ilumina as janelas dos prédios compatíveis ao anoitecer. Escolha a hora real ou o ciclo rápido em DayNightCycle.
 LitWindows.WindowLights.label=Janelas iluminadas
 LitWindows.WindowLights.description=Ao anoitecer, as janelas dos prédios compatíveis se iluminam aos poucos e projetam luz quente nas superfícies próximas. Ativado por padrão com o ciclo de dia e noite em mapas abertos. Os efeitos reduzidos apagam as luzes.
+LitWindows.LightChance.label=Chance de acender (%)
+LitWindows.LightChance.description=Chance de cada janela compatível acender. As mesmas janelas acendem toda noite. Com 0% nenhuma acende; com 100% todas podem acender.
+LitWindows.Brightness.label=Brilho das janelas
+LitWindows.Brightness.description=Ajusta a luz dos vidros e o brilho nas superfícies próximas. 1 é o brilho normal e 2 é o dobro.
+LitWindows.DuskDelay.label=Atraso ao anoitecer
+LitWindows.DuskDelay.description=Valores altos fazem as luzes acenderem mais tarde e apagarem mais cedo ao amanhecer. Com 0 começam juntas; 1 mantém os intervalos originais.
+LitWindows.Flicker.label=Intensidade da oscilação
+LitWindows.Flicker.description=0 mantém a luz constante e 1 preserva a oscilação suave original.
+LitWindows.Flies.label=Vaga-lumes por janela iluminada
+LitWindows.Flies.description=Vaga-lumes dourados e verdes voam perto das janelas iluminadas, piscam e desaparecem. Use 0 para desativar (padrão).
+LitWindows.FlySpeed.label=Velocidade de voo
+LitWindows.FlySpeed.description=Velocidade de voo e dos flashes. 1 é a velocidade normal.
+LitWindows.FlySize.label=Tamanho dos vaga-lumes
+LitWindows.FlySize.description=Tamanho de cada ponto de luz e do seu brilho suave. 1 é o tamanho normal.
 
 # MagicPowerGlow
 MagicPowerGlow.description=Faz a arma brilhar enquanto a Amplificação Mística está ativa, como nos clientes antigos.

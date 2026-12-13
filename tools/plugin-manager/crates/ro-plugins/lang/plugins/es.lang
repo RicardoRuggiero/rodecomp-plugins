@@ -513,6 +513,20 @@ HealthBars.BossHeight.description=Alto en píxeles de la barra de HP sobre monst
 LitWindows.description=Ilumina las ventanas de los edificios compatibles al anochecer. Elige la hora real o el ciclo rápido en DayNightCycle.
 LitWindows.WindowLights.label=Ventanas iluminadas
 LitWindows.WindowLights.description=Al anochecer, las ventanas de los edificios compatibles se encienden poco a poco y proyectan una luz cálida sobre las superficies cercanas. Activado por defecto con el ciclo de día y noche en exteriores. Los efectos reducidos apagan las luces.
+LitWindows.LightChance.label=Probabilidad de encendido (%)
+LitWindows.LightChance.description=Probabilidad de que se encienda cada ventana compatible. Se encienden las mismas cada noche. Con 0 % no se enciende ninguna y con 100 % pueden encenderse todas.
+LitWindows.Brightness.label=Brillo de las ventanas
+LitWindows.Brightness.description=Ajusta la luz de los cristales y el resplandor en las superficies cercanas. 1 es el brillo normal y 2 el doble.
+LitWindows.DuskDelay.label=Retraso al anochecer
+LitWindows.DuskDelay.description=Con valores altos se encienden más tarde y se apagan antes al amanecer. Con 0 empiezan a la vez; 1 conserva el encendido gradual original.
+LitWindows.Flicker.label=Intensidad del parpadeo
+LitWindows.Flicker.description=0 mantiene la luz fija y 1 conserva el parpadeo suave original.
+LitWindows.Flies.label=Luciérnagas por ventana iluminada
+LitWindows.Flies.description=Luciérnagas doradas y verdes revolotean cerca de las ventanas iluminadas, brillan y desaparecen. Usa 0 para desactivarlas (por defecto).
+LitWindows.FlySpeed.label=Velocidad de vuelo
+LitWindows.FlySpeed.description=Velocidad de movimiento y destello. 1 es la velocidad normal.
+LitWindows.FlySize.label=Tamaño de las luciérnagas
+LitWindows.FlySize.description=Tamaño de cada punto de luz y su halo. 1 es el tamaño normal.
 
 # MagicPowerGlow
 MagicPowerGlow.description=Hace que el arma brille mientras Amplificación Mística está activa, como en los clientes antiguos.

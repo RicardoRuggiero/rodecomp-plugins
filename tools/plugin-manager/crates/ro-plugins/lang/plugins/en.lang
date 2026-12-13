@@ -513,6 +513,20 @@ HealthBars.BossHeight.description=Height in pixels of the HP bar over boss (MVP)
 LitWindows.description=Lights up windows in supported buildings at dusk. Set Time of day in DayNightCycle to Real time or Fast cycle.
 LitWindows.WindowLights.label=Lit windows
 LitWindows.WindowLights.description=At dusk, windows in supported buildings gradually light up and cast warm light onto nearby surfaces. On by default with the outdoor day and night cycle. Reduced effects turn the lights off.
+LitWindows.LightChance.label=Chance of a lit window (%)
+LitWindows.LightChance.description=Each supported window has this chance of lighting up. The same windows light up each night. At 0% none light up; at 100% all are eligible.
+LitWindows.Brightness.label=Window brightness
+LitWindows.Brightness.description=Scales the light from the panes and the glow on nearby surfaces. 1 is normal, 2 is twice as bright.
+LitWindows.DuskDelay.label=Dusk delay
+LitWindows.DuskDelay.description=Higher values turn lights on later at dusk and off earlier at dawn. 0 makes them start together; 1 keeps the original staggered timing.
+LitWindows.Flicker.label=Flicker strength
+LitWindows.Flicker.description=Controls how much the light flickers. 0 is steady, 1 is the original gentle flicker.
+LitWindows.Flies.label=Fireflies per lit window
+LitWindows.Flies.description=Golden and green fireflies dart around nearby lit windows, flash and fade away. Set to 0 to turn them off (the default).
+LitWindows.FlySpeed.label=Flight speed
+LitWindows.FlySpeed.description=How quickly fireflies move and flash. 1 is normal speed.
+LitWindows.FlySize.label=Firefly size
+LitWindows.FlySize.description=Size of each point of light and its soft glow. 1 is normal size.
 
 # MagicPowerGlow
 MagicPowerGlow.description=Makes the weapon glow while Mystical Amplification is active, as in older clients.

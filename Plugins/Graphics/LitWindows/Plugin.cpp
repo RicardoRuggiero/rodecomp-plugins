@@ -1,3 +1,5 @@
+// Register the window passes with RenderLayer and GraphicsCore. WindowLights reads the
+// selection, timing and intensity controls once before any map geometry is discovered.
 #include "RoPlugin.h"
 
 #include "WindowLights.h"
