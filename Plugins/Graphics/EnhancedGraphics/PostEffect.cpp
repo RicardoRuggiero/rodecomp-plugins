@@ -4,6 +4,7 @@
 #include "FrameState.h"
 #include "PassConstants.h"
 #include "Settings.h"
+#include "WindowPass.h"
 
 #include "RenderLayerApi.h"
 
@@ -22,13 +23,17 @@ namespace enhanced {
     // uv is a pixel's centre in its target on both renderers.
     const char kSource[] = R"(
 // k[] rows: PassConstants.h.
-uniform float4 k[11];
+uniform float4 k[14];
 
 texture SourceTexture;
 texture SecondTexture;
 texture3D WeatherTexture { Width = 32; Height = 32; Depth = 32; Format = RGBA8; };
 texture3D GradeTexture { Width = 32; Height = 32; Depth = 32; Format = RGBA8; };
 texture DepthTexture { Format = R32F; };
+texture PaneTexture { Format = RG32F; };
+texture PoolTexture { Format = RGBA16F; };
+sampler Pools { Texture = PoolTexture; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+sampler Pane { Texture = PaneTexture; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler S0s { Texture = SourceTexture; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
 sampler S1s { Texture = SecondTexture; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
 sampler3D S2s { Texture = WeatherTexture; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
@@ -167,8 +172,40 @@ float4 PSFinal(VSOut i) : SV_Target { float2 uv = i.uv;
     }
     soft = saturate(coc0 * 0.5);
   }
-  // First colour transform: the weather / time-of-day look.
-  float3 c = Lut2(scene);
+  // RO supplies a display image, not an HDR scene buffer. Approximate linear light for exposure
+  // and saturation, then apply the display-referred tints before the static weather preset.
+  float3 daylight = scene;
+  if (k[11].w > 0.0) {
+    float3 irradiance = k[11].rgb;
+    if (k[7].y > 0.0) {
+      float4 pool = tex2Dlod(Pools, float4(uv, 0.0, 0.0));
+      float surface = 1024.0 * pool.a / max(pool.r, 0.0001);
+      irradiance += pool.rgb * smoothstep(-1.0, -0.15, ViewDepth(uv) - surface);
+    }
+    float3 lightRGB = scene * scene * irradiance;
+    float luminance = Luma(lightRGB);
+    // Low-light approximation: greater blue-green sensitivity only in dim areas. Lit surfaces
+    // recover their colour as their luminance rises, regardless of the sprite or material hue.
+    float dim = k[1].z * (1.0 - smoothstep(0.015, 0.28, luminance));
+    float rod = dot(lightRGB, float3(0.08, 0.72, 0.20));
+    luminance = lerp(luminance, rod, 0.55 * dim);
+    float chroma = lerp(k[11].w, 0.97, k[1].z - dim) * (1.0 - 0.12 * dim);
+    lightRGB = lerp(float3(luminance, luminance, luminance), lightRGB, chroma);
+    // A common shoulder keeps the hue of overlapping lights and leaves midtones untouched.
+    float peak = max(lightRGB.r, max(lightRGB.g, lightRGB.b));
+    float excess = max(0.0, peak - 0.55);
+    lightRGB *= 1.0 - k[1].z * excess * excess / ((0.45 + excess) * max(peak, 0.0001));
+    lightRGB = sqrt(saturate(lightRGB));
+    lightRGB = saturate(lightRGB + lerp(k[12].rgb, k[13].rgb, Luma(lightRGB)));
+    lightRGB = lerp(lightRGB, lightRGB * lightRGB * (3.0 - 2.0 * lightRGB), k[12].w);
+    daylight = pow(lightRGB, k[13].w);
+    // Keep only visible glass warm, never a similarly coloured sprite or a foreground occluder.
+    if (k[7].x > 0.0) {
+      float2 glass = tex2Dlod(Pane, float4(uv, 0.0, 0.0)).rg;
+      daylight = lerp(daylight, scene, saturate(glass.x) * step(glass.y - 0.1, ViewDepth(uv)));
+    }
+  }
+  float3 c = Lut2(daylight);
 
   // Contrast-adaptive sharpening on the transformed image, from the luma of the 4 neighbours. Not where the
   // tilt-shift blurs.
@@ -181,7 +218,7 @@ float4 PSFinal(VSOut i) : SV_Target { float2 uv = i.uv;
     float3 mx = max(base, max(max(n, s), max(w, e)));
     float3 amp = sqrt(saturate(min(mn, 1.0 - mx) / max(mx, 0.0001)));
     float3 detail = base - (n + s + w + e) * 0.25;
-    c += detail * amp * k[1].x * 2.0 * (1.0 - soft);
+    c += detail * amp * k[1].x * 2.0 * (1.0 - soft) * (1.0 - 0.7 * k[1].z);
   }
 
   // Fog thickens with the ground's distance (k[4..6].w), in drifting banks.
@@ -198,7 +235,7 @@ float4 PSFinal(VSOut i) : SV_Target { float2 uv = i.uv;
   // Light diffusion: the glow added in the expanded range, like a lens scattering a fraction of the light (Unreal
   // Engine's bloom intensity), and compressed back: where nothing glows the picture is exactly the same.
   if (k[1].y > 0.0) {
-    c = ToLdr(ToHdr(c) + S1(uv).rgb * (k[1].y * 0.3));
+    c = ToLdr(ToHdr(c) + S1(uv).rgb * (k[1].y * 0.3 * (1.0 - 0.45 * k[1].z)));
   }
 
   if (k[8].z > 0) {
@@ -213,7 +250,7 @@ float4 PSFinal(VSOut i) : SV_Target { float2 uv = i.uv;
   }
 
   // Second colour transform: the cinematic grade.
-  c = Lut3(c);
+  c = lerp(Lut3(c), c, 0.75 * k[7].z);
 
   float gray = k[2].x;
   if (gray > 0.0) {
@@ -223,7 +260,7 @@ float4 PSFinal(VSOut i) : SV_Target { float2 uv = i.uv;
   if (k[1].w > 0.0) {
     float2 v = uv - 0.5;
     v.x *= k[0].z / k[0].w;
-    c *= 1.0 - k[1].w * smoothstep(0.35, 1.0, dot(v, v) * 1.6);
+    c *= 1.0 - k[1].w * (1.0 - 0.5 * k[1].z) * smoothstep(0.35, 1.0, dot(v, v) * 1.6);
   }
 
   return float4(saturate(c), 1.0);
@@ -247,8 +284,8 @@ technique Post {
     // The technique's passes.
     enum Pass : unsigned { kPrefilter, kDown, kUp, kFinal };
     // The textures each pass reads.
-    enum Texture { kSourceTex, kSecondTex, kWeatherTex, kGradeTex, kDepthTex, kTextures };
-    const char* const kTextureNames[kTextures] = {"SourceTexture", "SecondTexture", "WeatherTexture", "GradeTexture", "DepthTexture"};
+    enum Texture { kSourceTex, kSecondTex, kWeatherTex, kGradeTex, kDepthTex, kPaneTex, kPoolTex, kTextures };
+    const char* const kTextureNames[kTextures] = {"SourceTexture", "SecondTexture", "WeatherTexture", "GradeTexture", "DepthTexture", "PaneTexture", "PoolTexture"};
 
     // Half-float levels: the glow is kept in a range above 1 until the final pass.
     constexpr format kBloomFormat = format::r16g16b16a16_float;
@@ -392,9 +429,10 @@ technique Post {
     }
 
     // Draws `pass` into `target` (the frame's picture when null) from `source` and `second`.
-    void Run(const RenderLayerFrame& frame, Pass pass, RenderLayerTarget* target, resource_view source, resource_view second, resource_view depth) {
+    void Run(const RenderLayerFrame& frame, Pass pass, RenderLayerTarget* target, resource_view source, resource_view second,
+             resource_view depth, resource_view glass = resource_view{0}, resource_view pool = resource_view{0}) {
       resource_view views[kTextures] = {};
-      const resource_view wanted[kTextures] = {source, second, g_state.lutViews[0], g_state.lutViews[1], depth};
+      const resource_view wanted[kTextures] = {source, second, g_state.lutViews[0], g_state.lutViews[1], depth, glass, pool};
       for (int i = 0; i < kTextures; ++i)
         if (g_state.textures[i] >= 0) views[g_state.textures[i]] = wanted[i];
       if (target)
@@ -409,9 +447,9 @@ technique Post {
       g_frame.pending = false;
       const bool bloom = g_settings.Bloom();
       if (!pending || !Prepare(frame, bloom)) return;
-      // The tilt-shift reads the world's depth (requested by WorldFrame); before the picture is copied, as a renderer
-      // may need it out of the depth buffer's role.
-      const resource_view depth = g_settings.tiltShift > 0.0f ? RenderLayer_ReadDepth(frame) : resource_view{0};
+      const resource_view glass = windows::GlassKeep(frame);
+      const resource_view pool = windows::PoolLight(frame);
+      const resource_view depth = g_settings.tiltShift > 0.0f || glass != 0 || pool != 0 ? RenderLayer_ReadDepth(frame) : resource_view{0};
       if (!RenderLayer_CopyTarget(frame, g_state.copy)) return;
 
       Constants constants;
@@ -441,11 +479,13 @@ technique Post {
 
       FillFinalConstants(constants, frame.width, frame.height);
       if (depth != 0) {
+        constants.k[7][0] = glass != 0 ? 1.0f : 0.0f;
+        constants.k[7][1] = pool != 0 ? 1.0f : 0.0f;
         constants.k[8][3] = g_frame.depthDecode[0];
         constants.k[9][3] = g_frame.depthDecode[1];
       }
       SetConstants(constants);
-      Run(frame, kFinal, nullptr, g_state.copyView, bloom ? RenderLayer_TargetTexture(frame, g_state.up[0]) : resource_view{0}, depth);
+      Run(frame, kFinal, nullptr, g_state.copyView, bloom ? RenderLayer_TargetTexture(frame, g_state.up[0]) : resource_view{0}, depth, glass, pool);
     }
 
     void Release(device* d, void*) {

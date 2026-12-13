@@ -500,7 +500,7 @@ EnhancedGraphics.Gray.Always.description=La vista 3D siempre está en escala de 
 EnhancedGraphics.Gray.WhenDead.label=Al morir
 EnhancedGraphics.Gray.WhenDead.description=La vista 3D pasa a gris mientras tu personaje está muerto y vuelve al color al revivir.
 EnhancedGraphics.Shadows.label=Sombras
-EnhancedGraphics.Shadows.description=El suelo (colinas y acantilados), los edificios, los árboles, los personajes y los monstruos proyectan sombras reales desde el sol del mapa sobre el suelo, los edificios y los personajes: nítidas donde tocan el suelo, más suaves a medida que se alejan. Sustituyen a las sombras del propio juego: la redonda bajo los personajes y las pintadas en el suelo (a partir del siguiente mapa cargado). El ajuste Mostrar sombras del juego las activa y desactiva. El valor indica lo oscuras que son las sombras; 0 mantiene la imagen del juego.
+EnhancedGraphics.Shadows.description=El suelo (colinas y acantilados), los edificios, los árboles, los personajes y los monstruos proyectan sombras reales desde el sol del mapa sobre el suelo, los edificios y los personajes: nítidas donde tocan el suelo, más suaves a medida que se alejan. Sustituyen a las sombras del propio juego: la redonda bajo los personajes y las pintadas en el suelo (a partir del siguiente mapa cargado). Con el ajuste Mostrar sombras del juego desactivado no se dibuja ninguna sombra, ni siquiera las redondas del juego. El valor indica lo oscuras que son las sombras; 0 mantiene las sombras del propio juego.
 EnhancedGraphics.ShadowSoftness.label=Suavidad de las sombras
 EnhancedGraphics.ShadowSoftness.description=Lo rápido que se difumina el borde de una sombra al alejarse de lo que la proyecta: 0 es de bordes duros, 1 es natural.
 EnhancedGraphics.Water.label=Agua
@@ -509,6 +509,31 @@ EnhancedGraphics.SmoothAnimations.label=Animaciones del mapa fluidas
 EnhancedGraphics.SmoothAnimations.description=Los objetos animados del mapa (molinos, banderas, norias) se mueven con fluidez a tu velocidad de fotogramas en lugar de a pequeños saltos. Los objetos de mapa antiguos mantienen la animación del juego.
 EnhancedGraphics.SmoothSprites.label=Animaciones de personajes fluidas
 EnhancedGraphics.SmoothSprites.description=Los monstruos, los NPC y los personajes de los jugadores se mueven pasando por imÃ¡genes intermedias adicionales generadas a partir de los fotogramas de su propia animaciÃ³n, de modo que sus animaciones se ven varias veces mÃ¡s fluidas; los fotogramas dibujados no se tocan y las imÃ¡genes intermedias solo usan los colores del propio sprite. Las animaciones cuyos fotogramas son demasiado distintos para enlazarse mantienen la animaciÃ³n del juego. Activado por defecto.
+EnhancedGraphics.WindowLights.label=Ventanas iluminadas
+EnhancedGraphics.WindowLights.description=Al anochecer, las ventanas de los edificios compatibles se encienden poco a poco y proyectan una luz cálida sobre las superficies cercanas. Activado por defecto con el ciclo de día y noche en exteriores. Los efectos reducidos apagan las luces.
+EnhancedGraphics.TimeOfDay.label=Hora del día
+EnhancedGraphics.TimeOfDay.description=Días y noches en los mapas exteriores: el sol se mueve, la luz y los colores lo siguen desde el amanecer hasta la noche, las sombras y el agua siguen al sol, y las lámparas y ventanas iluminadas conservan su brillo en la oscuridad. Todos los jugadores ven la misma hora, tomada del reloj de cada ordenador en tiempo universal, así que no hace falta servidor; configúrala igual para todos los que juegan juntos. Los mapas interiores conservan su propia luz.
+EnhancedGraphics.TimeOfDay.Off.label=Desactivado
+EnhancedGraphics.TimeOfDay.Off.description=Cada mapa conserva su propia luz, como en el juego.
+EnhancedGraphics.TimeOfDay.RealTime.label=Hora real
+EnhancedGraphics.TimeOfDay.RealTime.description=La hora real en la zona horaria elegida; las noches son más largas en invierno y más cortas en verano.
+EnhancedGraphics.TimeOfDay.Cycle.label=Ciclo rápido
+EnhancedGraphics.TimeOfDay.Cycle.description=Un día completo dura un número fijo de minutos reales.
+EnhancedGraphics.DayMinutes.label=Duración del día (minutos)
+EnhancedGraphics.DayMinutes.description=Cuántos minutos reales duran un día y una noche completos.
+EnhancedGraphics.UtcOffset.label=Zona horaria (horas desde UTC)
+EnhancedGraphics.UtcOffset.description=La zona horaria cuyo reloj fija la hora, sin horario de verano: 1 para París, 0 para Londres, -5 para Nueva York, -3 para São Paulo.
+EnhancedGraphics.SummerTime.label=Horario de verano
+EnhancedGraphics.SummerTime.None.label=Ninguno
+EnhancedGraphics.SummerTime.None.description=El reloj nunca cambia.
+EnhancedGraphics.SummerTime.Europe.label=Europa
+EnhancedGraphics.SummerTime.Europe.description=Una hora más desde el último domingo de marzo hasta el último domingo de octubre.
+EnhancedGraphics.SummerTime.NorthAmerica.label=Norteamérica
+EnhancedGraphics.SummerTime.NorthAmerica.description=Una hora más desde el segundo domingo de marzo hasta el primer domingo de noviembre.
+EnhancedGraphics.Latitude.label=Latitud
+EnhancedGraphics.Latitude.description=Dónde se toman el amanecer y el atardecer reales, en grados norte (negativo al sur): decide cuánto duran los días y las noches a lo largo del año. 48.85 es París.
+EnhancedGraphics.Longitude.label=Longitud
+EnhancedGraphics.Longitude.description=Dónde se toman el amanecer y el atardecer reales, en grados este (negativo al oeste). 2.35 es París.
 
 # HatEffectDepth
 HatEffectDepth.description=Los efectos STR en espacio de pantalla que siguen a un actor en el mundo, como los efectos de sombrero, se prueban en profundidad a la del actor, así que las paredes, los modelos y los personajes más cercanos los tapan.
@@ -543,6 +568,11 @@ MagicPowerGlow.Glow.description=El arma parpadea con brillo mientras Amplificaci
 MapQuality.description=Conserva toda la profundidad de color de la luz y las sombras del suelo (lightmaps), quitando las bandas de las texturas de lightmap de 16 bits del juego.
 MapQuality.TrueColorLightmaps.label=Lightmaps del suelo de 32 bits
 MapQuality.TrueColorLightmaps.description=La iluminación y las sombras del suelo usan texturas de 32 bits en lugar de 16: sombreado más suave, un poco más de memoria de vídeo por mapa.
+
+# RenderDocCapture
+RenderDocCapture.description=Inicia el juego desde RenderDoc en DirectX 12 y pulsa Ctrl+Mayús+F11 para capturar fotogramas. No afecta al inicio normal.
+RenderDocCapture.Frames.label=Fotogramas por captura
+RenderDocCapture.Frames.description=Fotogramas consecutivos por pulsación. Cada uno puede ocupar cientos de megabytes.
 
 # RendererDX12
 RendererDX12.description=Sistema de renderizado Direct3D 12, ofrecido como "DirectX 12" junto a los motores DirectX 7 y DirectX 9 del juego.

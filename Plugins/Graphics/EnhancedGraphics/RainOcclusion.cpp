@@ -2,6 +2,7 @@
 
 #include "ModelTriangles.h"
 #include "Settings.h"
+#include "WindowLights.h"
 #include "Shadows.h"
 #include "SpriteInterpolation.h"
 
@@ -142,6 +143,7 @@ namespace enhanced {
         g_state.ground = nullptr;
         g_state.terrain = nullptr;
         ForgetShadowWorld();
+        windows::Forget();
         ForgetSpriteInterpolation();
         (this->*g_onExitFrame)();
       }

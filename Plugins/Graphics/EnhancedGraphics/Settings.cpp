@@ -1,5 +1,7 @@
 #include "Settings.h"
 
+#include "Sun.h"
+
 #include "RoPlugin.h"
 
 #include <algorithm>
@@ -71,11 +73,12 @@ namespace enhanced {
 
   bool Settings::PostProcessing() const {
     return sharpen > 0.0f || diffusion > 0.0f || vignette > 0.0f || tiltShift > 0.0f || (grade != Grade::Off && gradeStrength > 0.0f) ||
-           (weather != Weather::Off && weatherStrength > 0.0f) || gray != Gray::Off;
+           (weather != Weather::Off && weatherStrength > 0.0f) || gray != Gray::Off || SkyActive();
   }
 
   bool Settings::Bloom() const {
-    return diffusion > 0.0f || (weatherStrength > 0.0f && (weather == Weather::Sunrise || weather == Weather::Sunset));
+    return diffusion > 0.0f || (weatherStrength > 0.0f && (weather == Weather::Sunrise || weather == Weather::Sunset)) ||
+           (SkyActive() && SkyLook().rays > 0.0f);
   }
 
   void ReadSettings(const RoHostApi* host) {

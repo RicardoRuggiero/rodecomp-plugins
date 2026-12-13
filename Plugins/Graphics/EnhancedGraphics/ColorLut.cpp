@@ -122,6 +122,7 @@ namespace enhanced {
           return c;
       }
     }
+
   }
 
   void BuildLut(Lut which, std::uint32_t* texels) {
@@ -130,8 +131,12 @@ namespace enhanced {
       for (unsigned g = 0; g < LutSize; ++g) {
         for (unsigned r = 0; r < LutSize; ++r) {
           const Color in{r / last, g / last, b / last};
-          const Color out = which == Lut::Weather ? Mix(in, WeatherLook(in, g_settings.weather), g_settings.weatherStrength)
-                                       : Mix(in, GradeLook(in, g_settings.grade), g_settings.gradeStrength);
+          Color out;
+          if (which == Lut::Weather) {
+            out = Mix(in, WeatherLook(in, g_settings.weather), g_settings.weatherStrength);
+          } else {
+            out = Mix(in, GradeLook(in, g_settings.grade), g_settings.gradeStrength);
+          }
           const auto byte = [](float v) { return static_cast<std::uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
           texels[(b * LutSize + g) * LutSize + r] = 0xFF000000u | (byte(out.b) << 16) | (byte(out.g) << 8) | byte(out.r);
         }

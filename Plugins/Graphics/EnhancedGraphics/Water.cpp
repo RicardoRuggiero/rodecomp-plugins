@@ -11,6 +11,7 @@
 #include "Water.h"
 
 #include "Settings.h"
+#include "Sun.h"
 #include "WaterEffect.h"
 #include "WorldFrame.h"
 
@@ -127,9 +128,10 @@ namespace enhanced {
       }
     };
 
-    // What the water reflects: the sky and the sun of the weather setting.
+    // What the water reflects: the time of day's sky and sun (Sun.h), then the weather setting's on top.
     void Reflections(WaterFrame& frame) {
-      float sky[3] = {0.62f, 0.78f, 0.95f}, sun[3] = {1.0f, 0.95f, 0.85f};
+      const DayLook& day = SkyLook();
+      float sky[3] = {day.sky[0], day.sky[1], day.sky[2]}, sun[3] = {day.sun[0], day.sun[1], day.sun[2]};
       const auto blend = [&](const float* toSky, const float* toSun) {
         const float amount = std::clamp(g_settings.weatherStrength, 0.0f, 1.0f);
         for (int i = 0; i < 3; ++i) {
@@ -172,10 +174,8 @@ namespace enhanced {
       frame.eye[0] = -(m[0] * m[9] + m[1] * m[10] + m[2] * m[11]);
       frame.eye[1] = -(m[3] * m[9] + m[4] * m[10] + m[5] * m[11]);
       frame.eye[2] = -(m[6] * m[9] + m[7] * m[10] + m[8] * m[11]);
-      // As the shadows: the map's light travels along g_worldLightDirection, and is kept above the horizon.
-      float towards[3] = {-g_worldLightDirection.x, std::min(-g_worldLightDirection.y, -0.34f), -g_worldLightDirection.z};
-      const float length = std::sqrt(towards[0] * towards[0] + towards[1] * towards[1] + towards[2] * towards[2]);
-      for (int i = 0; i < 3; ++i) frame.towardsLight[i] = towards[i] / length;
+      // The sun or moon of the time of day, else the map's own light, kept above the horizon.
+      SunTowards(frame.towardsLight, -0.34f);
       frame.numerator = g_projectionDepthNumerator;
       frame.depthDecode[0] = g_projectionDepthOffset;
       frame.depthDecode[1] = 1.0067114f * g_projectionDepthNumerator;

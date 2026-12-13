@@ -1,6 +1,7 @@
-// The shader constants of each pass (PostEffect's uniform float4 k[11]):
+// The shader constants of each pass (PostEffect's uniform float4 k[14]):
 //   k[0] 1/width, 1/height, width, height of the pass's render target
-//   k[1] sharpen, diffusion, unused, vignette
+//   k[1] sharpen, diffusion, night amount, vignette
+//   k[7] glass available, pool lighting available, cinematic grade attenuation, unused
 //   k[2] gray, seconds, tilt-shift, view depth of the tilt-shift's focus (its unit of distance)
 //   k[3] fog colour rgb, fog amount
 //   k[4] sampling step (u, v) (the source's texel), bloom scatter (merge passes), ground depth coefficient u
@@ -9,14 +10,15 @@
 //   k[9] player centre (u, v), radius in screen heights, depth buffer decode: scale (0: no depth buffer to read, set
 //        by the pass that binds one)
 //   k[10] tilt-shift focus plane: view depth * dot((u, v, 1), xyz) + w = distance along the ground from it
+//   k[11..13] linear light gain, shadow and highlight tints; w: saturation (0 disables), contrast, gamma
 #ifndef RAGEXE_PLUGIN_ENHANCEDGRAPHICS_PASSCONSTANTS_H
 #define RAGEXE_PLUGIN_ENHANCEDGRAPHICS_PASSCONSTANTS_H
 
 namespace enhanced {
   struct Constants {
-    float k[11][4];
+    float k[14][4];
   };
-  constexpr unsigned ConstantCount = 11;
+  constexpr unsigned ConstantCount = 14;
 
   // Light diffusion (bloom): this many levels, the first half the screen's size, each next one half the previous.
   constexpr unsigned BloomLevels = 6;
