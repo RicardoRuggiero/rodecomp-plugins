@@ -4,6 +4,16 @@
 class CTexture;
 
 namespace litwindows {
+  inline float Random(unsigned model, unsigned ordinal, unsigned channel) {
+    unsigned x = model * 0x9e3779b9u + ordinal * 0x85ebca6bu + channel * 0xc2b2ae35u;
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return (x >> 8) * (1.0f / 16777216.0f);
+  }
+
   struct Vec {
     float x, y, z;
   };
@@ -40,6 +50,7 @@ namespace litwindows {
   struct Window {
     Vec origin, t, b, n;
     float size, level, warmth, on;
+    unsigned swarmSeed;
     unsigned mapRevision = 0;
     int slot = -1;
     bool fresh = true;

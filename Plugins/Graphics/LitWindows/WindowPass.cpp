@@ -58,9 +58,9 @@ float4 PSFirefly(PaneOut i) : SV_Target {
   float2 uv = (i.position.xy + RENDERLAYER_PIXEL_OFFSET) * k[1].xy;
   if (Decode(DepthAt(uv)) < i.uvz.z) discard;
   float r2 = dot(i.uvz.xy, i.uvz.xy);
-  float3 tint = lerp(float3(0.52, 1.0, 0.12), float3(1.0, 0.79, 0.12), i.lamp.y);
-  float3 core = float3(1.0, 1.0, 0.70) * exp(-56.0 * r2);
-  float halo = (0.50 * exp(-12.0 * r2) + 0.18 * exp(-3.5 * r2)) * saturate(1.0 - r2);
+  float3 tint = lerp(float3(0.68, 0.94, 0.22), float3(1.0, 0.81, 0.24), i.lamp.y);
+  float3 core = lerp(tint, float3(1.0, 1.0, 0.74), 0.38) * exp(-44.0 * r2);
+  float halo = (0.21 * exp(-10.0 * r2) + 0.075 * exp(-3.5 * r2)) * saturate(1.0 - r2);
   return float4((core + tint * halo) * i.lamp.x, 1.0);
 }
 technique Glass {
@@ -438,31 +438,50 @@ technique Lights {
       else RenderLayer_BindPass(p.program, frame, pass, p.uniforms.data(), p.views);
     }
 
-    // Independent flash cycles. Each new flight starts while dark, so the change of
-    // direction and position never teleports a visible light.
+    // Sample by identity and time rather than frame order. A camera move or an atlas slot
+    // reassignment must not reseed a swarm. Each successive waypoint is independent.
+    float FlightNoise(unsigned seed, unsigned tick) {
+      return Random(seed, tick, 7);
+    }
+
+    float Drift(unsigned seed, double time) {
+      const double whole = std::floor(time);
+      const unsigned tick = static_cast<unsigned>(whole);
+      const float t = static_cast<float>(time - whole);
+      const float a = FlightNoise(seed, tick);
+      return a + (FlightNoise(seed, tick + 1) - a) * (t * t * (3.f - 2.f * t));
+    }
+
     void AddFlies(const WindowView& view, const Window& w, Vec origin, Vec tangent, Vec up, Vec normal) {
       const float size = std::clamp(w.size, 6.f, 30.f);
       const float pixels = std::fabs(view.scaleY * view.numerator) / origin.z;
       const float alpha = w.on * std::clamp((size * pixels - 12.f) / 22.f, 0.f, 1.f);
       if (alpha <= 0.f) return;
-      const float radius = std::clamp(3.2f * pixels, 7.f, 15.f) * view.flySize / pixels;
+      const float baseRadius = std::clamp(1.55f * pixels, 4.f, 7.5f) * view.flySize / pixels;
       for (int i = 0; i < view.flies; ++i) {
-        const double seed = w.warmth * 37.0 + i * 2.399963;
-        const double clock = view.flightTime * (.73 + .09 * (i % 5) + .17 * w.warmth) + seed;
+        const unsigned seed = w.swarmSeed + (i + 1) * 0x85ebca6bu;
+        const double clock = view.flightTime * (.26 + .22 * FlightNoise(seed, 0)) + FlightNoise(seed, 1);
         const double cycle = std::floor(clock);
+        const unsigned flash = static_cast<unsigned>(cycle);
         const float phase = static_cast<float>(clock - cycle);
-        if (phase >= .66f) continue;
-        const float fade = std::min({1.f, phase / .13f, (.66f - phase) / .29f});
+        // Some panes have no activity for a while; individual insects skip flashes too.
+        if (FlightNoise(w.swarmSeed, flash / 3) < .20f || FlightNoise(seed ^ 0xa59436d1u, flash) < .22f) continue;
+        const float duration = .32f + .32f * FlightNoise(seed ^ 0x43f63bcdu, flash);
+        if (phase >= duration) continue;
+        const float peak = duration * (.3f + .25f * FlightNoise(seed, 2));
+        const float fade = std::min(phase / peak, (duration - phase) / (duration - peak));
         const float pulse = fade * fade * (3.f - 2.f * fade);
-        const double a = seed + cycle * 2.399963 + phase * 4.8;
-        const float x = static_cast<float>(.55 * std::cos(a) + .10 * std::sin(3.7 * a + seed));
-        const float y = static_cast<float>(.36 * std::sin(1.31 * a) + .60 * (phase - .23) + .07 * std::cos(3.1 * a));
-        const float z = static_cast<float>(.30 + .18 * std::sin(.83 * a + seed));
+        const double time = view.flightTime * (.38 + .47 * FlightNoise(seed, 3)) + 11.0 * FlightNoise(seed, 4);
+        const float x = .86f * (Drift(seed ^ 0x137ba253u, time) - .5f);
+        const float y = .68f * (Drift(seed ^ 0xfaca214bu, time * 1.17 + .37) - .44f);
+        const float z = .10f + .29f * Drift(seed ^ 0x62e2ac19u, time * .81);
         const Vec center = origin + (tangent * x + up * y + normal * z) * size;
         if (center.z <= view.offset) continue;
-        const float tint = static_cast<float>(.5 + .5 * std::sin(seed));
+        const float tint = FlightNoise(seed, 5);
+        const float radius = baseRadius * (.78f + .22f * tint);
+        const float intensity = alpha * pulse * (.58f + .27f * tint);
         const auto vertex = [&](float u, float v) -> PaneVertex {
-          return {{center + Vec{u * radius, v * radius, 0}, u, v}, alpha * pulse, tint, 0, 0};
+          return {{center + Vec{u * radius, v * radius, 0}, u, v}, intensity, tint, 0, 0};
         };
         const auto tl = vertex(-1, -1), tr = vertex(1, -1), bl = vertex(-1, 1), br = vertex(1, 1);
         g_state.flies.insert(g_state.flies.end(), {tl, tr, bl, bl, tr, br});

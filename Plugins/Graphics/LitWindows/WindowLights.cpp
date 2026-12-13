@@ -133,16 +133,6 @@ namespace litwindows {
       }
     }
 
-    float Random(unsigned model, unsigned ordinal, unsigned channel) {
-      unsigned x = model * 0x9e3779b9u + ordinal * 0x85ebca6bu + channel * 0xc2b2ae35u;
-      x ^= x >> 16;
-      x *= 0x7feb352du;
-      x ^= x >> 15;
-      x *= 0x846ca68bu;
-      x ^= x >> 16;
-      return (x >> 8) * (1.0f / 16777216.0f);
-    }
-
     void Discover(C3dActor& model, unsigned index) {
       std::vector<Group> groups;
       enhanced::VisitModelFaces(model, scene.scratch, [&](const C3dNode& node, int face, const vector3d& a, const vector3d& b, const vector3d& c) {
@@ -193,6 +183,7 @@ namespace litwindows {
         // Channel 1 selects the same panes across frames and map reloads. A threshold of 1
         // is never crossed, but /windows all can still bypass it without rebuilding the scene.
         lamp.threshold = hash(1) < chance ? duskDelay * (.05f + (g.always ? .15f : .55f) * hash(2)) : 1.f;
+        lamp.swarmSeed = static_cast<unsigned>(hash(6) * 16777216.f);
         lamp.warmth = hash(3);
         lamp.brightness = brightness * (.75f + .35f * hash(4));
         lamp.phase = 6.2831853f * hash(5);
