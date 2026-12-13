@@ -27,8 +27,8 @@
 ?DragAndDrop@UIWindow@@UAEXHHH@Z 9dac24548544c946
 ?DrawBitmap@UIWindow@@QAEXHHPAVCBitmapRes@@H@Z f95ec6250429f855
 ?DrawLayer@SpriteLayerRenderer@@QAEXHHPBUActionFrame@@USpriteLayerResources@@HH_N@Z f080c5996faa2611
-?DrawPrimitive@UIWindow@@UAEPAURenderPrimitive@@XZ 69922ad3920ea2a2
-?DrawQuad@CRenderObject@@QAEXABUSpriteQuad@@PBIHMMH@Z ee5876a90dd2dc50
+?DrawPrimitive@UIWindow@@UAEPAURenderPrimitive@@XZ 20de3e1644b8cbfe
+?DrawQuad@CRenderObject@@QAEXABUSpriteQuad@@PBIHMMH@Z 28c88e0bc780c580
 ?DrawRectOutline@UIWindow@@QAEXHHHHI@Z 240b3e5230a2f315
 ?DrawShadow@CCharacterRender@@QBEPAURenderPrimitive@@PBMM@Z 4cb8cb51091ebf20
 ?DrawShadow@CRenderObject@@QAEXHM@Z 81064fdb831fed85
@@ -36,7 +36,7 @@
 ?DrawTextAt@UIWindow@@QAEXHHPBDHHHIEE@Z 7bcefe6d1782c54d
 ?DrawTransBox@UIWindow@@UAEXXZ a1e928dac7d269cb
 ?DrawWaterCell@GroundGeometry@@QAEXHHAAUGroundCell@@PBM1@Z 7c8324fe95608971
-?EnsureWindow@UIWindowMgr@@QAEPAVUIWindow@@H@Z d886c32c7c1059fe
+?EnsureWindow@UIWindowMgr@@QAEPAVUIWindow@@H@Z 58a284e39eff324f
 ?FillRegion@UIWindow@@QAEXHHHHI@Z d7070a7539613005
 ?FindLayer@SpriteLayerRenderer@@QAE?AU?$pair@_NUSpriteLayerResources@@@std@@H@Z 13b3e826cb4ee42a
 ?Frame@CActRes@@QBEABUActionFrame@@II@Z 14561c17ae5ff05d
@@ -50,7 +50,7 @@
 ?GetRenderSystemHolder@@YAPAURenderSystemHolder@@XZ 3297fe2a6f2da39f
 ?GetReplayData@UIFrameWnd@@UAE?AV?$vector@EV?$allocator@E@std@@@std@@XZ f9bf2529445fbf38
 ?GetReplayData@UIWindow@@UAE?AV?$vector@EV?$allocator@E@std@@@std@@XZ f9bf2529445fbf38
-?GetTalkType@CSession@@QAEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 9a7fe4b20e77efb4
+?GetTalkType@CSession@@QAEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z f4d83e3206936324
 ?GetTransBoxInfo@UIWindow@@UAE_NPAX@Z baf3ef37d41e475a
 ?GetWindowType@UIFrameWnd@@UAEHXZ 2421859fc3f1c4f8
 ?GetWindowType@UIWindow@@UAEHXZ 2c49700537916762
@@ -67,8 +67,8 @@
 ?IsPointInside@CUIControl@@QAE_NHH@Z 900854673270323a
 ?IsSpecialMonsterJob@CSession@@QBE_NH@Z a64898d543ebdffe
 ?IsTransmitMouseInput@UIWindow@@UAE_NXZ bbc58e31feeae2a8
-?Lightmap@CGndRes@@QBEXHPAE@Z cde656a189cd8932
-?Load@ResourceMgr@@QAEPAVCRes@@PBD@Z 2f6c558d3fdfd254
+?Lightmap@CGndRes@@QBEXHPAE@Z 6db75bacf0777150
+?Load@ResourceMgr@@QAEPAVCRes@@PBD@Z 9d25fa04300034c9
 ?LoadBitmapResource@CUIControl@@QAEPAVCBitmapRes@@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@_N@Z 5d2b3dc735f93f4d
 ?LoadSkin@CUIControl@@UAEX_N@Z 6d2a7422bc832ab4
 ?LoadSkin@CUITitleBar@@UAEX_N@Z 640cd81ce820279a
@@ -98,7 +98,7 @@
 ?OnMouseHover@UIFrameWnd@@UAEXHH@Z a4f5248d9b7df8d5
 ?OnMouseLeave@UIWindow@@UAEXXZ a1e928dac7d269cb
 ?OnMouseMove@CUIControl@@UAEXHH@Z c1023f418155a23d
-?OnMouseMove@UIFrameWnd@@UAEXHH@Z ff0caf24c76f2cd0
+?OnMouseMove@UIFrameWnd@@UAEXHH@Z 2d51abdc22efd64a
 ?OnProcess@UIWindow@@UAEXXZ a1e928dac7d269cb
 ?OnRBtnDblClk@CUIControl@@UAEXHH@Z 60cee8c4ab81b643
 ?OnRBtnDblClk@UIWindow@@UAEXHH@Z a4f5248d9b7df8d5
@@ -120,15 +120,15 @@
 ?Register@CUIRegisterMgr@@QAEXHV?$function@$$A6APAVCUIFrameWnd@@XZ@std@@@Z 5a73557d3a6cb165
 ?ReleaseCapture@UIWindowMgr@@QAEXXZ 11119f4382a31da1
 ?Remove@ResourceMgr@@QAEXPAVCRes@@@Z cfe14035460b1872
-?Render@CView@@UAEXXZ f498f1419a08c1c3
-?Render@SpriteLayerRenderer@@QAEXPBMHD@Z 130040df5fc3409b
+?Render@CView@@UAEXXZ 83fd8dfdf3e96827
+?Render@SpriteLayerRenderer@@QAEXPBMHD@Z ccc925918d047ba0
 ?ResetCursor@CUIControl@@UAEXHH@Z 306815dcc769d71f
 ?ResetCursor@UIWindow@@UAEXHH@Z 30897e5d2fe14b6d
 ?Resize@CUITitleBar@@UAEXHH@Z 108f4f09c037c9fb
 ?Resize@UIWindow@@UAEXHH@Z 002be50efc1e8ba4
 ?SendMsg@UIFrameWnd@@UAEHPAVUIWindow@@HHHHH@Z df7a6359a3bf25a0
 ?SendMsg@UIWindow@@UAEHPAV1@HHHHH@Z f3c383dae8df1149
-?SendNotice@UIWindowMgr@@QAEHHHHHHH@Z bc2fe832b534bdd2
+?SendNotice@UIWindowMgr@@QAEHHHHHHH@Z 419b3ede2da61589
 ?SetAlign@CUIStaticText@@QAEXHH@Z 6d0e8ab74d77a409
 ?SetAutoWidth@CUIBasicButton@@QAEX_N@Z c21d750c1da5a914
 ?SetBold@CUIStaticText@@QAEXE@Z d7e802d11be7a5bf
@@ -153,7 +153,7 @@
 ?Unload@CSprRes@@UAEXXZ 31b26f792073871c
 ?Unlock@CRes@@QAEIXZ 99c2d17fceb46550
 ?Update@C3dActorV2@@UAEXXZ 651b048c09854882
-?Update@UIWindow@@UAE_NH@Z 4c8a7a6cd392e1df
+?Update@UIWindow@@UAE_NH@Z a6006f1e226892f3
 ?UpdateWater@GroundGeometry@@UAEXXZ 622407639190e64c
 ?Upload@TextureCache@@QAEPAVCTexture@@HHPBIHH_N11@Z 67b20febe4a359ea
 ?VisitChildren@UIWindow@@UAEXXZ 3df36258f54d5b76

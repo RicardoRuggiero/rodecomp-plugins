@@ -9,9 +9,9 @@
 ?Call@LuaScript@@QAA_NV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@PBDZZ b40230800cb69eb7
 ?Create@CGuildMgr@@SA_NXZ 154ac0ab78d4e126
 ?CurrentMapScriptName@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ 287e77d086097860
-?DecodeBitmap@CBitmapRes@@QAE_NPBXH_N@Z f76ce778bac92b7c
+?DecodeBitmap@CBitmapRes@@QAE_NPBXH_N@Z 74f3615764b0332c
 ?EmitterKey@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@V12@0@Z 20e1572f655be55b
-?EnsureItemDescription@@YAAAVITEM_DESC@@HAAV?$map@HVITEM_DESC@@U?$less@H@std@@V?$allocator@U?$pair@$$CBHVITEM_DESC@@@std@@@3@@std@@@Z b38de0dbe220cda6
+?EnsureItemDescription@@YAAAVITEM_DESC@@HAAV?$map@HVITEM_DESC@@U?$less@H@std@@V?$allocator@U?$pair@$$CBHVITEM_DESC@@@std@@@3@@std@@@Z 1c3a9cbf2e536b1b
 ?GetEFSTImgFileName@CSession@@QAEPBDHH@Z 4fbc75a6a061b235
 ?GetGameActorByAID@CWorld@@QBEPAVCGameActor@@I@Z 96b462e41fed65c6
 ?GetGameMode@CModeMgr@@QAEPAVCGameMode@@XZ bc7a35d21756db8c
@@ -36,7 +36,7 @@
 ?LuaAddItemIsCostume@CItemInfoMgr@@SAHPAUlua_State@@@Z df429b462f62b619
 ?LuaAddItemPackageID@CItemInfoMgr@@SAHPAUlua_State@@@Z cbd29e5f4ca2e51a
 ?LuaAddItemUnidentifiedDesc@CItemInfoMgr@@SAHPAUlua_State@@@Z 9214bd49f00949f0
-?PlayAnimation@C3dGrannyModelRes@@QAEPAUgranny_control@@IPAUgranny_model_instance@@PAU2@H@Z a1ca3acc5f242cc7
+?PlayAnimation@C3dGrannyModelRes@@QAEPAUgranny_control@@IPAUgranny_model_instance@@PAU2@H@Z df8fe56306484eea
 ?ReadEffectScriptV1@@YAXV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z aab2e85bbf8d3e73
 ?ReadEffectScriptV2@@YAXV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z edd647719b4ffbbb
 ?ResourceExists@@YA_NPBD_N@Z bc21124cce508adb
@@ -56,7 +56,7 @@ _lua_setfield f74d3712916e63d4
 _lua_toboolean c4109eccbafb6c84
 _lua_tolstring f73b14ff9a8775aa
 _uncompress 2dd6ef54b2d11eeb
-# source b94757ef121200b0
+# source 77531389f8cf7b2a
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0V?$allocator@D@std@@$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_One_then_variadic_args_t@1@$$QAV?$allocator@D@1@@Z 489ac091883789ae
 @ ??$?HDU?$char_traits@D@std@@V?$allocator@D@1@@std@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@0@$$QAV10@QBD@Z 5f803b84bfeb94a0

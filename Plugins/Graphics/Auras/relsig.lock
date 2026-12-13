@@ -5,8 +5,8 @@
 ??1CEffect@@UAE@XZ 414c2f81cc1172e8
 ?ActorExists@CEffect@@QBE_NXZ 21440c75f1a71af8
 ?AdvanceFrame@CEffect@@UAEXM@Z 6d2a7422bc832ab4
-?AppendXRotation@matrix@@QAEXM@Z be1cb30b6cceb354
-?AppendYRotation@matrix@@QAEXM@Z 32cc78e2e5c085fb
+?AppendXRotation@matrix@@QAEXM@Z 83c2bd7f33d393fd
+?AppendYRotation@matrix@@QAEXM@Z 4570c6f93f46779a
 ?Call@LuaScript@@QAA_NV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@PBDZZ b40230800cb69eb7
 ?CheckRange@CEffect@@UAEXXZ 5e5af1d075d42d41
 ?Compose@matrix@@QAEXABU1@0@Z 5003b75a0b5489a3
@@ -28,9 +28,9 @@
 ?MakeZRotation@matrix@@QAEXM@Z af16096c55000d09
 ?Open@CLevel99Effect@@UAEXXZ 899ad35ec5e9ecb9
 ?RegisterAllocator@EffectLists@@QAE_NHPAUCAllocator@@@Z 7be64d66759250fe
-?RegisterAllocators@EffectLists@@QAE_NXZ ebe56e1c51e0e207
+?RegisterAllocators@EffectLists@@QAE_NXZ 2bf3c913b1e8f9e1
 ?Render@CParticle@@QAEXABUParticleQuad@@@Z 9de8121a6be49ad0
-?Render@CParticle@@QAEX_NMMMM00@Z da43476aa3d93259
+?Render@CParticle@@QAEX_NMMMM00@Z 6f4726ff0bb5ed49
 ?ResetJobEffects@CGameActor@@QAEXXZ 25f7ff38c38d8292
 ?ResetParticles@CEffect@@UAEXXZ a1e928dac7d269cb
 ?SetAlpha@CEffect@@UAEXM@Z 6d2a7422bc832ab4
@@ -56,7 +56,7 @@
 ?SetWindowOffset@CEffect@@UAEXUvector3d@@HH@Z 9e0c71f839a27b14
 ?SetYaw@CEffect@@UAEXM@Z 6d2a7422bc832ab4
 ?UpdateMaxLevelAura@CGameActor@@QAEXXZ c0a675bef048fc90
-# source 4729ba63f1419f65
+# source 7ce4da8f3bf64f0d
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@PAVCParticle@@@std@@V?$_Vector_val@U?$_Simple_types@PAVCParticle@@@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
 @ ??$?0ABI@?$_List_node_emplace_op2@V?$allocator@U?$_List_node@IPAX@std@@@std@@@std@@QAE@AAV?$allocator@U?$_List_node@IPAX@std@@@1@ABI@Z 69f29a6223a42490

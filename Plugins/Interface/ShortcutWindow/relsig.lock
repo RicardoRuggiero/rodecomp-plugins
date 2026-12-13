@@ -2,7 +2,7 @@
 # relsig-id v1-msvc14.29.30133-968a3e817ad4
 ??AValue@Json@@QBEABV01@PBD@Z d2c35cfd9b480f39
 ?DragAndDrop@UIQuickSlotWnd@@UAEXHHH@Z 585c54e04ac7befb
-?DragAndDrop@UIShortCutWnd@@UAEXHHH@Z 174a6fdcd9f95da0
+?DragAndDrop@UIShortCutWnd@@UAEXHHH@Z f6423186589c612f
 ?GetGameMode@CModeMgr@@QAEPAVCGameMode@@XZ bc7a35d21756db8c
 ?Load@CCharacterLinkedUserDataMgr@@QAEXIIV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 6ba04a9f26e9fe4f
 ?LoadNormalItemSlots@CCharacterLinkedUserDataMgr@@QAEXAAVValue@Json@@@Z 39a7cd86c752051f
@@ -13,13 +13,13 @@
 ?Paint@UIShortCutWnd@@UAEXXZ 8cb4e41b83c4c434
 ?PaletteColor@CSkinMgr@@QAEIABUSkinPaletteCell@@_N@Z c66b69e3e2779fcd
 ?ProcessKeyDown@UIWindowMgr@@QAE_NHHH@Z b7f5ab64de9d6fc4
-?ProcessShortcutKey@UIWindowMgr@@QAE_NH@Z 7ed8b5be8a0273e7
-?SendMsg@UIShortCutWnd@@UAEHPAVUIWindow@@HHHHH@Z 7a80078d0b2da505
+?ProcessShortcutKey@UIWindowMgr@@QAE_NH@Z c59a268cb15050ed
+?SendMsg@UIShortCutWnd@@UAEHPAVUIWindow@@HHHHH@Z e8479d7f8464d40b
 ?ShowWindowById@UIWindowMgr@@QAE_NHH@Z 221552517928da69
 ?StoreInfo@UIShortCutWnd@@UAEXXZ 2e2f883e7145e893
-?TranslateHotkey@UIWindowMgr@@QAEHHH@Z 863e3e736d5d8dbf
+?TranslateHotkey@UIWindowMgr@@QAEHHH@Z b6b83f7830a5afe3
 ?isNull@Value@Json@@QBE_NXZ 4e9c5e4ec17eae03
-# source 708f1cbc03e97ae6
+# source 81d00bb0d683859e
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@_W@std@@V?$_String_val@U?$_Simple_types@_W@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0AAV?$allocator@_W@std@@$$V@?$_Compressed_pair@V?$allocator@_W@std@@V?$_String_val@U?$_Simple_types@_W@std@@@2@$00@std@@QAE@U_One_then_variadic_args_t@1@AAV?$allocator@_W@1@@Z 489ac091883789ae

@@ -2,19 +2,19 @@
 # relsig-id v1-msvc14.29.30133-968a3e817ad4
 ?GetEffectiveJob@CGameActor@@QAEHH@Z d6c62486510304fd
 ?HasId@EffectActor@@QBE_NH@Z 47aece004a947217
-?LaunchEffect@EffectActor@@QAEPAUCRagEffect@@HUvector3d@@M@Z 9d47264e119a57fe
+?LaunchEffect@EffectActor@@QAEPAUCRagEffect@@HUvector3d@@M@Z e01eac45985deb1a
 ?NotifyGameMode@CRagEffect@@QAEXD@Z e153692cf5f6e0d5
 ?OnProcess@CSkill@@UAE_NXZ ecc8921164c1d118
-?ReapplySkillEffects@CPlayer@@QAEXXZ 8e31941154297f60
-?ReceiveSkillUse@CGameMode@@QAEXGHII_N@Z 791219b67c80704c
-?SendMsg@CGameActor@@UAEXPAVCGameObject@@_J111111@Z 1add57ace1bc9f77
+?ReapplySkillEffects@CPlayer@@QAEXXZ b97d6fd15951ad48
+?ReceiveSkillUse@CGameMode@@QAEXGHII_N@Z de4514c8cf330780
+?SendMsg@CGameActor@@UAEXPAVCGameObject@@_J111111@Z c4f9f998cfce37c2
 ?SetAmplitudes@CView@@QAEXMMM@Z cde60c61275b820c
 ?SetFrameSequence@CRenderObject@@QAEXEEEEEHIH@Z 252f24b905d61959
 ?SetInstantValue@CRenderObject@@QAEXH_J@Z 4e9bc495c8258256
 ?SetSequenceInterval@CRenderObject@@QAEXE@Z fe8aacaafb0ef7a7
 ?SetStatusStates@CGameActor@@QAEXHIH_N@Z abeb2c4c59e674cb
 ?Start@CView@@QAEXHIMMM@Z 094ebfc53092a9dd
-# source 03e0a46fed215e80
+# source 4854860cf774c8be
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$Address@P8CGameActor@@AEXHIH_N@Z@ro@@YAPAXP8CGameActor@@AEXHIH_N@Z@Z 93e56a5b52f24625
 @ ??$Address@P8CGameActor@@AEXPAVCGameObject@@_J111111@Z@ro@@YAPAXP8CGameActor@@AEXPAVCGameObject@@_J111111@Z@Z 93e56a5b52f24625

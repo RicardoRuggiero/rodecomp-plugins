@@ -15,12 +15,11 @@
 //   ExitForProtectionCheck, a strstr with the decrypted text). The strstr detour answers "not found" for that needle.
 //   (NEMO's RemoveWindowsVersionCheck, IgnoreAccountArgument and AlwaysLoadClientPlugins target code this client no
 //   longer has: no version gate, "/account:" is decrypted but never searched, no client-plugin loader.)
-// - ShortcutsInWine: UIWindowMgr::ProcessShortcutKey refuses hotkeys while modal frame option 5 is positive.
-//   The detour temporarily clears that gate for the call (WARP AllowShortcutsInWine skips the check), leaving the
-//   separate session options alone and preserving any update the original makes to the modal frame option.
+// - ShortcutsInWine: UIWindowMgr::ProcessShortcutKey refuses hotkeys while session option 5 is positive.
+//   Temporarily clear that gate, preserving any update the original makes during the call.
 #include "RoPlugin.h"
 
-#include "Contents/InstantVar.h"
+#include "Client/Session/Session.h"
 #include "UI/Window/UIWindowMgr.h"
 
 #include <windows.h>
@@ -30,8 +29,6 @@
 #include <map>
 
 #include <intrin.h>
-
-extern CInstantVar g_modalFrameOptions;
 
 namespace {
   constexpr const char* kName = "SystemTweaks";
@@ -110,7 +107,7 @@ namespace {
 
   struct WindowMgrHook : UIWindowMgr {
     bool ProcessShortcutKeyDetour(int action) {
-      std::map<int, std::int64_t>& options = g_modalFrameOptions.Values();
+      std::map<int, std::int64_t>& options = g_session.m_options.Values();
       const auto found = options.find(5);
       if (found == options.end() || static_cast<int>(found->second) <= 0) {
         return (this->*g_processShortcutKey)(action);

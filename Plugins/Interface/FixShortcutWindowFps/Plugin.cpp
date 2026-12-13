@@ -78,7 +78,7 @@ namespace {
     // CSession::LookupClientItem searches this list for an item slot's id: what it would find is in here.
     void AddInventory() {
       for (const ITEM_INFO& item : g_session.m_inventoryItems) {
-        this->Add(item.identity[1]);
+        this->Add(item.itemIndex);
         this->Add(static_cast<std::uint32_t>(item.quantity));
         this->Add(item.identified);
         this->Add(static_cast<std::uint32_t>(item.grade));

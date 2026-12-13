@@ -4,19 +4,19 @@
 ??1FuncDrawWNDChar@@UAE@XZ e107fdf82a6e8d57
 ?ClearSurface@UIWindow@@QAEXI@Z 90851ea2c2b0ebb6
 ?DragAndDrop@UIEquipWnd@@UAEXHHH@Z 6545c06959edb493
-?Draw@FuncDrawWNDChar@@QAEX_N@Z bd98544364a87226
+?Draw@FuncDrawWNDChar@@QAEX_N@Z fffc9f539ffa54d3
 ?DrawBitmap@UIWindow@@QAEXHHPAVCBitmapRes@@H@Z f95ec6250429f855
 ?DrawCenteredText@UIWindow@@QAEXHHPBDHHHIE@Z 023001da0b0f7c99
 ?DrawCharacter@UINewSkillListWnd@@QAEXXZ 45bbf121a13c1fc3
 ?DrawDamageSkinPage@UIEquipWnd@@QAEXXZ 51910f25c3bfbcf5
-?DrawEquipSlots@UIEquipWnd@@QAEXXZ dac70b5409afbd40
+?DrawEquipSlots@UIEquipWnd@@QAEXXZ fa32e8eba8db65d0
 ?DrawItemIcon@UIWindow@@QAEXHHABUITEM_INFO@@E@Z ada0fc40488e1417
 ?DrawItemName@UIFrameWnd@@QAEHHHHPBUITEM_INFO@@HHH@Z 9af541dc2c9a1661
 ?DrawPanelBackground@UIWindow@@QAEXHHPBD@Z 36bbda3a14d23cd6
 ?DrawRectOutline@UIWindow@@QAEXHHHHI@Z 240b3e5230a2f315
 ?DrawRoundedOutline@UIWindow@@QAEXHHHHI@Z 818432cc0a170d8b
-?DrawSkillList@UINewSkillListWnd@@QAEXXZ 3ecc7f33b2b30195
-?DrawSkillTree@UINewSkillListWnd@@QAEXXZ 10ec06f538ac742e
+?DrawSkillList@UINewSkillListWnd@@QAEXXZ 6fe453214b42812d
+?DrawSkillTree@UINewSkillListWnd@@QAEXXZ 57b6dee592e8a575
 ?DrawTextAt@UIWindow@@QAEXHHPBDHHHIEE@Z 7bcefe6d1782c54d
 ?DrawWrappedFormattedText@UIWindow@@QAEHHHABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@HHHHHIE@Z 04533f5d59f013c5
 ?FillRegion@UIWindow@@QAEXHHHHI@Z d7070a7539613005
@@ -24,10 +24,10 @@
 ?Instance@ResourceMgr@@SAAAV1@XZ 5590d0e9fb60c3ec
 ?Invalidate@UIWindow@@UAEXXZ 585940dbfbbeb092
 ?InvalidateChildren@UIWindow@@QAEXXZ b189a59121d1aa96
-?Load@ResourceMgr@@QAEPAVCRes@@PBD@Z 2f6c558d3fdfd254
+?Load@ResourceMgr@@QAEPAVCRes@@PBD@Z 9d25fa04300034c9
 ?LookupClientItemByIdentity@CSession@@QBE?AUITEM_INFO@@I@Z 5c13956d85432f38
 ?LookupMessage@@YAPBDH@Z dc6e12be29c10a63
-?OnCreate@UIEquipWnd@@UAEXHH@Z 8b42ecd511a0b37d
+?OnCreate@UIEquipWnd@@UAEXHH@Z d217b3ed3a08fda8
 ?OnCreate@UINewSkillListWnd@@UAEXHH@Z e26f8e687b74cbce
 ?OnLBtnDblClk@UIEquipWnd@@UAEXHH@Z 533aa745dffd45c1
 ?OnLBtnDblClk@UINewSkillListWnd@@UAEXHH@Z 4e5127db84f88304
@@ -42,16 +42,16 @@
 ?OnRBtnUp@UINewSkillListWnd@@UAEXHH@Z 773d1b804a8ce6a1
 ?OnWheel@UIEquipWnd@@UAEXH@Z 7ff66f4d3c39b87e
 ?OnWheel@UINewSkillListWnd@@UAEXH@Z f4fc94cfd534db58
-?Paint@UIEquipWnd@@UAEXXZ 045ed9eb5c60c000
+?Paint@UIEquipWnd@@UAEXXZ 1766e852c9587207
 ?Paint@UINewSkillListWnd@@UAEXXZ def083e0b23d4769
-?ProcessMouse@UIWindowMgr@@QAEHXZ d76ee51c5412c13a
-?RefreshLook@UIEquipWnd@@QAEXXZ 5fc9870252986b80
+?ProcessMouse@UIWindowMgr@@QAEHXZ deaec972d1b31d03
+?RefreshLook@UIEquipWnd@@QAEXXZ 2cde3b17d7b96f97
 ?Resolve@@YAPBDPBD@Z 45763d7379b2c968
-?SendMsg@UIEquipWnd@@UAEHPAVUIWindow@@HHHHH@Z 5535824daf0590bb
-?SendMsg@UINewSkillListWnd@@UAEHPAVUIWindow@@HHHHH@Z 4af54dfcd6aadb34
+?SendMsg@UIEquipWnd@@UAEHPAVUIWindow@@HHHHH@Z 2d5436fa796e52ed
+?SendMsg@UINewSkillListWnd@@UAEHPAVUIWindow@@HHHHH@Z 5799c53e83d75d3e
 ?StringFormat@@YAHPADIIPBDZZ 6625f176c01e5647
 ?TextWidth@UIWindow@@QAEHPBDIHHEE@Z ae0fcdd4ba883a60
-# source 80de961bafbc07a2
+# source 2069c14a44badb22
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$Address@P8UIEquipWnd@@AEHPAVUIWindow@@HHHHH@Z@ro@@YAPAXP8UIEquipWnd@@AEHPAVUIWindow@@HHHHH@Z@Z 93e56a5b52f24625
 @ ??$Address@P8UIEquipWnd@@AEXH@Z@ro@@YAPAXP8UIEquipWnd@@AEXH@Z@Z 93e56a5b52f24625

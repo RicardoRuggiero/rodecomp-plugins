@@ -15,7 +15,7 @@
 ?DecodeSprite@@YAXABUSpriteRleImage@@PBIPAXH@Z 00f2ed40444c67ca
 ?DefaultRenderBackend@CSession@@QAEHXZ a6d15f099eb9a6e5
 ?Draw@CTexture@@UAEXHHHHI@Z b7d21fddcbbe2d17
-?Draw@UIRPData@@QAEXHHPAVCTexture@@IHH_N@Z 46431b05942893d6
+?Draw@UIRPData@@QAEXHHPAVCTexture@@IHH_N@Z 2a78869fa3979d6d
 ?EnumerateAdaptersDX7@@YA?AV?$vector@URenderAdapter@@V?$allocator@URenderAdapter@@@std@@@std@@XZ 73ce41bc92c8e005
 ?EnumerateAdaptersDX9@@YA?AV?$vector@URenderAdapter@@V?$allocator@URenderAdapter@@@std@@@std@@XZ 828094fc33235448
 ?EnumerateDisplayModes@@YA?AV?$vector@UDisplayMode@@V?$allocator@UDisplayMode@@@std@@@std@@HI@Z bb6425bcf5dc2239
@@ -41,7 +41,7 @@
 ?Width@CTexture@@UAEIXZ 14f7f5722e261c4a
 ?Write@CFile@@QAE_NPBXI@Z 87fefc0dddbbcd29
 ?WriteOptionInteger@CSession@@QAEXAAVCFile@@PBDH@Z f4467a057e133eba
-# source 2731f90f71fbb099
+# source b7fc9825fd3c3d7f
 @ ??$?0$$V@?$_Compressed_pair@U?$default_delete@VCTextureDX12@@@std@@PAVCTextureDX12@@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 6c36e2d8d3aa11d5
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
