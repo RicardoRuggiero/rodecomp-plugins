@@ -485,6 +485,9 @@ EnhancedWater.Water.description=Agua que parece agua, usando la textura de agua 
 # GraphicsCore
 GraphicsCore.description=Renderizado compartido y panel /graphics para los efectos visuales de DirectX 9 y 12. Por sí solo no cambia la imagen.
 
+# FixMissInitialScale
+FixMissInitialScale.description=El sprite «Miss» aparece a tamaño normal desde el primer fotograma de un ataque fallido.
+
 # HatEffectDepth
 HatEffectDepth.description=Los efectos STR en espacio de pantalla que siguen a un actor en el mundo, como los efectos de sombrero, se prueban en profundidad a la del actor, así que las paredes, los modelos y los personajes más cercanos los tapan.
 HatEffectDepth.ActorDepth.label=Prueba de profundidad para efectos STR de pantalla

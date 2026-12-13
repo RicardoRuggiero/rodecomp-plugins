@@ -485,6 +485,9 @@ EnhancedWater.Water.description=Água que parece água, usando a textura de águ
 # GraphicsCore
 GraphicsCore.description=Renderização partilhada e painel /graphics para efeitos visuais em DirectX 9 e 12. Por si só não altera a imagem.
 
+# FixMissInitialScale
+FixMissInitialScale.description=O sprite «Miss» aparece no tamanho normal desde o primeiro fotograma de um ataque falhado.
+
 # HatEffectDepth
 HatEffectDepth.description=Os efeitos STR de ecrã que seguem um ator no mundo, como os efeitos de chapéu, são testados em profundidade à profundidade do ator, para que paredes, modelos e personagens mais próximas os tapem.
 HatEffectDepth.ActorDepth.label=Teste de profundidade dos efeitos STR de ecrã
