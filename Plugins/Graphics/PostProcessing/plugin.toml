@@ -1,0 +1,68 @@
+name = "PostProcessing"
+category = "Graphics"
+version = "1.0.0"
+description = "Adjust sharpening, bloom, vignette, tilt-shift and colour grading without changing the interface. A balanced look is on by default."
+
+[dependencies]
+GraphicsCore = "^1.0.0"
+
+[settings.Sharpen]
+type = "float"
+label = "Sharpening"
+description = "Brings out texture and sprite detail without halos; scaled to the screen resolution. 0 is the game's image, 0.4 is a good start."
+default = 0.4
+min = 0.0
+max = 1.0
+step = 0.05
+
+[settings.LightDiffusion]
+type = "float"
+label = "Light diffusion"
+description = "Only the brightest light (sun glints, spell effects, lamps) glows softly into its surroundings; the rest of the picture keeps its brightness. 0 is off, 0.35 is subtle."
+default = 0.35
+min = 0.0
+max = 1.0
+step = 0.05
+
+[settings.Vignette]
+type = "float"
+label = "Vignette"
+description = "Darkens the corners of the 3D view, like a camera lens. 0 is off."
+default = 0.2
+min = 0.0
+max = 1.0
+step = 0.05
+
+[settings.TiltShift]
+type = "float"
+label = "Tilt-shift"
+description = "A lens focused on the row of ground your character stands in: what is further up or down the map goes out of focus, so the world looks like a miniature. Trees and buildings beside you stay sharp from foot to top. 0 is off."
+default = 0.0
+min = 0.0
+max = 1.0
+step = 0.05
+
+[settings.Grade]
+type = "enum"
+label = "Colour grade"
+values = ["Off", "Cinematic", "Vivid", "Warm", "Cold", "Noir", "Vintage"]
+default = "Cinematic"
+
+[settings.Grade.choices]
+Off = { label = "Off", description = "The game's own colours." }
+Cinematic = { label = "Cinematic", description = "Teal shadows, warm highlights and a gentle contrast curve, as in films." }
+Vivid = { label = "Vivid", description = "Richer colours and more contrast." }
+Warm = { label = "Warm", description = "A golden, late-afternoon tint." }
+Cold = { label = "Cold", description = "A cool, bluish tint." }
+Noir = { label = "Noir", description = "High-contrast black and white." }
+Vintage = { label = "Vintage", description = "Faded colours, lifted blacks and a warm cast, like old film." }
+
+[settings.GradeStrength]
+type = "float"
+label = "Colour grade strength"
+description = "How much of the colour grade is applied: 1 is the full look."
+when = { Grade = ["Cinematic", "Vivid", "Warm", "Cold", "Noir", "Vintage"] }
+default = 0.8
+min = 0.0
+max = 1.0
+step = 0.05

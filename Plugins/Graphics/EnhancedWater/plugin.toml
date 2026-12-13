@@ -1,0 +1,20 @@
+name = "EnhancedWater"
+category = "Graphics"
+version = "1.0.0"
+description = "Adds waves, reflections, depth and shore foam to water. On by default."
+
+[dependencies]
+GraphicsCore = "^1.0.0"
+RenderLayer = "^0.4.0"
+
+[vendor]
+includes = ["ThirdParty/reshade/include"]
+
+[settings.Water]
+type = "float"
+label = "Water"
+description = "Water that looks like water, using each map's own water texture: clear in the shallows and coloured in the deep, the bottom seen through it and bent by the waves, the sky and the sun reflected, foam lapping at the shore, and waves that move continuously instead of in steps. The value is how strong the waves, reflections and foam are; 0 is the game's water."
+default = 0.8
+min = 0.0
+max = 1.0
+step = 0.05

@@ -426,6 +426,42 @@ Auras.CostumeAuras.description=Os efeitos 1325-1335 (aura de nível 99, anéis n
 # DamageNumbers
 DamageNumbers.description=Os números flutuantes de dano e cura mostram o valor completo em vez de pararem em 999999 quando a apresentação de dano alargada do jogo está desligada.
 
+# DayNightCycle
+DayNightCycle.description=O sol percorre os mapas exteriores e altera a luz, as sombras e a água do amanhecer à noite. Escolha a hora real ou o ciclo rápido para começar.
+DayNightCycle.TimeOfDay.label=Hora do dia
+DayNightCycle.TimeOfDay.description=Dias e noites nos mapas exteriores: o sol move-se, a luz e as cores acompanham-no da madrugada à noite, as sombras e a água seguem o sol, e os candeeiros e as janelas acesas mantêm o brilho no escuro. Todos os jogadores veem a mesma hora, tirada do relógio de cada computador em tempo universal, pelo que não é preciso servidor; configure-a igual para todos os que jogam juntos. Os mapas interiores mantêm a sua própria luz.
+DayNightCycle.TimeOfDay.Off.label=Desligado
+DayNightCycle.TimeOfDay.Off.description=Cada mapa mantém a sua própria luz, como no jogo.
+DayNightCycle.TimeOfDay.RealTime.label=Hora real
+DayNightCycle.TimeOfDay.RealTime.description=A hora real no fuso horário escolhido; as noites são mais longas no inverno e mais curtas no verão.
+DayNightCycle.TimeOfDay.Cycle.label=Ciclo rápido
+DayNightCycle.TimeOfDay.Cycle.description=Um dia completo dura um número definido de minutos reais.
+DayNightCycle.DayMinutes.label=Duração do dia (minutos)
+DayNightCycle.DayMinutes.description=Quantos minutos reais duram um dia e uma noite completos.
+DayNightCycle.UtcOffset.label=Fuso horário (horas a partir do UTC)
+DayNightCycle.UtcOffset.description=O fuso horário cujo relógio define a hora, sem hora de verão: 1 para Paris, 0 para Londres, -5 para Nova Iorque, -3 para São Paulo.
+DayNightCycle.SummerTime.label=Hora de verão
+DayNightCycle.SummerTime.None.label=Nenhuma
+DayNightCycle.SummerTime.None.description=O relógio nunca muda.
+DayNightCycle.SummerTime.Europe.label=Europa
+DayNightCycle.SummerTime.Europe.description=Uma hora a mais do último domingo de março ao último domingo de outubro.
+DayNightCycle.SummerTime.NorthAmerica.label=América do Norte
+DayNightCycle.SummerTime.NorthAmerica.description=Uma hora a mais do segundo domingo de março ao primeiro domingo de novembro.
+DayNightCycle.Latitude.label=Latitude
+DayNightCycle.Latitude.description=Onde se tomam o nascer e o pôr do sol reais, em graus norte (negativo a sul): define quanto duram os dias e as noites ao longo do ano. 48.85 é Paris.
+DayNightCycle.Longitude.label=Longitude
+DayNightCycle.Longitude.description=Onde se tomam o nascer e o pôr do sol reais, em graus este (negativo a oeste). 2.35 é Paris.
+
+# DeathGrayscale
+DeathGrayscale.description=O mundo fica cinzento aos poucos quando a sua personagem morre. Ativado por predefinição.
+DeathGrayscale.Gray.label=Ecrã cinza
+DeathGrayscale.Gray.Off.label=Desativada
+DeathGrayscale.Gray.Off.description=Cores normais.
+DeathGrayscale.Gray.Always.label=Sempre
+DeathGrayscale.Gray.Always.description=A vista 3D fica sempre em tons de cinza; a interface mantém suas cores.
+DeathGrayscale.Gray.WhenDead.label=Ao morrer
+DeathGrayscale.Gray.WhenDead.description=A vista 3D fica cinza enquanto seu personagem está morto e volta às cores quando é ressuscitado.
+
 # DisableEffects
 DisableEffects.description=Desliga as linhas de chat e as animações de quem lança Frost Joke e Scream, a tremura do ecrã e o escurecimento de Deep Blind, e repõe os efeitos no chão das canções de Bardo/Odalisca, cada um com o seu interruptor.
 DisableEffects.FrostJoke.label=Sem Frost Joke
@@ -441,99 +477,13 @@ DisableEffects.RestoreSongs.description=Mostra os antigos efeitos no chão das h
 DisableEffects.Hallucination.label=Sem ecrã de alucinação
 DisableEffects.Hallucination.description=A alucinação deixa de fazer o ecrã ondular e virar ao contrário. Os números de dano continuam a mostrar valores baralhados.
 
-# EnhancedGraphics
-EnhancedGraphics.description=Renderização moderna para DirectX 9 e DirectX 12: gradação de cor, ambientes de clima e hora do dia, nitidez, difusão de luz (bloom), uma lente tilt-shift, ecrã cinzento ao morrer, sombras em tempo real do chão, edifícios, árvores e personagens, água com profundidade, reflexos e espuma na margem, e animações do mapa e dos monstros mais suaves. A interface nunca é afetada. Um aspeto equilibrado vem ativado por predefinição; escreve /graphics no chat para alterar todas as definições enquanto jogas.
-EnhancedGraphics.Sharpen.label=Nitidez
-EnhancedGraphics.Sharpen.description=Realça os detalhes de texturas e sprites sem halos; ajustada à resolução da ecrã. 0 é a imagem do jogo, 0.4 é um bom começo.
-EnhancedGraphics.LightDiffusion.label=Difusão de luz
-EnhancedGraphics.LightDiffusion.description=Só a luz mais intensa (reflexos do sol, efeitos de magias, candeeiros) brilha suavemente sobre o que a rodeia; o resto da imagem mantém o brilho. 0 desativa, 0.35 é subtil.
-EnhancedGraphics.Vignette.label=Vinheta
-EnhancedGraphics.Vignette.description=Escurece os cantos da vista 3D, como a lente de uma câmera. 0 desativa.
-EnhancedGraphics.TiltShift.label=Tilt-shift
-EnhancedGraphics.TiltShift.description=Uma lente focada na faixa de chão onde a tua personagem está: o que fica mais acima ou mais abaixo no mapa sai de foco, de modo que o mundo parece uma miniatura. Árvores e edifícios ao teu lado ficam nítidos da base ao topo. 0 desativa.
-EnhancedGraphics.Grade.label=Gradação de cor
-EnhancedGraphics.Grade.Off.label=Desativada
-EnhancedGraphics.Grade.Off.description=As cores do próprio jogo.
-EnhancedGraphics.Grade.Cinematic.label=Cinematográfica
-EnhancedGraphics.Grade.Cinematic.description=Sombras azul-esverdeadas, realces quentes e uma curva de contraste suave, como no cinema.
-EnhancedGraphics.Grade.Vivid.label=Vívida
-EnhancedGraphics.Grade.Vivid.description=Cores mais ricas e mais contraste.
-EnhancedGraphics.Grade.Warm.label=Quente
-EnhancedGraphics.Grade.Warm.description=Um tom dourado de fim de tarde.
-EnhancedGraphics.Grade.Cold.label=Fria
-EnhancedGraphics.Grade.Cold.description=Um tom frio e azulado.
-EnhancedGraphics.Grade.Noir.label=Noir
-EnhancedGraphics.Grade.Noir.description=Preto e branco de alto contraste.
-EnhancedGraphics.Grade.Vintage.label=Vintage
-EnhancedGraphics.Grade.Vintage.description=Cores desbotadas, pretos clareados e um tom quente, como filme antigo.
-EnhancedGraphics.GradeStrength.label=Intensidade da gradação de cor
-EnhancedGraphics.GradeStrength.description=Quanto da gradação de cor é aplicado: 1 é o efeito completo.
-EnhancedGraphics.Weather.label=Clima e hora do dia
-EnhancedGraphics.Weather.description=Um ambiente aplicado a todos os mapas, sobre a iluminação do próprio mapa.
-EnhancedGraphics.Weather.Off.label=Desativado
-EnhancedGraphics.Weather.Off.description=Cada mapa como o jogo o desenha.
-EnhancedGraphics.Weather.Sunny.label=Sol
-EnhancedGraphics.Weather.Sunny.description=Luz quente e brilhante, cores mais intensas, brilho nas áreas claras e raios de sol suaves.
-EnhancedGraphics.Weather.Sunrise.label=Nascer do sol
-EnhancedGraphics.Weather.Sunrise.description=Luz baixa rosada e dourada da manhã com longos raios de sol e uma névoa azulada ao longe.
-EnhancedGraphics.Weather.Sunset.label=Pôr do sol
-EnhancedGraphics.Weather.Sunset.description=Luz alaranjada intensa do fim de tarde, longos raios de sol e névoa quente.
-EnhancedGraphics.Weather.Overcast.label=Nublado
-EnhancedGraphics.Weather.Overcast.description=Luz do dia suave e cinzenta com uma leve névoa ao longe.
-EnhancedGraphics.Weather.Fog.label=Névoa
-EnhancedGraphics.Weather.Fog.description=Névoa em camadas que se desloca, fica mais espessa com a distância e desbota as cores.
-EnhancedGraphics.Weather.Rain.label=Chuva
-EnhancedGraphics.Weather.Rain.description=Luz fria e húmida com várias camadas de chuva em profundidades diferentes e névoa ao longe.
-EnhancedGraphics.Weather.Snow.label=Neve
-EnhancedGraphics.Weather.Snow.description=Luz fria com flocos de neve em várias profundidades e uma névoa branca.
-EnhancedGraphics.Weather.Night.label=Noite
-EnhancedGraphics.Weather.Night.description=Noite azul-escura com cores apagadas.
-EnhancedGraphics.Weather.Moonlight.label=Luar
-EnhancedGraphics.Weather.Moonlight.description=Luar frio e prateado: mais escuro que o dia, mais claro que a noite.
-EnhancedGraphics.WeatherStrength.label=Intensidade do clima
-EnhancedGraphics.WeatherStrength.description=Quão forte é o ambiente de clima e hora do dia: 1 é o efeito completo.
-EnhancedGraphics.Gray.label=Ecrã cinza
-EnhancedGraphics.Gray.Off.label=Desativada
-EnhancedGraphics.Gray.Off.description=Cores normais.
-EnhancedGraphics.Gray.Always.label=Sempre
-EnhancedGraphics.Gray.Always.description=A vista 3D fica sempre em tons de cinza; a interface mantém suas cores.
-EnhancedGraphics.Gray.WhenDead.label=Ao morrer
-EnhancedGraphics.Gray.WhenDead.description=A vista 3D fica cinza enquanto seu personagem está morto e volta às cores quando é ressuscitado.
-EnhancedGraphics.Shadows.label=Sombras
-EnhancedGraphics.Shadows.description=O chão (colinas e falésias), edifícios, árvores, personagens e monstros projetam sombras reais a partir do sol do mapa sobre o chão, os edifícios e as personagens: nítidas onde tocam o chão, mais suaves quanto mais longe. Substituem as sombras do próprio jogo: a redonda por baixo das personagens e as pintadas no chão (a partir do próximo mapa carregado). Com a opção de mostrar sombras do jogo desligada, não é desenhada nenhuma sombra, nem sequer as redondas do jogo. O valor é o quão escuras são as sombras; 0 mantém as sombras do próprio jogo.
-EnhancedGraphics.ShadowSoftness.label=Suavidade das sombras
-EnhancedGraphics.ShadowSoftness.description=A rapidez com que o contorno de uma sombra se esbate com a distância do que a projeta: 0 é de contornos duros, 1 é natural.
-EnhancedGraphics.Water.label=Água
-EnhancedGraphics.Water.description=Água que parece água, usando a textura de água própria de cada mapa: transparente junto à margem e colorida no fundo, o leito visto através dela e distorcido pelas ondas, o céu e o sol refletidos, espuma a bater na margem e ondas que se movem continuamente em vez de aos saltos. O valor é a força das ondas, dos reflexos e da espuma; 0 é a água do jogo.
-EnhancedGraphics.SmoothAnimations.label=Animações do mapa suaves
-EnhancedGraphics.SmoothAnimations.description=Objetos animados do mapa (moinhos, bandeiras, rodas de água) movem-se suavemente na sua taxa de fotogramas em vez de em pequenos saltos. Objetos de mapa antigos mantêm a animação do jogo.
-EnhancedGraphics.SmoothSprites.label=AnimaÃ§Ãµes de personagens suaves
-EnhancedGraphics.SmoothSprites.description=Os monstros, os NPC e as personagens dos jogadores movem-se passando por imagens intermÃ©dias adicionais geradas a partir dos fotogramas da sua prÃ³pria animaÃ§Ã£o, pelo que as suas animaÃ§Ãµes ficam vÃ¡rias vezes mais suaves; os fotogramas desenhados nÃ£o sÃ£o alterados e as imagens intermÃ©dias usam apenas as cores do prÃ³prio sprite. As animaÃ§Ãµes cujos fotogramas sÃ£o demasiado diferentes para serem ligados mantÃªm a animaÃ§Ã£o do jogo. Ativado por predefiniÃ§Ã£o.
-EnhancedGraphics.WindowLights.label=Janelas iluminadas
-EnhancedGraphics.WindowLights.description=Ao anoitecer, as janelas dos edifícios compatíveis iluminam-se aos poucos e projetam luz quente nas superfícies próximas. Ativado por predefinição com o ciclo de dia e noite nos mapas exteriores. Os efeitos reduzidos apagam as luzes.
-EnhancedGraphics.TimeOfDay.label=Hora do dia
-EnhancedGraphics.TimeOfDay.description=Dias e noites nos mapas exteriores: o sol move-se, a luz e as cores acompanham-no da madrugada à noite, as sombras e a água seguem o sol, e os candeeiros e as janelas acesas mantêm o brilho no escuro. Todos os jogadores veem a mesma hora, tirada do relógio de cada computador em tempo universal, pelo que não é preciso servidor; configure-a igual para todos os que jogam juntos. Os mapas interiores mantêm a sua própria luz.
-EnhancedGraphics.TimeOfDay.Off.label=Desligado
-EnhancedGraphics.TimeOfDay.Off.description=Cada mapa mantém a sua própria luz, como no jogo.
-EnhancedGraphics.TimeOfDay.RealTime.label=Hora real
-EnhancedGraphics.TimeOfDay.RealTime.description=A hora real no fuso horário escolhido; as noites são mais longas no inverno e mais curtas no verão.
-EnhancedGraphics.TimeOfDay.Cycle.label=Ciclo rápido
-EnhancedGraphics.TimeOfDay.Cycle.description=Um dia completo dura um número definido de minutos reais.
-EnhancedGraphics.DayMinutes.label=Duração do dia (minutos)
-EnhancedGraphics.DayMinutes.description=Quantos minutos reais duram um dia e uma noite completos.
-EnhancedGraphics.UtcOffset.label=Fuso horário (horas a partir do UTC)
-EnhancedGraphics.UtcOffset.description=O fuso horário cujo relógio define a hora, sem hora de verão: 1 para Paris, 0 para Londres, -5 para Nova Iorque, -3 para São Paulo.
-EnhancedGraphics.SummerTime.label=Hora de verão
-EnhancedGraphics.SummerTime.None.label=Nenhuma
-EnhancedGraphics.SummerTime.None.description=O relógio nunca muda.
-EnhancedGraphics.SummerTime.Europe.label=Europa
-EnhancedGraphics.SummerTime.Europe.description=Uma hora a mais do último domingo de março ao último domingo de outubro.
-EnhancedGraphics.SummerTime.NorthAmerica.label=América do Norte
-EnhancedGraphics.SummerTime.NorthAmerica.description=Uma hora a mais do segundo domingo de março ao primeiro domingo de novembro.
-EnhancedGraphics.Latitude.label=Latitude
-EnhancedGraphics.Latitude.description=Onde se tomam o nascer e o pôr do sol reais, em graus norte (negativo a sul): define quanto duram os dias e as noites ao longo do ano. 48.85 é Paris.
-EnhancedGraphics.Longitude.label=Longitude
-EnhancedGraphics.Longitude.description=Onde se tomam o nascer e o pôr do sol reais, em graus este (negativo a oeste). 2.35 é Paris.
+# EnhancedWater
+EnhancedWater.description=Adiciona ondas, reflexos, profundidade e espuma nas margens. Ativado por predefinição.
+EnhancedWater.Water.label=Água
+EnhancedWater.Water.description=Água que parece água, usando a textura de água própria de cada mapa: transparente junto à margem e colorida no fundo, o leito visto através dela e distorcido pelas ondas, o céu e o sol refletidos, espuma a bater na margem e ondas que se movem continuamente em vez de aos saltos. O valor é a força das ondas, dos reflexos e da espuma; 0 é a água do jogo.
+
+# GraphicsCore
+GraphicsCore.description=Renderização partilhada e painel /graphics para efeitos visuais em DirectX 9 e 12. Por si só não altera a imagem.
 
 # HatEffectDepth
 HatEffectDepth.description=Os efeitos STR de ecrã que seguem um ator no mundo, como os efeitos de chapéu, são testados em profundidade à profundidade do ator, para que paredes, modelos e personagens mais próximas os tapem.
@@ -559,6 +509,25 @@ HealthBars.BossWidth.description=Largura em píxeis da barra de HP por cima dos 
 HealthBars.BossHeight.label=Altura da barra dos chefes
 HealthBars.BossHeight.description=Altura em píxeis da barra de HP por cima dos monstros chefe (MVP); o jogo usa 5.
 
+# LitWindows
+LitWindows.description=Ilumina as janelas dos edifícios compatíveis ao anoitecer. Escolha a hora real ou o ciclo rápido em DayNightCycle.
+LitWindows.WindowLights.label=Janelas iluminadas
+LitWindows.WindowLights.description=Ao anoitecer, as janelas dos edifícios compatíveis iluminam-se aos poucos e projetam luz quente nas superfícies próximas. Ativado por predefinição com o ciclo de dia e noite nos mapas exteriores. Os efeitos reduzidos apagam as luzes.
+LitWindows.LightChance.label=Probabilidade de acender (%)
+LitWindows.LightChance.description=Probabilidade de cada janela compatível se acender. As mesmas janelas acendem-se todas as noites. Com 0% nenhuma se acende; com 100% todas se podem acender.
+LitWindows.Brightness.label=Brilho das janelas
+LitWindows.Brightness.description=Ajusta a luz dos vidros e o brilho nas superfícies próximas. 1 é o brilho normal e 2 é o dobro.
+LitWindows.DuskDelay.label=Atraso ao anoitecer
+LitWindows.DuskDelay.description=Com valores altos, as luzes acendem-se mais tarde e apagam-se mais cedo ao amanhecer. Com 0 começam em simultâneo; 1 mantém os intervalos originais.
+LitWindows.Flicker.label=Intensidade da oscilação
+LitWindows.Flicker.description=0 mantém a luz constante e 1 preserva a oscilação suave original.
+LitWindows.Flies.label=Pirilampos por janela iluminada
+LitWindows.Flies.description=Pirilampos dourados e verdes voam junto às janelas iluminadas, piscam e desaparecem. Use 0 para desativar (predefinição).
+LitWindows.FlySpeed.label=Velocidade de voo
+LitWindows.FlySpeed.description=Velocidade do voo e dos clarões. 1 é a velocidade normal.
+LitWindows.FlySize.label=Tamanho dos pirilampos
+LitWindows.FlySize.description=Tamanho de cada ponto de luz e do seu halo. 1 é o tamanho normal.
+
 # MagicPowerGlow
 MagicPowerGlow.description=Faz a arma brilhar enquanto a Amplificação Mística está ativa, como nos clientes antigos.
 MagicPowerGlow.Glow.label=Brilho da Amplificação Mística
@@ -568,6 +537,41 @@ MagicPowerGlow.Glow.description=A arma pisca a brilhar enquanto a Amplificação
 MapQuality.description=Mantém toda a profundidade de cor da luz e das sombras do chão (lightmaps), removendo as faixas das texturas de lightmap de 16 bits do jogo.
 MapQuality.TrueColorLightmaps.label=Lightmaps do chão em 32 bits
 MapQuality.TrueColorLightmaps.description=A iluminação e as sombras do chão usam texturas de 32 bits em vez de 16: sombreado mais suave, um pouco mais de memória de vídeo por mapa.
+
+# PostProcessing
+PostProcessing.description=Ajuste a nitidez, o brilho difuso, a vinheta, a focagem seletiva e a gradação de cor sem afetar a interface. Um aspeto equilibrado vem ativado por predefinição.
+PostProcessing.Sharpen.label=Nitidez
+PostProcessing.Sharpen.description=Realça os detalhes de texturas e sprites sem halos; ajustada à resolução da ecrã. 0 é a imagem do jogo, 0.4 é um bom começo.
+PostProcessing.LightDiffusion.label=Difusão de luz
+PostProcessing.LightDiffusion.description=Só a luz mais intensa (reflexos do sol, efeitos de magias, candeeiros) brilha suavemente sobre o que a rodeia; o resto da imagem mantém o brilho. 0 desativa, 0.35 é subtil.
+PostProcessing.Vignette.label=Vinheta
+PostProcessing.Vignette.description=Escurece os cantos da vista 3D, como a lente de uma câmera. 0 desativa.
+PostProcessing.TiltShift.label=Tilt-shift
+PostProcessing.TiltShift.description=Uma lente focada na faixa de chão onde a tua personagem está: o que fica mais acima ou mais abaixo no mapa sai de foco, de modo que o mundo parece uma miniatura. Árvores e edifícios ao teu lado ficam nítidos da base ao topo. 0 desativa.
+PostProcessing.Grade.label=Gradação de cor
+PostProcessing.Grade.Off.label=Desativada
+PostProcessing.Grade.Off.description=As cores do próprio jogo.
+PostProcessing.Grade.Cinematic.label=Cinematográfica
+PostProcessing.Grade.Cinematic.description=Sombras azul-esverdeadas, realces quentes e uma curva de contraste suave, como no cinema.
+PostProcessing.Grade.Vivid.label=Vívida
+PostProcessing.Grade.Vivid.description=Cores mais ricas e mais contraste.
+PostProcessing.Grade.Warm.label=Quente
+PostProcessing.Grade.Warm.description=Um tom dourado de fim de tarde.
+PostProcessing.Grade.Cold.label=Fria
+PostProcessing.Grade.Cold.description=Um tom frio e azulado.
+PostProcessing.Grade.Noir.label=Noir
+PostProcessing.Grade.Noir.description=Preto e branco de alto contraste.
+PostProcessing.Grade.Vintage.label=Vintage
+PostProcessing.Grade.Vintage.description=Cores desbotadas, pretos clareados e um tom quente, como filme antigo.
+PostProcessing.GradeStrength.label=Intensidade da gradação de cor
+PostProcessing.GradeStrength.description=Quanto da gradação de cor é aplicado: 1 é o efeito completo.
+
+# RealTimeShadows
+RealTimeShadows.description=Substitui as sombras do jogo por sombras suaves do terreno, edifícios, árvores e personagens em DirectX 9 e 12. Usa a luz do mapa ou acompanha o sol e a lua com DayNightCycle. Ativado por predefinição ao ativar o plugin.
+RealTimeShadows.Shadows.label=Sombras
+RealTimeShadows.Shadows.description=O chão (colinas e falésias), edifícios, árvores, personagens e monstros projetam sombras reais a partir do sol do mapa sobre o chão, os edifícios e as personagens: nítidas onde tocam o chão, mais suaves quanto mais longe. Substituem as sombras do próprio jogo: a redonda por baixo das personagens e as pintadas no chão (a partir do próximo mapa carregado). Com a opção de mostrar sombras do jogo desligada, não é desenhada nenhuma sombra, nem sequer as redondas do jogo. O valor é o quão escuras são as sombras; 0 mantém as sombras do próprio jogo.
+RealTimeShadows.ShadowSoftness.label=Suavidade das sombras
+RealTimeShadows.ShadowSoftness.description=A rapidez com que o contorno de uma sombra se esbate com a distância do que a projeta: 0 é de contornos duros, 1 é natural.
 
 # RenderDocCapture
 RenderDocCapture.description=Inicie o jogo pelo RenderDoc em DirectX 12 e prima Ctrl+Shift+F11 para capturar fotogramas. Não afeta o arranque normal.
@@ -592,10 +596,47 @@ SkillAttackAnimation.SonicBlow.description=Repor a animação do atacante de Son
 SkillAttackAnimation.ArrowVulcan.label=Arrow Vulcan
 SkillAttackAnimation.ArrowVulcan.description=Repor a animação do atacante de Arrow Vulcan.
 
+# SmoothMapAnimations
+SmoothMapAnimations.description=Suaviza o movimento dos objetos nos mapas. Ativado por predefinição.
+SmoothMapAnimations.SmoothAnimations.label=Animações do mapa suaves
+SmoothMapAnimations.SmoothAnimations.description=Objetos animados do mapa (moinhos, bandeiras, rodas de água) movem-se suavemente na sua taxa de fotogramas em vez de em pequenos saltos. Objetos de mapa antigos mantêm a animação do jogo.
+
+# SmoothSprites
+SmoothSprites.description=Suaviza as animações de personagens e monstros com fotogramas adicionais. Ativado por predefinição.
+SmoothSprites.SmoothSprites.label=AnimaÃ§Ãµes de personagens suaves
+SmoothSprites.SmoothSprites.description=Os monstros, os NPC e as personagens dos jogadores movem-se passando por imagens intermÃ©dias adicionais geradas a partir dos fotogramas da sua prÃ³pria animaÃ§Ã£o, pelo que as suas animaÃ§Ãµes ficam vÃ¡rias vezes mais suaves; os fotogramas desenhados nÃ£o sÃ£o alterados e as imagens intermÃ©dias usam apenas as cores do prÃ³prio sprite. As animaÃ§Ãµes cujos fotogramas sÃ£o demasiado diferentes para serem ligados mantÃªm a animaÃ§Ã£o do jogo. Ativado por predefiniÃ§Ã£o.
+
 # VSync
 VSync.description=Liga ou desliga a sincronização vertical, com DirectX 7, DirectX 9 e DirectX 12.
 VSync.Enabled.label=Sincronização vertical
 VSync.Enabled.description=Ligada, como no jogo: cada fotograma espera pela atualização do ecrã, por isso a taxa de fotogramas fica na frequência do monitor. Desligada: os fotogramas aparecem assim que são desenhados, com mais fotogramas por segundo e menos atraso de entrada, mas a imagem pode apresentar cortes (tearing).
+
+# WeatherEffects
+WeatherEffects.description=Escolha o clima, incluindo chuva e neve que param nos telhados, nas árvores e na água. Desativado por predefinição.
+WeatherEffects.Weather.label=Clima e hora do dia
+WeatherEffects.Weather.description=Um ambiente aplicado a todos os mapas, sobre a iluminação do próprio mapa.
+WeatherEffects.Weather.Off.label=Desativado
+WeatherEffects.Weather.Off.description=Cada mapa como o jogo o desenha.
+WeatherEffects.Weather.Sunny.label=Sol
+WeatherEffects.Weather.Sunny.description=Luz quente e brilhante, cores mais intensas, brilho nas áreas claras e raios de sol suaves.
+WeatherEffects.Weather.Sunrise.label=Nascer do sol
+WeatherEffects.Weather.Sunrise.description=Luz baixa rosada e dourada da manhã com longos raios de sol e uma névoa azulada ao longe.
+WeatherEffects.Weather.Sunset.label=Pôr do sol
+WeatherEffects.Weather.Sunset.description=Luz alaranjada intensa do fim de tarde, longos raios de sol e névoa quente.
+WeatherEffects.Weather.Overcast.label=Nublado
+WeatherEffects.Weather.Overcast.description=Luz do dia suave e cinzenta com uma leve névoa ao longe.
+WeatherEffects.Weather.Fog.label=Névoa
+WeatherEffects.Weather.Fog.description=Névoa em camadas que se desloca, fica mais espessa com a distância e desbota as cores.
+WeatherEffects.Weather.Rain.label=Chuva
+WeatherEffects.Weather.Rain.description=Luz fria e húmida com várias camadas de chuva em profundidades diferentes e névoa ao longe.
+WeatherEffects.Weather.Snow.label=Neve
+WeatherEffects.Weather.Snow.description=Luz fria com flocos de neve em várias profundidades e uma névoa branca.
+WeatherEffects.Weather.Night.label=Noite
+WeatherEffects.Weather.Night.description=Noite azul-escura com cores apagadas.
+WeatherEffects.Weather.Moonlight.label=Luar
+WeatherEffects.Weather.Moonlight.description=Luar frio e prateado: mais escuro que o dia, mais claro que a noite.
+WeatherEffects.WeatherStrength.label=Intensidade do clima
+WeatherEffects.WeatherStrength.description=Quão forte é o ambiente de clima e hora do dia: 1 é o efeito completo.
 
 # ApBarAllJobs
 ApBarAllJobs.description=Mostra a barra de AP na janela de informações básicas e no medidor do jogador para todas as classes, ou para nenhuma; o jogo só a mostra para as 4.ªs classes.

@@ -426,6 +426,42 @@ Auras.CostumeAuras.description=Effects 1325-1335 (level 99 aura, class-coloured 
 # DamageNumbers
 DamageNumbers.description=Floating damage and heal numbers show their full value instead of stopping at 999999 when the game's extended damage display is off.
 
+# DayNightCycle
+DayNightCycle.description=Moves the sun across outdoor maps, changing the light, shadows and water from dawn to night. Choose Real time or Fast cycle to start.
+DayNightCycle.TimeOfDay.label=Time of day
+DayNightCycle.TimeOfDay.description=Days and nights on outdoor maps: the sun moves, the light and the colours follow it from dawn to night, shadows and water follow the sun, and lamps and lit windows keep their glow in the dark. Every player sees the same hour, taken from each computer's own clock in universal time, so no server is needed; set it the same for everyone who plays together. Indoor maps keep their own light.
+DayNightCycle.TimeOfDay.Off.label=Off
+DayNightCycle.TimeOfDay.Off.description=Each map keeps its own light, as in the game.
+DayNightCycle.TimeOfDay.RealTime.label=Real time
+DayNightCycle.TimeOfDay.RealTime.description=The real hour in the chosen time zone; nights are longer in winter and shorter in summer.
+DayNightCycle.TimeOfDay.Cycle.label=Fast cycle
+DayNightCycle.TimeOfDay.Cycle.description=A full day lasts a set number of real minutes.
+DayNightCycle.DayMinutes.label=Day length (minutes)
+DayNightCycle.DayMinutes.description=How many real minutes a full day and night take.
+DayNightCycle.UtcOffset.label=Time zone (hours from UTC)
+DayNightCycle.UtcOffset.description=The time zone whose clock sets the hour, without summer time: 1 for Paris, 0 for London, -5 for New York, -3 for São Paulo.
+DayNightCycle.SummerTime.label=Summer time
+DayNightCycle.SummerTime.None.label=None
+DayNightCycle.SummerTime.None.description=The clock never changes.
+DayNightCycle.SummerTime.Europe.label=Europe
+DayNightCycle.SummerTime.Europe.description=One hour ahead from the last Sunday of March to the last Sunday of October.
+DayNightCycle.SummerTime.NorthAmerica.label=North America
+DayNightCycle.SummerTime.NorthAmerica.description=One hour ahead from the second Sunday of March to the first Sunday of November.
+DayNightCycle.Latitude.label=Latitude
+DayNightCycle.Latitude.description=Where the real sunrise and sunset are taken, in degrees north (negative south): it decides how long days and nights are through the year. 48.85 is Paris.
+DayNightCycle.Longitude.label=Longitude
+DayNightCycle.Longitude.description=Where the real sunrise and sunset are taken, in degrees east (negative west). 2.35 is Paris.
+
+# DeathGrayscale
+DeathGrayscale.description=Fades the world to grey when your character dies. On by default.
+DeathGrayscale.Gray.label=Grey screen
+DeathGrayscale.Gray.Off.label=Off
+DeathGrayscale.Gray.Off.description=Colours as usual.
+DeathGrayscale.Gray.Always.label=Always
+DeathGrayscale.Gray.Always.description=The 3D view is always in shades of grey; the interface keeps its colours.
+DeathGrayscale.Gray.WhenDead.label=When dead
+DeathGrayscale.Gray.WhenDead.description=The 3D view fades to grey while your character is dead, and back to colour when revived.
+
 # DisableEffects
 DisableEffects.description=Disables the Frost Joke and Scream chat lines and caster animations, screen shaking and the Deep Blind darkening, and restores the Bard/Dancer song ground effects, one switch each.
 DisableEffects.FrostJoke.label=No Frost Joke
@@ -441,99 +477,13 @@ DisableEffects.RestoreSongs.description=Shows the old ground effects under Bard 
 DisableEffects.Hallucination.label=No hallucination screen
 DisableEffects.Hallucination.description=Hallucination no longer makes your screen wave and turn upside down. Damage numbers still show scrambled values.
 
-# EnhancedGraphics
-EnhancedGraphics.description=Modern rendering for the DirectX 9 and DirectX 12 renderers: colour grading, weather and time-of-day looks, sharpening, light diffusion (bloom), a tilt-shift lens, a grey screen when dead, real-time shadows of the ground, buildings, trees and characters, water with depth, reflections and shore foam, and smoother map and monster animations. The interface is never affected. A balanced look is on by default; type /graphics in the chat to change every setting while playing.
-EnhancedGraphics.Sharpen.label=Sharpening
-EnhancedGraphics.Sharpen.description=Brings out texture and sprite detail without halos; scaled to the screen resolution. 0 is the game's image, 0.4 is a good start.
-EnhancedGraphics.LightDiffusion.label=Light diffusion
-EnhancedGraphics.LightDiffusion.description=Only the brightest light (sun glints, spell effects, lamps) glows softly into its surroundings; the rest of the picture keeps its brightness. 0 is off, 0.35 is subtle.
-EnhancedGraphics.Vignette.label=Vignette
-EnhancedGraphics.Vignette.description=Darkens the corners of the 3D view, like a camera lens. 0 is off.
-EnhancedGraphics.TiltShift.label=Tilt-shift
-EnhancedGraphics.TiltShift.description=A lens focused on the row of ground your character stands in: what is further up or down the map goes out of focus, so the world looks like a miniature. Trees and buildings beside you stay sharp from foot to top. 0 is off.
-EnhancedGraphics.Grade.label=Colour grade
-EnhancedGraphics.Grade.Off.label=Off
-EnhancedGraphics.Grade.Off.description=The game's own colours.
-EnhancedGraphics.Grade.Cinematic.label=Cinematic
-EnhancedGraphics.Grade.Cinematic.description=Teal shadows, warm highlights and a gentle contrast curve, as in films.
-EnhancedGraphics.Grade.Vivid.label=Vivid
-EnhancedGraphics.Grade.Vivid.description=Richer colours and more contrast.
-EnhancedGraphics.Grade.Warm.label=Warm
-EnhancedGraphics.Grade.Warm.description=A golden, late-afternoon tint.
-EnhancedGraphics.Grade.Cold.label=Cold
-EnhancedGraphics.Grade.Cold.description=A cool, bluish tint.
-EnhancedGraphics.Grade.Noir.label=Noir
-EnhancedGraphics.Grade.Noir.description=High-contrast black and white.
-EnhancedGraphics.Grade.Vintage.label=Vintage
-EnhancedGraphics.Grade.Vintage.description=Faded colours, lifted blacks and a warm cast, like old film.
-EnhancedGraphics.GradeStrength.label=Colour grade strength
-EnhancedGraphics.GradeStrength.description=How much of the colour grade is applied: 1 is the full look.
-EnhancedGraphics.Weather.label=Weather and time of day
-EnhancedGraphics.Weather.description=An atmosphere applied to every map, on top of the map's own lighting.
-EnhancedGraphics.Weather.Off.label=Off
-EnhancedGraphics.Weather.Off.description=Each map as the game draws it.
-EnhancedGraphics.Weather.Sunny.label=Sunshine
-EnhancedGraphics.Weather.Sunny.description=Bright warm light, deeper colours, glow on bright areas and soft sun rays.
-EnhancedGraphics.Weather.Sunrise.label=Sunrise
-EnhancedGraphics.Weather.Sunrise.description=Low pink-gold morning light with long sun rays and a cool blue haze in the distance.
-EnhancedGraphics.Weather.Sunset.label=Sunset
-EnhancedGraphics.Weather.Sunset.description=Deep orange evening light, long sun rays and warm haze.
-EnhancedGraphics.Weather.Overcast.label=Overcast
-EnhancedGraphics.Weather.Overcast.description=Soft, grey daylight with a light haze in the distance.
-EnhancedGraphics.Weather.Fog.label=Fog
-EnhancedGraphics.Weather.Fog.description=Drifting layered fog that thickens with distance and washes out colours.
-EnhancedGraphics.Weather.Rain.label=Rain
-EnhancedGraphics.Weather.Rain.description=Cool, damp light with several layers of falling rain at different depths and distant haze.
-EnhancedGraphics.Weather.Snow.label=Snow
-EnhancedGraphics.Weather.Snow.description=Cold light with drifting snowflakes at several depths and a white haze.
-EnhancedGraphics.Weather.Night.label=Night
-EnhancedGraphics.Weather.Night.description=Dark blue night with dim colours.
-EnhancedGraphics.Weather.Moonlight.label=Moonlight
-EnhancedGraphics.Weather.Moonlight.description=Cold, silvery moonlight: darker than day, brighter than night.
-EnhancedGraphics.WeatherStrength.label=Weather strength
-EnhancedGraphics.WeatherStrength.description=How strong the weather and time-of-day look is: 1 is the full effect.
-EnhancedGraphics.Gray.label=Grey screen
-EnhancedGraphics.Gray.Off.label=Off
-EnhancedGraphics.Gray.Off.description=Colours as usual.
-EnhancedGraphics.Gray.Always.label=Always
-EnhancedGraphics.Gray.Always.description=The 3D view is always in shades of grey; the interface keeps its colours.
-EnhancedGraphics.Gray.WhenDead.label=When dead
-EnhancedGraphics.Gray.WhenDead.description=The 3D view fades to grey while your character is dead, and back to colour when revived.
-EnhancedGraphics.Shadows.label=Shadows
-EnhancedGraphics.Shadows.description=The ground (hills and cliffs), buildings, trees, characters and monsters cast real shadows from the map's sun onto the ground, the buildings and the characters: sharp where they touch the ground, softer further away. They replace the game's own shadows: the round one under characters, and those painted on the ground (from the next map loaded). With the game's Shadow Display setting off, no shadows are drawn at all, not even the game's round ones. The value is how dark the shadows are; 0 keeps the game's own shadows.
-EnhancedGraphics.ShadowSoftness.label=Shadow softness
-EnhancedGraphics.ShadowSoftness.description=How quickly the edge of a shadow blurs with distance from what casts it: 0 is hard-edged, 1 is natural.
-EnhancedGraphics.Water.label=Water
-EnhancedGraphics.Water.description=Water that looks like water, using each map's own water texture: clear in the shallows and coloured in the deep, the bottom seen through it and bent by the waves, the sky and the sun reflected, foam lapping at the shore, and waves that move continuously instead of in steps. The value is how strong the waves, reflections and foam are; 0 is the game's water.
-EnhancedGraphics.SmoothAnimations.label=Smooth map animations
-EnhancedGraphics.SmoothAnimations.description=Animated map objects (windmills, flags, water wheels) move smoothly at your frame rate instead of in small steps. Older map objects keep the game's animation.
-EnhancedGraphics.SmoothSprites.label=Smooth character animations
-EnhancedGraphics.SmoothSprites.description=Monsters, NPCs and player characters move through extra in-between images generated from their own animation frames, so their animations look several times smoother; the drawn frames are untouched and the in-betweens use only the sprite's own colours. Animations whose frames are too different to connect keep the game's animation. On by default.
-EnhancedGraphics.WindowLights.label=Lit windows
-EnhancedGraphics.WindowLights.description=At dusk, windows in supported buildings gradually light up and cast warm light onto nearby surfaces. On by default with the outdoor day and night cycle. Reduced effects turn the lights off.
-EnhancedGraphics.TimeOfDay.label=Time of day
-EnhancedGraphics.TimeOfDay.description=Days and nights on outdoor maps: the sun moves, the light and the colours follow it from dawn to night, shadows and water follow the sun, and lamps and lit windows keep their glow in the dark. Every player sees the same hour, taken from each computer's own clock in universal time, so no server is needed; set it the same for everyone who plays together. Indoor maps keep their own light.
-EnhancedGraphics.TimeOfDay.Off.label=Off
-EnhancedGraphics.TimeOfDay.Off.description=Each map keeps its own light, as in the game.
-EnhancedGraphics.TimeOfDay.RealTime.label=Real time
-EnhancedGraphics.TimeOfDay.RealTime.description=The real hour in the chosen time zone; nights are longer in winter and shorter in summer.
-EnhancedGraphics.TimeOfDay.Cycle.label=Fast cycle
-EnhancedGraphics.TimeOfDay.Cycle.description=A full day lasts a set number of real minutes.
-EnhancedGraphics.DayMinutes.label=Day length (minutes)
-EnhancedGraphics.DayMinutes.description=How many real minutes a full day and night take.
-EnhancedGraphics.UtcOffset.label=Time zone (hours from UTC)
-EnhancedGraphics.UtcOffset.description=The time zone whose clock sets the hour, without summer time: 1 for Paris, 0 for London, -5 for New York, -3 for São Paulo.
-EnhancedGraphics.SummerTime.label=Summer time
-EnhancedGraphics.SummerTime.None.label=None
-EnhancedGraphics.SummerTime.None.description=The clock never changes.
-EnhancedGraphics.SummerTime.Europe.label=Europe
-EnhancedGraphics.SummerTime.Europe.description=One hour ahead from the last Sunday of March to the last Sunday of October.
-EnhancedGraphics.SummerTime.NorthAmerica.label=North America
-EnhancedGraphics.SummerTime.NorthAmerica.description=One hour ahead from the second Sunday of March to the first Sunday of November.
-EnhancedGraphics.Latitude.label=Latitude
-EnhancedGraphics.Latitude.description=Where the real sunrise and sunset are taken, in degrees north (negative south): it decides how long days and nights are through the year. 48.85 is Paris.
-EnhancedGraphics.Longitude.label=Longitude
-EnhancedGraphics.Longitude.description=Where the real sunrise and sunset are taken, in degrees east (negative west). 2.35 is Paris.
+# EnhancedWater
+EnhancedWater.description=Adds waves, reflections, depth and shore foam to water. On by default.
+EnhancedWater.Water.label=Water
+EnhancedWater.Water.description=Water that looks like water, using each map's own water texture: clear in the shallows and coloured in the deep, the bottom seen through it and bent by the waves, the sky and the sun reflected, foam lapping at the shore, and waves that move continuously instead of in steps. The value is how strong the waves, reflections and foam are; 0 is the game's water.
+
+# GraphicsCore
+GraphicsCore.description=Shared rendering and the /graphics panel for visual effects on DirectX 9 and 12. On its own it leaves the picture unchanged.
 
 # HatEffectDepth
 HatEffectDepth.description=Screen-space STR effects that follow an actor in the world, such as hat effects, are depth tested at the actor's depth, so walls, models and closer characters hide them.
@@ -559,6 +509,25 @@ HealthBars.BossWidth.description=Width in pixels of the HP bar over boss (MVP) m
 HealthBars.BossHeight.label=Boss bar height
 HealthBars.BossHeight.description=Height in pixels of the HP bar over boss (MVP) monsters; the game uses 5.
 
+# LitWindows
+LitWindows.description=Lights up windows in supported buildings at dusk. Set Time of day in DayNightCycle to Real time or Fast cycle.
+LitWindows.WindowLights.label=Lit windows
+LitWindows.WindowLights.description=At dusk, windows in supported buildings gradually light up and cast warm light onto nearby surfaces. On by default with the outdoor day and night cycle. Reduced effects turn the lights off.
+LitWindows.LightChance.label=Chance of a lit window (%)
+LitWindows.LightChance.description=Each supported window has this chance of lighting up. The same windows light up each night. At 0% none light up; at 100% all are eligible.
+LitWindows.Brightness.label=Window brightness
+LitWindows.Brightness.description=Scales the light from the panes and the glow on nearby surfaces. 1 is normal, 2 is twice as bright.
+LitWindows.DuskDelay.label=Dusk delay
+LitWindows.DuskDelay.description=Higher values turn lights on later at dusk and off earlier at dawn. 0 makes them start together; 1 keeps the original staggered timing.
+LitWindows.Flicker.label=Flicker strength
+LitWindows.Flicker.description=Controls how much the light flickers. 0 is steady, 1 is the original gentle flicker.
+LitWindows.Flies.label=Fireflies per lit window
+LitWindows.Flies.description=Golden and green fireflies dart around nearby lit windows, flash and fade away. Set to 0 to turn them off (the default).
+LitWindows.FlySpeed.label=Flight speed
+LitWindows.FlySpeed.description=How quickly fireflies move and flash. 1 is normal speed.
+LitWindows.FlySize.label=Firefly size
+LitWindows.FlySize.description=Size of each point of light and its soft glow. 1 is normal size.
+
 # MagicPowerGlow
 MagicPowerGlow.description=Makes the weapon glow while Mystical Amplification is active, as in older clients.
 MagicPowerGlow.Glow.label=Mystical Amplification glow
@@ -568,6 +537,41 @@ MagicPowerGlow.Glow.description=The weapon blinks brightly while Mystical Amplif
 MapQuality.description=Keeps the full colour depth of the ground's light and shadow (lightmaps), removing the banding of the game's 16-bit lightmap textures.
 MapQuality.TrueColorLightmaps.label=32-bit ground lightmaps
 MapQuality.TrueColorLightmaps.description=Ground lighting and shadows use 32-bit textures instead of 16-bit ones: smoother shading, a little more video memory per map.
+
+# PostProcessing
+PostProcessing.description=Adjust sharpening, bloom, vignette, tilt-shift and colour grading without changing the interface. A balanced look is on by default.
+PostProcessing.Sharpen.label=Sharpening
+PostProcessing.Sharpen.description=Brings out texture and sprite detail without halos; scaled to the screen resolution. 0 is the game's image, 0.4 is a good start.
+PostProcessing.LightDiffusion.label=Light diffusion
+PostProcessing.LightDiffusion.description=Only the brightest light (sun glints, spell effects, lamps) glows softly into its surroundings; the rest of the picture keeps its brightness. 0 is off, 0.35 is subtle.
+PostProcessing.Vignette.label=Vignette
+PostProcessing.Vignette.description=Darkens the corners of the 3D view, like a camera lens. 0 is off.
+PostProcessing.TiltShift.label=Tilt-shift
+PostProcessing.TiltShift.description=A lens focused on the row of ground your character stands in: what is further up or down the map goes out of focus, so the world looks like a miniature. Trees and buildings beside you stay sharp from foot to top. 0 is off.
+PostProcessing.Grade.label=Colour grade
+PostProcessing.Grade.Off.label=Off
+PostProcessing.Grade.Off.description=The game's own colours.
+PostProcessing.Grade.Cinematic.label=Cinematic
+PostProcessing.Grade.Cinematic.description=Teal shadows, warm highlights and a gentle contrast curve, as in films.
+PostProcessing.Grade.Vivid.label=Vivid
+PostProcessing.Grade.Vivid.description=Richer colours and more contrast.
+PostProcessing.Grade.Warm.label=Warm
+PostProcessing.Grade.Warm.description=A golden, late-afternoon tint.
+PostProcessing.Grade.Cold.label=Cold
+PostProcessing.Grade.Cold.description=A cool, bluish tint.
+PostProcessing.Grade.Noir.label=Noir
+PostProcessing.Grade.Noir.description=High-contrast black and white.
+PostProcessing.Grade.Vintage.label=Vintage
+PostProcessing.Grade.Vintage.description=Faded colours, lifted blacks and a warm cast, like old film.
+PostProcessing.GradeStrength.label=Colour grade strength
+PostProcessing.GradeStrength.description=How much of the colour grade is applied: 1 is the full look.
+
+# RealTimeShadows
+RealTimeShadows.description=Replaces the game's shadows with soft shadows from terrain, buildings, trees and characters on DirectX 9 and 12. Uses the map's light or follows the sun and moon with DayNightCycle. On by default when enabled.
+RealTimeShadows.Shadows.label=Shadows
+RealTimeShadows.Shadows.description=The ground (hills and cliffs), buildings, trees, characters and monsters cast real shadows from the map's sun onto the ground, the buildings and the characters: sharp where they touch the ground, softer further away. They replace the game's own shadows: the round one under characters, and those painted on the ground (from the next map loaded). With the game's Shadow Display setting off, no shadows are drawn at all, not even the game's round ones. The value is how dark the shadows are; 0 keeps the game's own shadows.
+RealTimeShadows.ShadowSoftness.label=Shadow softness
+RealTimeShadows.ShadowSoftness.description=How quickly the edge of a shadow blurs with distance from what casts it: 0 is hard-edged, 1 is natural.
 
 # RenderDocCapture
 RenderDocCapture.description=Launch the game through RenderDoc in DirectX 12, then press Ctrl+Shift+F11 to capture frames. Normal launches are unaffected.
@@ -592,10 +596,47 @@ SkillAttackAnimation.SonicBlow.description=Restore Sonic Blow's attacker animati
 SkillAttackAnimation.ArrowVulcan.label=Arrow Vulcan
 SkillAttackAnimation.ArrowVulcan.description=Restore Arrow Vulcan's attacker animation.
 
+# SmoothMapAnimations
+SmoothMapAnimations.description=Smooths moving objects on maps. On by default.
+SmoothMapAnimations.SmoothAnimations.label=Smooth map animations
+SmoothMapAnimations.SmoothAnimations.description=Animated map objects (windmills, flags, water wheels) move smoothly at your frame rate instead of in small steps. Older map objects keep the game's animation.
+
+# SmoothSprites
+SmoothSprites.description=Smooths character and monster animations with extra frames. On by default.
+SmoothSprites.SmoothSprites.label=Smooth character animations
+SmoothSprites.SmoothSprites.description=Monsters, NPCs and player characters move through extra in-between images generated from their own animation frames, so their animations look several times smoother; the drawn frames are untouched and the in-betweens use only the sprite's own colours. Animations whose frames are too different to connect keep the game's animation. On by default.
+
 # VSync
 VSync.description=Turns vertical sync on or off, with DirectX 7, DirectX 9 and DirectX 12.
 VSync.Enabled.label=Vertical sync
 VSync.Enabled.description=On, as the game does: each frame waits for the screen's refresh, so the frame rate stops at the monitor's refresh rate. Off: frames are shown as soon as they are drawn, for a higher frame rate and less input lag, but the picture can tear.
+
+# WeatherEffects
+WeatherEffects.description=Choose a weather preset, including rain and snow that stop at roofs, trees and water. Off by default.
+WeatherEffects.Weather.label=Weather and time of day
+WeatherEffects.Weather.description=An atmosphere applied to every map, on top of the map's own lighting.
+WeatherEffects.Weather.Off.label=Off
+WeatherEffects.Weather.Off.description=Each map as the game draws it.
+WeatherEffects.Weather.Sunny.label=Sunshine
+WeatherEffects.Weather.Sunny.description=Bright warm light, deeper colours, glow on bright areas and soft sun rays.
+WeatherEffects.Weather.Sunrise.label=Sunrise
+WeatherEffects.Weather.Sunrise.description=Low pink-gold morning light with long sun rays and a cool blue haze in the distance.
+WeatherEffects.Weather.Sunset.label=Sunset
+WeatherEffects.Weather.Sunset.description=Deep orange evening light, long sun rays and warm haze.
+WeatherEffects.Weather.Overcast.label=Overcast
+WeatherEffects.Weather.Overcast.description=Soft, grey daylight with a light haze in the distance.
+WeatherEffects.Weather.Fog.label=Fog
+WeatherEffects.Weather.Fog.description=Drifting layered fog that thickens with distance and washes out colours.
+WeatherEffects.Weather.Rain.label=Rain
+WeatherEffects.Weather.Rain.description=Cool, damp light with several layers of falling rain at different depths and distant haze.
+WeatherEffects.Weather.Snow.label=Snow
+WeatherEffects.Weather.Snow.description=Cold light with drifting snowflakes at several depths and a white haze.
+WeatherEffects.Weather.Night.label=Night
+WeatherEffects.Weather.Night.description=Dark blue night with dim colours.
+WeatherEffects.Weather.Moonlight.label=Moonlight
+WeatherEffects.Weather.Moonlight.description=Cold, silvery moonlight: darker than day, brighter than night.
+WeatherEffects.WeatherStrength.label=Weather strength
+WeatherEffects.WeatherStrength.description=How strong the weather and time-of-day look is: 1 is the full effect.
 
 # ApBarAllJobs
 ApBarAllJobs.description=Shows the AP bar in the basic info window and the player gauge for every job, or for none; the game shows it for 4th jobs only.

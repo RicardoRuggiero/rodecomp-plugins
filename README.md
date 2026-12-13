@@ -8,8 +8,8 @@ bytes: they call and hook the game's own functions by name, like any other C++ c
 
 ## What's in here
 
-About 80 plugins, sorted by category: camera zoom, chat tweaks, damage numbers, health bars, custom
-data folders, a Direct3D 12 renderer, and plenty more. Browse [`Plugins/`](Plugins) to see them all.
+Browse [`Plugins/`](Plugins) by category to find camera controls, chat tweaks, graphics options,
+custom data folders and more.
 
 Behind them:
 
@@ -21,8 +21,13 @@ Behind them:
 
 ## Trying it out
 
-You need Python 3, the two Microsoft compilers rodecomp uses (MSVC 14.29 and Visual C++ 2008; see
-[docs/reference.md](docs/reference.md#build)), and a Ragnarok Online client folder. The Visual C++ 2008 kit
+To play, download the [latest release](https://github.com/rodecomp/rodecomp-plugins/releases/latest),
+unzip it and open **RO Plugins.exe**. Choose your Ragnarok Online client and turn on plugins.
+
+## Building from source
+
+You'll need a Ragnarok Online client folder, Python 3 and the Microsoft toolchains listed in the
+[build reference](docs/reference.md#build). The Visual C++ 2008 kit
 installs and configures itself with (PowerShell, no admin rights needed):
 
 ```powershell
@@ -44,10 +49,8 @@ python scripts/build.py --toolchain <toolchain dir> --install C:/Games/Ragnarok
 That builds the game, the host and every plugin, then installs them into your client.
 Add `--exe-name Ragexe.plugins.exe` if you'd rather keep your original `Ragexe.exe` untouched.
 
-After a `git pull`, run `git submodule update --init rodecomp ThirdParty/reshade ThirdParty/kafra` too, so `rodecomp/` matches what
-the plugins were built against, and
-`git -C ThirdParty/reshade submodule update --init --depth 1 deps/d3d12 deps/utfcpp deps/spirv` for the three
-ReShade dependencies the build uses (`git clone --recursive` fetches all of them).
+After a `git pull`, run `git submodule update --init --recursive` before rebuilding so the game
+source and dependencies match the plugins.
 
 Then use the manager to pick what you want:
 

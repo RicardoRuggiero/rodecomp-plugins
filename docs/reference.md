@@ -18,6 +18,22 @@ Direct3D 12 renderer.
 | `tools/plugin-manager/` | `ro-plugins`: plugin manager for an installed client, a GUI and a CLI (Rust; see its README). |
 | `scripts/semver.py` | semver versions and npm-style ranges for the build (ported to the manager's core crate). |
 
+## Graphics effects
+
+On DirectX 9 and 12, `GraphicsCore` shares the rendering hooks and the `/graphics` panel. It does not
+change the picture by itself. Turn on the effects you want in RO Plugins. The panel saves live changes
+to the corresponding plugin's settings file.
+
+- `PostProcessing`: sharpening, bloom, vignette, tilt-shift and colour grading.
+- `WeatherEffects`: weather presets, rain and snow. `EnhancedWater` reflects the active weather and sky.
+- `SmoothMapAnimations` and `SmoothSprites`: separate controls for moving objects and characters.
+- `DeathGrayscale`: fade to grey on death, stay in colour, or always use grey.
+- `RealTimeShadows`: use the map's own light or follow `DayNightCycle` when active.
+- `DayNightCycle`: choose Real time or Fast cycle in the manager. `LitWindows` needs this cycle to light buildings at dusk.
+
+Upgrading from `EnhancedGraphics`? Disable it before enabling `GraphicsCore` to avoid loading two sets
+of rendering hooks. Copy any custom values from the old settings to their new plugins in the manager.
+
 ## Build
 
 ```sh
