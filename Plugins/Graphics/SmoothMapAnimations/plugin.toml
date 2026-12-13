@@ -1,0 +1,13 @@
+name = "SmoothMapAnimations"
+category = "Graphics"
+version = "1.0.0"
+description = "Smooths moving objects on maps. On by default."
+
+[dependencies]
+GraphicsCore = "^1.0.0"
+
+[settings.SmoothAnimations]
+type = "bool"
+label = "Smooth map animations"
+description = "Animated map objects (windmills, flags, water wheels) move smoothly at your frame rate instead of in small steps. Older map objects keep the game's animation."
+default = true

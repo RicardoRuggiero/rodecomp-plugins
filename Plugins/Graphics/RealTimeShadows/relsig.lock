@@ -6,7 +6,7 @@
 ?DrawShadow@CRenderObject@@QAEXHM@Z 81064fdb831fed85
 ?Get@ServiceOptions@@SA_NH@Z 653216127b78a451
 ?Lightmap@CGndRes@@QBEXHPAE@Z 6db75bacf0777150
-# source 5415d1527536a8b0
+# source d44ea1edcd4ac4d4
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
 @ ??$?0AAPAUShadowBatch@enhanced@@AAPAU01@$0A@@?$pair@PAUShadowBatch@enhanced@@PAU12@@std@@QAE@AAPAUShadowBatch@enhanced@@0@Z be5f43db2daf3062
@@ -459,7 +459,7 @@
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init d8e831579cacbd0c
+@ _RoPlugin_Init e44ece5653b7976b
 @ _expf 7761ba96a4df19c2
 @ _fabsf 840e1bbeeb6ca6a6
 @ _logf 7b61483958653870

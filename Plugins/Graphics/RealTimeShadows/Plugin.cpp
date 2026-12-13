@@ -1,7 +1,7 @@
-// Gather terrain and sprites through EnhancedGraphics' world callbacks. InstallShadows hooks
+// Gather terrain and sprites through GraphicsCore' world callbacks. InstallShadows hooks
 // Lightmap, DrawQuad and both DrawShadow paths only when replacing the game's shadows.
 #include "RoPlugin.h"
-#include "EnhancedGraphicsApi.h"
+#include "GraphicsCoreApi.h"
 #include "Shadows.h"
 
 namespace enhanced {
@@ -20,5 +20,5 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   }
   g_softness = static_cast<float>(host->SettingFloat(kName, "ShadowSoftness"));
   host->Log("%s: opacity %.2f, softness %.2f", kName, g_opacity, g_softness);
-  return InstallShadows(host) && EnhancedGraphics_RegisterShadows({BeginShadowFrame, OnShadowSubmit, FinishShadowFrame, ForgetShadowWorld});
+  return InstallShadows(host) && GraphicsCore_RegisterShadows({BeginShadowFrame, OnShadowSubmit, FinishShadowFrame, ForgetShadowWorld});
 }

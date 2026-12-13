@@ -11,8 +11,8 @@
 //      the stencil lets each pixel be darkened once however many sprites cover it.
 // One ReShade FX source; RenderLayer compiles it for the device and draws it. Independent of the game: it takes plain
 // vertices, game textures and matrices.
-#ifndef RAGEXE_PLUGIN_ENHANCEDGRAPHICS_SHADOWEFFECT_H
-#define RAGEXE_PLUGIN_ENHANCEDGRAPHICS_SHADOWEFFECT_H
+#ifndef RAGEXE_PLUGIN_GRAPHICSCORE_SHADOWEFFECT_H
+#define RAGEXE_PLUGIN_GRAPHICSCORE_SHADOWEFFECT_H
 
 #include "RenderLayerApi.h"
 

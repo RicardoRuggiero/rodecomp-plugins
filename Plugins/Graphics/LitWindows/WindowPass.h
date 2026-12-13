@@ -1,6 +1,6 @@
 #pragma once
 
-#include "EnhancedGraphicsApi.h"
+#include "GraphicsCoreApi.h"
 #include "RenderLayerApi.h"
 #include "WindowTypes.h"
 

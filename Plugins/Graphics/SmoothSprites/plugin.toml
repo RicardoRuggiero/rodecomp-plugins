@@ -1,0 +1,14 @@
+name = "SmoothSprites"
+category = "Graphics"
+version = "1.0.0"
+description = "Smooths character and monster animations with extra frames. On by default."
+libs = ["winmm.lib"]
+
+[dependencies]
+GraphicsCore = "^1.0.0"
+
+[settings.SmoothSprites]
+type = "bool"
+label = "Smooth character animations"
+description = "Monsters, NPCs and player characters move through extra in-between images generated from their own animation frames, so their animations look several times smoother; the drawn frames are untouched and the in-betweens use only the sprite's own colours. Animations whose frames are too different to connect keep the game's animation. On by default."
+default = true

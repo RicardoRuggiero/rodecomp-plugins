@@ -1,6 +1,6 @@
 // Every client computes the same hour from UTC. RealTime follows daylight in a fixed time zone; Cycle counts
 // DayMinutes-long days from 1970-01-01. The sun's elevation sets the light, sky and shadows together.
-#include "EnhancedGraphicsApi.h"
+#include "GraphicsCoreApi.h"
 #include "RoPlugin.h"
 
 #include "Client/Mode/CGameMode.h"
@@ -253,7 +253,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     host->Log("%s: time of day off", kName);
     return true;
   }
-  if (!enhanced::EnhancedGraphics_RegisterSky(UpdateSky)) {
+  if (!enhanced::GraphicsCore_RegisterSky(UpdateSky)) {
     host->Log("%s: another sky provider is already registered", kName);
     return false;
   }

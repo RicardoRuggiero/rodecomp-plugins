@@ -101,7 +101,11 @@ def main():
     build_manager()
 
     files = [(MANAGER, "RO Plugins.exe"), (exe, "plugins-build/exe/Ragexe.exe"), (host, "plugins-build/RoPluginHost.dll")]
-    for toml in sorted(plugins.glob("*.toml")):
+    # An incremental build can leave retired plugins in the output directory.
+    manifests = sorted(plugins / f"{source.parent.name}.toml" for source in (ROOT / "Plugins").glob("*/*/plugin.toml"))
+    for toml in manifests:
+        if not toml.is_file():
+            sys.exit(f"missing {toml.name}: rebuild all plugins")
         dll = toml.with_suffix(".dll")
         if not dll.is_file():
             sys.exit(f"{toml.name} has no {dll.name}: rebuild the plugins")
@@ -120,7 +124,7 @@ def main():
         zip_file.writestr(f"{name}/README.txt", readme.replace("\n", "\r\n"))
         for source, target in files:
             zip_file.write(source, f"{name}/{target}")
-    plugin_count = len(list(plugins.glob("*.toml")))
+    plugin_count = len(manifests)
     print(f"{archive} ({archive.stat().st_size / 1e6:.1f} MB): manager, plugin exe, host and {plugin_count} plugins, commit {commit}")
 
 

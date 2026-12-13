@@ -452,6 +452,16 @@ DayNightCycle.Latitude.description=Dónde se toman el amanecer y el atardecer re
 DayNightCycle.Longitude.label=Longitud
 DayNightCycle.Longitude.description=Dónde se toman el amanecer y el atardecer reales, en grados este (negativo al oeste). 2.35 es París.
 
+# DeathGrayscale
+DeathGrayscale.description=La imagen del mundo pasa a gris cuando muere tu personaje. Activado por defecto.
+DeathGrayscale.Gray.label=Pantalla gris
+DeathGrayscale.Gray.Off.label=Desactivada
+DeathGrayscale.Gray.Off.description=Colores normales.
+DeathGrayscale.Gray.Always.label=Siempre
+DeathGrayscale.Gray.Always.description=La vista 3D siempre está en escala de grises; la interfaz conserva sus colores.
+DeathGrayscale.Gray.WhenDead.label=Al morir
+DeathGrayscale.Gray.WhenDead.description=La vista 3D pasa a gris mientras tu personaje está muerto y vuelve al color al revivir.
+
 # DisableEffects
 DisableEffects.description=Desactiva las líneas de chat y animaciones de lanzador de Frost Joke y Scream, la sacudida de pantalla y el oscurecimiento de Deep Blind, y restaura los efectos de suelo de las canciones de Bardo/Bailarina, con un interruptor para cada uno.
 DisableEffects.FrostJoke.label=Sin Frost Joke
@@ -467,70 +477,13 @@ DisableEffects.RestoreSongs.description=Muestra los antiguos efectos de suelo ba
 DisableEffects.Hallucination.label=Sin pantalla de alucinación
 DisableEffects.Hallucination.description=La alucinación ya no hace que tu pantalla ondule y se ponga boca abajo. Los números de daño siguen mostrando valores alterados.
 
-# EnhancedGraphics
-EnhancedGraphics.description=Renderizado moderno para DirectX 9 y DirectX 12: gradación de color, ambientes de clima y hora del día, nitidez, difusión de luz (bloom), un objetivo tilt-shift, pantalla gris al morir, agua con profundidad, reflejos y espuma en la orilla, y animaciones del mapa y de los monstruos más fluidas. La interfaz nunca se ve afectada. Por defecto hay activado un aspecto equilibrado; escribe /graphics en el chat para cambiar todos los ajustes mientras juegas.
-EnhancedGraphics.Sharpen.label=Nitidez
-EnhancedGraphics.Sharpen.description=Realza el detalle de texturas y sprites sin halos; se ajusta a la resolución de pantalla. 0 es la imagen del juego, 0.4 es un buen comienzo.
-EnhancedGraphics.LightDiffusion.label=Difusión de luz
-EnhancedGraphics.LightDiffusion.description=Solo la luz más intensa (destellos del sol, efectos de hechizos, lámparas) brilla suavemente sobre su entorno; el resto de la imagen conserva su brillo. 0 lo desactiva, 0.35 es sutil.
-EnhancedGraphics.Vignette.label=Viñeta
-EnhancedGraphics.Vignette.description=Oscurece las esquinas de la vista 3D, como el objetivo de una cámara. 0 la desactiva.
-EnhancedGraphics.TiltShift.label=Tilt-shift
-EnhancedGraphics.TiltShift.description=Un objetivo enfocado en la franja de suelo donde está tu personaje: lo que queda más arriba o más abajo en el mapa se desenfoca, de modo que el mundo parece una maqueta. Los árboles y edificios a tu lado se mantienen nítidos de la base a la copa. 0 lo desactiva.
-EnhancedGraphics.Grade.label=Gradación de color
-EnhancedGraphics.Grade.Off.label=Desactivada
-EnhancedGraphics.Grade.Off.description=Los colores propios del juego.
-EnhancedGraphics.Grade.Cinematic.label=Cinematográfica
-EnhancedGraphics.Grade.Cinematic.description=Sombras verdeazuladas, luces cálidas y una curva de contraste suave, como en el cine.
-EnhancedGraphics.Grade.Vivid.label=Vívida
-EnhancedGraphics.Grade.Vivid.description=Colores más ricos y más contraste.
-EnhancedGraphics.Grade.Warm.label=Cálida
-EnhancedGraphics.Grade.Warm.description=Un tono dorado de última hora de la tarde.
-EnhancedGraphics.Grade.Cold.label=Fría
-EnhancedGraphics.Grade.Cold.description=Un tono frío y azulado.
-EnhancedGraphics.Grade.Noir.label=Noir
-EnhancedGraphics.Grade.Noir.description=Blanco y negro de alto contraste.
-EnhancedGraphics.Grade.Vintage.label=Vintage
-EnhancedGraphics.Grade.Vintage.description=Colores apagados, negros levantados y un tono cálido, como una película antigua.
-EnhancedGraphics.GradeStrength.label=Intensidad de la gradación de color
-EnhancedGraphics.GradeStrength.description=Cuánto se aplica la gradación de color: 1 es el efecto completo.
-EnhancedGraphics.Weather.label=Clima y hora del día
-EnhancedGraphics.Weather.description=Un ambiente aplicado a todos los mapas, sobre la iluminación propia del mapa.
-EnhancedGraphics.Weather.Off.label=Desactivado
-EnhancedGraphics.Weather.Off.description=Cada mapa tal como lo dibuja el juego.
-EnhancedGraphics.Weather.Sunny.label=Sol
-EnhancedGraphics.Weather.Sunny.description=Luz cálida y brillante, colores más intensos, brillo en las zonas claras y suaves rayos de sol.
-EnhancedGraphics.Weather.Sunrise.label=Amanecer
-EnhancedGraphics.Weather.Sunrise.description=Luz matinal baja rosada y dorada con largos rayos de sol y una bruma azulada a lo lejos.
-EnhancedGraphics.Weather.Sunset.label=Atardecer
-EnhancedGraphics.Weather.Sunset.description=Luz de tarde naranja intensa, largos rayos de sol y bruma cálida.
-EnhancedGraphics.Weather.Overcast.label=Nublado
-EnhancedGraphics.Weather.Overcast.description=Luz de día suave y gris con una ligera bruma a lo lejos.
-EnhancedGraphics.Weather.Fog.label=Niebla
-EnhancedGraphics.Weather.Fog.description=Niebla en capas que se desplaza, se espesa con la distancia y apaga los colores.
-EnhancedGraphics.Weather.Rain.label=Lluvia
-EnhancedGraphics.Weather.Rain.description=Luz fría y húmeda con varias capas de lluvia a distintas profundidades y bruma a lo lejos.
-EnhancedGraphics.Weather.Snow.label=Nieve
-EnhancedGraphics.Weather.Snow.description=Luz fría con copos de nieve a varias profundidades y una bruma blanca.
-EnhancedGraphics.Weather.Night.label=Noche
-EnhancedGraphics.Weather.Night.description=Noche azul oscura con colores tenues.
-EnhancedGraphics.Weather.Moonlight.label=Luz de luna
-EnhancedGraphics.Weather.Moonlight.description=Luz de luna fría y plateada: más oscura que el día, más clara que la noche.
-EnhancedGraphics.WeatherStrength.label=Intensidad del clima
-EnhancedGraphics.WeatherStrength.description=Cuán fuerte es el ambiente de clima y hora del día: 1 es el efecto completo.
-EnhancedGraphics.Gray.label=Pantalla gris
-EnhancedGraphics.Gray.Off.label=Desactivada
-EnhancedGraphics.Gray.Off.description=Colores normales.
-EnhancedGraphics.Gray.Always.label=Siempre
-EnhancedGraphics.Gray.Always.description=La vista 3D siempre está en escala de grises; la interfaz conserva sus colores.
-EnhancedGraphics.Gray.WhenDead.label=Al morir
-EnhancedGraphics.Gray.WhenDead.description=La vista 3D pasa a gris mientras tu personaje está muerto y vuelve al color al revivir.
-EnhancedGraphics.Water.label=Agua
-EnhancedGraphics.Water.description=Agua que parece agua, usando la textura de agua propia de cada mapa: transparente en la orilla y con color en lo profundo, el fondo visto a través de ella y deformado por las olas, el cielo y el sol reflejados, espuma que lame la orilla y olas que se mueven de forma continua en lugar de a saltos. El valor indica la fuerza de las olas, los reflejos y la espuma; 0 es el agua del juego.
-EnhancedGraphics.SmoothAnimations.label=Animaciones del mapa fluidas
-EnhancedGraphics.SmoothAnimations.description=Los objetos animados del mapa (molinos, banderas, norias) se mueven con fluidez a tu velocidad de fotogramas en lugar de a pequeños saltos. Los objetos de mapa antiguos mantienen la animación del juego.
-EnhancedGraphics.SmoothSprites.label=Animaciones de personajes fluidas
-EnhancedGraphics.SmoothSprites.description=Los monstruos, los NPC y los personajes de los jugadores se mueven pasando por imÃ¡genes intermedias adicionales generadas a partir de los fotogramas de su propia animaciÃ³n, de modo que sus animaciones se ven varias veces mÃ¡s fluidas; los fotogramas dibujados no se tocan y las imÃ¡genes intermedias solo usan los colores del propio sprite. Las animaciones cuyos fotogramas son demasiado distintos para enlazarse mantienen la animaciÃ³n del juego. Activado por defecto.
+# EnhancedWater
+EnhancedWater.description=Añade olas, reflejos, profundidad y espuma en las orillas. Activado por defecto.
+EnhancedWater.Water.label=Agua
+EnhancedWater.Water.description=Agua que parece agua, usando la textura de agua propia de cada mapa: transparente en la orilla y con color en lo profundo, el fondo visto a través de ella y deformado por las olas, el cielo y el sol reflejados, espuma que lame la orilla y olas que se mueven de forma continua en lugar de a saltos. El valor indica la fuerza de las olas, los reflejos y la espuma; 0 es el agua del juego.
+
+# GraphicsCore
+GraphicsCore.description=Renderizado compartido y panel /graphics para los efectos visuales de DirectX 9 y 12. Por sí solo no cambia la imagen.
 
 # HatEffectDepth
 HatEffectDepth.description=Los efectos STR en espacio de pantalla que siguen a un actor en el mundo, como los efectos de sombrero, se prueban en profundidad a la del actor, así que las paredes, los modelos y los personajes más cercanos los tapan.
@@ -571,6 +524,34 @@ MapQuality.description=Conserva toda la profundidad de color de la luz y las som
 MapQuality.TrueColorLightmaps.label=Lightmaps del suelo de 32 bits
 MapQuality.TrueColorLightmaps.description=La iluminación y las sombras del suelo usan texturas de 32 bits en lugar de 16: sombreado más suave, un poco más de memoria de vídeo por mapa.
 
+# PostProcessing
+PostProcessing.description=Ajusta la nitidez, el brillo difuso, el viñeteado, el enfoque selectivo y la gradación de color sin cambiar la interfaz. Por defecto se aplica un aspecto equilibrado.
+PostProcessing.Sharpen.label=Nitidez
+PostProcessing.Sharpen.description=Realza el detalle de texturas y sprites sin halos; se ajusta a la resolución de pantalla. 0 es la imagen del juego, 0.4 es un buen comienzo.
+PostProcessing.LightDiffusion.label=Difusión de luz
+PostProcessing.LightDiffusion.description=Solo la luz más intensa (destellos del sol, efectos de hechizos, lámparas) brilla suavemente sobre su entorno; el resto de la imagen conserva su brillo. 0 lo desactiva, 0.35 es sutil.
+PostProcessing.Vignette.label=Viñeta
+PostProcessing.Vignette.description=Oscurece las esquinas de la vista 3D, como el objetivo de una cámara. 0 la desactiva.
+PostProcessing.TiltShift.label=Tilt-shift
+PostProcessing.TiltShift.description=Un objetivo enfocado en la franja de suelo donde está tu personaje: lo que queda más arriba o más abajo en el mapa se desenfoca, de modo que el mundo parece una maqueta. Los árboles y edificios a tu lado se mantienen nítidos de la base a la copa. 0 lo desactiva.
+PostProcessing.Grade.label=Gradación de color
+PostProcessing.Grade.Off.label=Desactivada
+PostProcessing.Grade.Off.description=Los colores propios del juego.
+PostProcessing.Grade.Cinematic.label=Cinematográfica
+PostProcessing.Grade.Cinematic.description=Sombras verdeazuladas, luces cálidas y una curva de contraste suave, como en el cine.
+PostProcessing.Grade.Vivid.label=Vívida
+PostProcessing.Grade.Vivid.description=Colores más ricos y más contraste.
+PostProcessing.Grade.Warm.label=Cálida
+PostProcessing.Grade.Warm.description=Un tono dorado de última hora de la tarde.
+PostProcessing.Grade.Cold.label=Fría
+PostProcessing.Grade.Cold.description=Un tono frío y azulado.
+PostProcessing.Grade.Noir.label=Noir
+PostProcessing.Grade.Noir.description=Blanco y negro de alto contraste.
+PostProcessing.Grade.Vintage.label=Vintage
+PostProcessing.Grade.Vintage.description=Colores apagados, negros levantados y un tono cálido, como una película antigua.
+PostProcessing.GradeStrength.label=Intensidad de la gradación de color
+PostProcessing.GradeStrength.description=Cuánto se aplica la gradación de color: 1 es el efecto completo.
+
 # RealTimeShadows
 RealTimeShadows.description=Sustituye las sombras del juego por sombras suaves del terreno, edificios, árboles y personajes en DirectX 9 y 12. Usa la luz del mapa o sigue al sol y a la luna con DayNightCycle. Activado por defecto al habilitar el complemento.
 RealTimeShadows.Shadows.label=Sombras
@@ -601,10 +582,47 @@ SkillAttackAnimation.SonicBlow.description=Restaura la animación del atacante d
 SkillAttackAnimation.ArrowVulcan.label=Arrow Vulcan
 SkillAttackAnimation.ArrowVulcan.description=Restaura la animación del atacante de Arrow Vulcan.
 
+# SmoothMapAnimations
+SmoothMapAnimations.description=Suaviza el movimiento de los objetos de los mapas. Activado por defecto.
+SmoothMapAnimations.SmoothAnimations.label=Animaciones del mapa fluidas
+SmoothMapAnimations.SmoothAnimations.description=Los objetos animados del mapa (molinos, banderas, norias) se mueven con fluidez a tu velocidad de fotogramas en lugar de a pequeños saltos. Los objetos de mapa antiguos mantienen la animación del juego.
+
+# SmoothSprites
+SmoothSprites.description=Suaviza las animaciones de personajes y monstruos con fotogramas adicionales. Activado por defecto.
+SmoothSprites.SmoothSprites.label=Animaciones de personajes fluidas
+SmoothSprites.SmoothSprites.description=Los monstruos, los NPC y los personajes de los jugadores se mueven pasando por imÃ¡genes intermedias adicionales generadas a partir de los fotogramas de su propia animaciÃ³n, de modo que sus animaciones se ven varias veces mÃ¡s fluidas; los fotogramas dibujados no se tocan y las imÃ¡genes intermedias solo usan los colores del propio sprite. Las animaciones cuyos fotogramas son demasiado distintos para enlazarse mantienen la animaciÃ³n del juego. Activado por defecto.
+
 # VSync
 VSync.description=Activa o desactiva la sincronización vertical, con DirectX 7, DirectX 9 y DirectX 12.
 VSync.Enabled.label=Sincronización vertical
 VSync.Enabled.description=Activada, como en el juego: cada fotograma espera al refresco de la pantalla, así que la tasa de fotogramas se detiene en la frecuencia del monitor. Desactivada: los fotogramas se muestran en cuanto se dibujan, con más fotogramas por segundo y menos retraso de entrada, pero la imagen puede cortarse (tearing).
+
+# WeatherEffects
+WeatherEffects.description=Elige un clima, incluida la lluvia y la nieve que se detienen en techos, árboles y agua. Desactivado por defecto.
+WeatherEffects.Weather.label=Clima y hora del día
+WeatherEffects.Weather.description=Un ambiente aplicado a todos los mapas, sobre la iluminación propia del mapa.
+WeatherEffects.Weather.Off.label=Desactivado
+WeatherEffects.Weather.Off.description=Cada mapa tal como lo dibuja el juego.
+WeatherEffects.Weather.Sunny.label=Sol
+WeatherEffects.Weather.Sunny.description=Luz cálida y brillante, colores más intensos, brillo en las zonas claras y suaves rayos de sol.
+WeatherEffects.Weather.Sunrise.label=Amanecer
+WeatherEffects.Weather.Sunrise.description=Luz matinal baja rosada y dorada con largos rayos de sol y una bruma azulada a lo lejos.
+WeatherEffects.Weather.Sunset.label=Atardecer
+WeatherEffects.Weather.Sunset.description=Luz de tarde naranja intensa, largos rayos de sol y bruma cálida.
+WeatherEffects.Weather.Overcast.label=Nublado
+WeatherEffects.Weather.Overcast.description=Luz de día suave y gris con una ligera bruma a lo lejos.
+WeatherEffects.Weather.Fog.label=Niebla
+WeatherEffects.Weather.Fog.description=Niebla en capas que se desplaza, se espesa con la distancia y apaga los colores.
+WeatherEffects.Weather.Rain.label=Lluvia
+WeatherEffects.Weather.Rain.description=Luz fría y húmeda con varias capas de lluvia a distintas profundidades y bruma a lo lejos.
+WeatherEffects.Weather.Snow.label=Nieve
+WeatherEffects.Weather.Snow.description=Luz fría con copos de nieve a varias profundidades y una bruma blanca.
+WeatherEffects.Weather.Night.label=Noche
+WeatherEffects.Weather.Night.description=Noche azul oscura con colores tenues.
+WeatherEffects.Weather.Moonlight.label=Luz de luna
+WeatherEffects.Weather.Moonlight.description=Luz de luna fría y plateada: más oscura que el día, más clara que la noche.
+WeatherEffects.WeatherStrength.label=Intensidad del clima
+WeatherEffects.WeatherStrength.description=Cuán fuerte es el ambiente de clima y hora del día: 1 es el efecto completo.
 
 # ApBarAllJobs
 ApBarAllJobs.description=Muestra la barra de AP en la ventana de información básica y en el indicador del jugador para todas las clases, o para ninguna; el juego solo la muestra para las 4.ª clases.

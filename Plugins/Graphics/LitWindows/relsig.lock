@@ -6,7 +6,7 @@
 ?Load@ResourceMgr@@QAEPAVCRes@@PBD@Z 9d25fa04300034c9
 ?Remove@ResourceMgr@@QAEXPAVCRes@@@Z cfe14035460b1872
 ?SendNotice@UIWindowMgr@@QAEHHHHHHH@Z 419b3ede2da61589
-# source 315d12ac684d9388
+# source 809193a879a125ee
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@I@std@@V?$_Vector_val@U?$_Simple_types@I@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -505,7 +505,7 @@
 @ ?DrawWindows@litwindows@@YAXABURenderLayerFrame@@ABUWindowView@1@ABV?$vector@PBUWindow@litwindows@@V?$allocator@PBUWindow@litwindows@@@std@@@std@@PBMM@Z 0552d6008456b773
 @ ?DumpMaterials@litwindows@@YAXPAU_iobuf@@@Z a71ac36082dcf8d6
 @ ?DumpOcclusion@litwindows@@YAXAAVCWorld@@ABUWindow@1@PAU_iobuf@@@Z c6f03a6ebb219082
-@ ?Install@litwindows@@YA_NXZ ecdb27e775fa3348
+@ ?Install@litwindows@@YA_NXZ c6c200f6b1fb57f7
 @ ?InvalidateGlass@litwindows@@YAXXZ 7c4b991096600a4a
 @ ?Length@litwindows@@YAMUVec@1@@Z 4e930ffba1572fe2
 @ ?MaskName@litwindows@@YAPBDPBVCTexture@@@Z 1f3e0411e33f2b16

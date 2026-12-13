@@ -419,10 +419,10 @@ namespace litwindows {
   bool Install() {
     enabled = g_host->SettingBool(kName, "WindowLights");
     if (!enabled)
-      return enhanced::EnhancedGraphics_RegisterWindows({Command, nullptr, nullptr, nullptr});
+      return enhanced::GraphicsCore_RegisterWindows({Command, nullptr, nullptr, nullptr});
     if (!RenderLayer_AddStageCallback(Stage, nullptr)) return false;
     if (RenderLayer_AddReleaseCallback(Release, nullptr)) {
-      if (enhanced::EnhancedGraphics_RegisterWindows({Command, Prepare, Forget, Targets})) return true;
+      if (enhanced::GraphicsCore_RegisterWindows({Command, Prepare, Forget, Targets})) return true;
       RenderLayer_RemoveReleaseCallback(Release, nullptr);
     }
     RenderLayer_RemoveStageCallback(Stage, nullptr);

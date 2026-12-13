@@ -1,12 +1,12 @@
 name = "LitWindows"
 category = "Graphics"
-version = "1.0.0"
+version = "2.0.0"
 description = "Lights up windows in supported buildings at dusk. Set Time of day in DayNightCycle to Real time or Fast cycle."
 libs = ["d3d9.lib", "winmm.lib"]
 
 [dependencies]
-EnhancedGraphics = "^6.0.0"
-DayNightCycle = "^1.0.0"
+GraphicsCore = "^1.0.0"
+DayNightCycle = "^2.0.0"
 RenderLayer = "^0.4.0"
 
 [vendor]
