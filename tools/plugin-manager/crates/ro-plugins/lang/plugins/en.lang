@@ -482,11 +482,11 @@ EnhancedWater.description=Adds waves, reflections, depth and shore foam to water
 EnhancedWater.Water.label=Water
 EnhancedWater.Water.description=Water that looks like water, using each map's own water texture: clear in the shallows and coloured in the deep, the bottom seen through it and bent by the waves, the sky and the sun reflected, foam lapping at the shore, and waves that move continuously instead of in steps. The value is how strong the waves, reflections and foam are; 0 is the game's water.
 
-# GraphicsCore
-GraphicsCore.description=Shared rendering and the /graphics panel for visual effects on DirectX 9 and 12. On its own it leaves the picture unchanged.
-
 # FixMissInitialScale
 FixMissInitialScale.description=The Miss sprite appears at its normal size from the first frame of a missed attack.
+
+# GraphicsCore
+GraphicsCore.description=Shared rendering and the /graphics panel for visual effects on DirectX 9 and 12. On its own it leaves the picture unchanged.
 
 # HatEffectDepth
 HatEffectDepth.description=Screen-space STR effects that follow an actor in the world, such as hat effects, are depth tested at the actor's depth, so walls, models and closer characters hide them.

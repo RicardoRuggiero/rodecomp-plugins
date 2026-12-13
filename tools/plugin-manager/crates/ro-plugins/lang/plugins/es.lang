@@ -482,11 +482,11 @@ EnhancedWater.description=Añade olas, reflejos, profundidad y espuma en las ori
 EnhancedWater.Water.label=Agua
 EnhancedWater.Water.description=Agua que parece agua, usando la textura de agua propia de cada mapa: transparente en la orilla y con color en lo profundo, el fondo visto a través de ella y deformado por las olas, el cielo y el sol reflejados, espuma que lame la orilla y olas que se mueven de forma continua en lugar de a saltos. El valor indica la fuerza de las olas, los reflejos y la espuma; 0 es el agua del juego.
 
-# GraphicsCore
-GraphicsCore.description=Renderizado compartido y panel /graphics para los efectos visuales de DirectX 9 y 12. Por sí solo no cambia la imagen.
-
 # FixMissInitialScale
 FixMissInitialScale.description=El sprite «Miss» aparece a tamaño normal desde el primer fotograma de un ataque fallido.
+
+# GraphicsCore
+GraphicsCore.description=Renderizado compartido y panel /graphics para los efectos visuales de DirectX 9 y 12. Por sí solo no cambia la imagen.
 
 # HatEffectDepth
 HatEffectDepth.description=Los efectos STR en espacio de pantalla que siguen a un actor en el mundo, como los efectos de sombrero, se prueban en profundidad a la del actor, así que las paredes, los modelos y los personajes más cercanos los tapan.
