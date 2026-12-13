@@ -30,7 +30,7 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-FORMAT = 1
+FORMAT = 2
 IMAGE_SCN_LNK_COMDAT = 0x1000
 IMAGE_SCN_CNT_CODE = 0x20
 CLASS_EXTERNAL = 2
@@ -87,9 +87,13 @@ class Obj:
 
     def _named_in(self, secnum):
         if secnum not in self._named:
+            # The section symbol and the first static global both have value zero. Only the
+            # section symbol should be skipped, or reordering globals changes their relsigs.
+            section_name = self.sections[secnum - 1][0]
             self._named[secnum] = [(value, name) for name, value, sec, _, cls in self.symbols.values()
                                    if sec == secnum and cls in (CLASS_EXTERNAL, CLASS_STATIC)
-                                   and not (cls == CLASS_STATIC and value == 0) and not name.startswith("$")]
+                                   and not (cls == CLASS_STATIC and value == 0 and name == section_name)
+                                   and not name.startswith("$")]
         return self._named[secnum]
 
     def _label(self, symi, addend):
