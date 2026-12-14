@@ -196,6 +196,19 @@ namespace enhanced {
       SpriteRleImage* const savedImage_;
     };
 
+    // Whether objects of `object`'s class are 2D game actors (see NextFrame). A class's answer never changes, and
+    // objects of one class share its virtual table: the two dynamic_casts run once per class instead of per sprite.
+    bool SpriteActor(const CRenderObject& object) {
+      static std::unordered_map<const void*, bool> s_kinds;
+      const void* vtable = *reinterpret_cast<const void* const*>(&object);
+      const auto found = s_kinds.find(vtable);
+      if (found != s_kinds.end()) return found->second;
+      const bool actor = dynamic_cast<const CGameActor*>(&object) && !dynamic_cast<const C3dGrannyGameActor*>(&object) &&
+                         !dynamic_cast<const CGrannyPc*>(&object);
+      s_kinds.emplace(vtable, actor);
+      return actor;
+    }
+
     // Where `object`'s motion is between its current frame and the next: the next frame's index (or -1) and how far,
     // 0..1. The same clock and arithmetic as CRenderObject::ProcessMotion, which chose render.curMotion.
     int NextFrame(const CRenderObject& object, const CActRes& action, float& fraction) {
@@ -204,8 +217,8 @@ namespace enhanced {
       // (CMsgEffect::OnProcess, MET_EMOTION) plays its frames once with the same clock, so it would match it while its
       // frames are unrelated drawings and its last frame is not followed by the first. The 3D actors override
       // ProcessMotion.
-      const auto* actor = dynamic_cast<const CGameActor*>(&object);
-      if (!actor || dynamic_cast<const C3dGrannyGameActor*>(&object) || dynamic_cast<const CGrannyPc*>(&object)) return -1;
+      if (!SpriteActor(object)) return -1;
+      const auto* actor = static_cast<const CGameActor*>(&object);
       const RenderObjectState& r = object.render;
       if (r.animationSequenceActive != 0 || r.timedSequenceActive != 0 || r.frameSequenceActive != 0) return -1;
       if (r.isMotionFinished || r.isMotionFreezed || !(r.speed > 0.0f)) return -1;
