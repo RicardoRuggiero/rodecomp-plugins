@@ -643,10 +643,11 @@ HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetH
   for (Frame& frame : m_frames) {
     hr = m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&frame.allocator));
     if (FAILED(hr)) return hr;
-    hr = m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, frame.allocator.Get(), nullptr, IID_PPV_ARGS(&frame.list));
+    hr = m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&frame.callbackAllocator));
     if (FAILED(hr)) return hr;
-    frame.list->Close();
   }
+  hr = m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_spareAllocator));
+  if (FAILED(hr)) return hr;
   m_backBuffer = m_swapChain->GetCurrentBackBufferIndex();
   m_stop = false;
   m_workerError = S_OK;
@@ -755,6 +756,7 @@ void DeviceDX12::Close() {
   m_scene = GpuResource();
   for (GpuResource& buffer : m_backBuffers) buffer = GpuResource();
   for (Frame& frame : m_frames) frame = Frame();
+  m_spareAllocator.Reset();
   m_texturePool.clear();
   m_texturePoolBytes = 0;
   m_reserveInPool = 0;
@@ -1059,10 +1061,16 @@ bool DeviceDX12::CheckGpu(const char* operation, HRESULT result) {
 
 bool DeviceDX12::BeginRecording() {
   Frame& frame = m_frames[m_frame];
-  // Once the slot's fence is reached the worker has submitted its list and the GPU finished it: both can be reset.
+  // Once the slot's fence is reached the worker has submitted its lists and the GPU finished them: the allocators can
+  // be reset, and the first list too (the worker records nothing on this slot's allocator before the Begin of a
+  // later list, published after this).
   if (!WaitForFence(frame.fence) || !CheckGpu("resetting the allocator", frame.allocator->Reset()) ||
-      !CheckGpu("resetting the command list", frame.list->Reset(frame.allocator.Get(), nullptr))) return false;
-  m_list = frame.list.Get();
+      !CheckGpu("resetting the callback allocator", frame.callbackAllocator->Reset())) return false;
+  frame.listsUsed = frame.callbackListsUsed = 0;
+  ID3D12GraphicsCommandList* list = NextList(frame.lists, frame.listsUsed);
+  if (!list || !CheckGpu("resetting the command list", list->Reset(frame.allocator.Get(), nullptr))) return false;
+  m_list = list;
+  m_callbackOpen = false;
   for (UploadPage& page : frame.pages) {
     page.used = 0;
   }
@@ -1137,15 +1145,63 @@ bool DeviceDX12::Submit() {
 bool DeviceDX12::SubmitJob(bool present) {
   if (m_lost || !CheckWorker()) return false;
   if (m_chunk && m_chunk->size) Publish();
+  // A callback's list ends the frame: it goes after the game's lists, and the worker has no open list to close.
+  ID3D12GraphicsCommandList* list = m_list;
+  if (m_callbackOpen) {
+    CloseCallbackList();
+    list = nullptr;
+  }
   ++m_fenceValue;
   m_frames[m_frame].fence = m_fenceValue;
+  PublishJob({JobKind::Submit, nullptr, list, nullptr, m_fenceValue, present});
+  m_list = nullptr;
+  return true;
+}
+
+void DeviceDX12::PublishJob(const Job& job) {
   AcquireSRWLockExclusive(&m_queueLock);
-  m_published.push_back({nullptr, m_list, m_fenceValue, present});
+  m_published.push_back(job);
   ++m_outstanding;
   ReleaseSRWLockExclusive(&m_queueLock);
   WakeConditionVariable(&m_queueWake);
+}
+
+ID3D12GraphicsCommandList* DeviceDX12::NextList(std::vector<ComPtr<ID3D12GraphicsCommandList>>& pool, UINT& used) {
+  if (used == pool.size()) {
+    // Made on the spare allocator and closed at once: it is reset on the frame's allocator before it records.
+    ComPtr<ID3D12GraphicsCommandList> list;
+    if (!CheckGpu("creating a command list",
+                  m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_spareAllocator.Get(), nullptr, IID_PPV_ARGS(&list))) ||
+        !CheckGpu("closing a new command list", list->Close())) return nullptr;
+    pool.push_back(std::move(list));
+  }
+  return pool[used++].Get();
+}
+
+// The game's next commands go into a new list after a callback's: the worker resets it once it has closed the
+// previous one on the same allocator.
+void DeviceDX12::BeginGameList() {
+  Frame& frame = m_frames[m_frame];
+  ID3D12GraphicsCommandList* list = NextList(frame.lists, frame.listsUsed);
+  if (!list) return;
+  PublishJob({JobKind::Begin, nullptr, list, frame.allocator.Get(), 0, false});
+  m_list = list;
+}
+
+void DeviceDX12::OpenCallbackList() {
+  Frame& frame = m_frames[m_frame];
+  ID3D12GraphicsCommandList* list = NextList(frame.callbackLists, frame.callbackListsUsed);
+  if (!list || !CheckGpu("resetting a callback command list", list->Reset(frame.callbackAllocator.Get(), nullptr))) return;
+  m_list = list;
+  m_callbackOpen = true;
+}
+
+void DeviceDX12::CloseCallbackList() {
+  ID3D12GraphicsCommandList* list = m_list;
+  m_callbackOpen = false;
   m_list = nullptr;
-  return true;
+  if (!CheckGpu("closing a callback command list", list->Close())) return;
+  PublishJob({JobKind::Append, nullptr, list, nullptr, 0, false});
 }
 
 bool DeviceDX12::CheckWorker() {
@@ -1180,11 +1236,17 @@ bool DeviceDX12::WaitForFence(UINT64 value) {
   return true;
 }
 
-// The main thread owns m_list inside: callbacks record into it directly, and ops recorded meanwhile apply at once.
+// Callbacks record into a list of their own on the main thread, in the game's order: the game's list so far goes to
+// the worker to be closed, and the callback's list stays open (ops apply to it at once) until the game needs its own
+// state again (Rebind), so consecutive callbacks share it.
 class DeviceDX12::DirectScope {
 public:
   explicit DirectScope(DeviceDX12& device) : m_device(device), m_previous(device.m_direct) {
-    device.Drain();
+    if (!device.m_callbackOpen && !device.m_lost) {
+      if (device.m_chunk && device.m_chunk->size) device.Publish();
+      device.PublishJob({JobKind::Close, nullptr, device.m_list, nullptr, 0, false});
+      device.OpenCallbackList();
+    }
     device.m_direct = true;
   }
   ~DirectScope() {
@@ -1209,7 +1271,9 @@ void DeviceDX12::Record(const Op& op) {
   static_assert(std::is_trivially_copyable_v<Op> && alignof(Op) <= 8 && OpSize<Op> <= OpChunk::capacity);
   // After a loss the list is closed for good: nothing more goes into it.
   if (m_lost) return;
-  if (m_direct) {
+  // Into a callback's list: barriers, copies and queries keep the callback's bindings, which the next callback may
+  // still use (RendererDX12Draw::continued). The game's state-dependent commands go through Rebind first.
+  if (m_direct || m_callbackOpen) {
     Apply(m_device.Get(), m_list, reinterpret_cast<const std::uint8_t*>(&op));
     return;
   }
@@ -1244,11 +1308,7 @@ DeviceDX12::OpChunk* DeviceDX12::TakeChunk() {
 void DeviceDX12::Publish() {
   OpChunk* chunk = m_chunk;
   m_chunk = nullptr;
-  AcquireSRWLockExclusive(&m_queueLock);
-  m_published.push_back({chunk, m_list, 0, false});
-  ++m_outstanding;
-  ReleaseSRWLockExclusive(&m_queueLock);
-  WakeConditionVariable(&m_queueWake);
+  PublishJob({JobKind::Replay, chunk, m_list, nullptr, 0, false});
 }
 
 void DeviceDX12::WaitSubmitted(UINT64 value) {
@@ -1310,17 +1370,46 @@ void DeviceDX12::WorkerLoop() {
 }
 
 void DeviceDX12::RunJob(const Job& job) {
-  if (job.chunk) {
+  const char* where = nullptr;
+  HRESULT hr = S_OK;
+  switch (job.kind) {
+  case JobKind::Replay:
     ReplayChunk(m_device.Get(), job.list, job.chunk->data, job.chunk->size);
     return;
+  case JobKind::Begin:
+    hr = job.list->Reset(job.allocator, nullptr);
+    where = "resetting the command list";
+    break;
+  case JobKind::Close:
+    hr = job.list->Close();
+    if (SUCCEEDED(hr)) m_pendingLists.push_back(job.list);
+    where = "closing the command list";
+    break;
+  case JobKind::Append:
+    m_pendingLists.push_back(job.list);
+    return;
+  case JobKind::Submit:
+    break;
   }
-  const char* where = nullptr;
-  HRESULT hr = job.list->Close();
+  if (job.kind != JobKind::Submit) {
+    if (FAILED(hr)) {
+      AcquireSRWLockExclusive(&m_queueLock);
+      m_workerError = hr;
+      m_workerWhere = where;
+      ReleaseSRWLockExclusive(&m_queueLock);
+    }
+    return;
+  }
+  if (job.list) {
+    hr = job.list->Close();
+    if (SUCCEEDED(hr)) m_pendingLists.push_back(job.list);
+  }
   if (FAILED(hr)) {
     where = "closing the command list";
   } else {
-    ID3D12CommandList* lists[] = {job.list};
-    m_queue->ExecuteCommandLists(1, lists);
+    // The frame's lists in one call, in recording order: resource states carry from one to the next.
+    m_queue->ExecuteCommandLists(UINT(m_pendingLists.size()), m_pendingLists.data());
+    m_pendingLists.clear();
     hr = m_queue->Signal(m_fence.Get(), job.fence);
     if (FAILED(hr)) {
       where = "signalling the GPU fence";
@@ -1367,8 +1456,10 @@ void DeviceDX12::StopWorker() {
   m_published.clear();
   m_publishedHead = 0;
   m_outstanding = 0;
+  m_pendingLists.clear();
   m_chunk = nullptr;
   m_direct = false;
+  m_callbackOpen = false;
 }
 
 void DeviceDX12::Mark(const char* point) {
@@ -1450,8 +1541,10 @@ HRESULT DeviceDX12::Present() {
   }
   // Dependent plugins draw over the finished frame (scene and HUD) before it is copied to the swap chain. The frame
   // so far is in the list first: a capture tool (RenderDocCapture) ends its capture there.
-  Drain();
-  RunFrameCallbacksDX12(*this);
+  if (HasFrameCallbacksDX12()) {
+    Drain();
+    RunFrameCallbacksDX12(*this);
+  }
   if (m_lost) return DXGI_ERROR_DEVICE_REMOVED;
   // Tracked here: the swap chain's own index moves only when the worker has presented. Flip-model back buffers are
   // presented in turn.
@@ -1798,10 +1891,10 @@ void DeviceDX12::RunWorldCallbacks() {
   }
   // The scene is the target: the world was drawn on it, and the interface follows.
   SetRenderTarget(nullptr);
-  const RendererDX12WorldContext context = WorldContext();
   {
     const DirectScope direct(*this);
-    RunWorldCallbacksDX12(context);
+    if (m_lost) return;
+    RunWorldCallbacksDX12(WorldContext());
   }
   RebindAfterCallback();
 }
@@ -1813,10 +1906,10 @@ void DeviceDX12::RunStageCallbacks(unsigned stage) {
     return;
   }
   SetRenderTarget(nullptr);
-  const RendererDX12WorldContext context = WorldContext();
   {
     const DirectScope direct(*this);
-    RunStageCallbacksDX12(context, stage);
+    if (m_lost) return;
+    RunStageCallbacksDX12(WorldContext(), stage);
   }
   RebindAfterCallback();
 }
@@ -1838,17 +1931,19 @@ bool DeviceDX12::RunDrawCallbacks(const void* command) {
   if (!HasDrawCallbacksDX12() || m_target || !DrawWantedDX12(command)) {
     return false;
   }
-  GpuResource* texture = Bound(0);
-  Transition(*texture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-  D3D12_CPU_DESCRIPTOR_HANDLE textureSrv = m_cpuSrvHeap->GetCPUDescriptorHandleForHeapStart();
-  textureSrv.ptr += SIZE_T(texture->srv) * m_srvSize;
-  const DWORD* rs = state.render;
-  const RendererDX12Draw draw = {command, texture->resource.Get(), textureSrv, m_rebind, rs[D3DRS_ALPHATESTENABLE], rs[D3DRS_ALPHAFUNC], rs[D3DRS_ALPHAREF]};
-  const RendererDX12WorldContext context = WorldContext();
+  // Still bound in the callback's list when the previous command was drawn by a callback and nothing since.
+  const bool continued = m_rebind;
   bool drawn;
   {
     const DirectScope direct(*this);
-    drawn = RunDrawCallbacksDX12(context, draw);
+    if (m_lost) return false;
+    GpuResource* texture = Bound(0);
+    Transition(*texture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    D3D12_CPU_DESCRIPTOR_HANDLE textureSrv = m_cpuSrvHeap->GetCPUDescriptorHandleForHeapStart();
+    textureSrv.ptr += SIZE_T(texture->srv) * m_srvSize;
+    const DWORD* rs = state.render;
+    const RendererDX12Draw draw = {command, texture->resource.Get(), textureSrv, continued, rs[D3DRS_ALPHATESTENABLE], rs[D3DRS_ALPHAFUNC], rs[D3DRS_ALPHAREF]};
+    drawn = RunDrawCallbacksDX12(WorldContext(), draw);
   }
   if (drawn) {
     RebindAfterCallback();
@@ -1871,6 +1966,13 @@ void DeviceDX12::RebindAfterCallback() {
 }
 
 void DeviceDX12::Rebind() {
+  // The game needs its own state again: a callback's list ends here, and the game's next list starts with nothing
+  // bound.
+  if (m_callbackOpen && !m_direct) {
+    CloseCallbackList();
+    BeginGameList();
+    m_rebind = true;
+  }
   if (!m_rebind) {
     return;
   }

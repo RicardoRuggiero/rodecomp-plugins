@@ -182,9 +182,16 @@ private:
     UINT64 offset;
   };
 
+  // A frame is a run of command lists executed together at Submit: the game's own commands go into `lists`, recorded
+  // by the worker one after another with `allocator`; each run of plugin callbacks goes into one of `callbackLists`,
+  // recorded on the main thread with `callbackAllocator` meanwhile. Same commands in the same order as one list.
   struct Frame {
     ComPtr<ID3D12CommandAllocator> allocator;
-    ComPtr<ID3D12GraphicsCommandList> list;  // records this slot's frame with `allocator`
+    std::vector<ComPtr<ID3D12GraphicsCommandList>> lists;
+    UINT listsUsed = 0;
+    ComPtr<ID3D12CommandAllocator> callbackAllocator;
+    std::vector<ComPtr<ID3D12GraphicsCommandList>> callbackLists;
+    UINT callbackListsUsed = 0;
     UINT64 fence = 0;
     std::vector<UploadPage> pages;
     std::vector<GpuResource> retired;
@@ -275,19 +282,37 @@ private:
                std::uint32_t key, const DrawConstants& constants, GpuResource* texture0, GpuResource* texture1);
   UINT AllocateDescriptor(std::vector<UINT>& free, UINT& next, UINT capacity);
 
-  // Recording on a worker thread. Every command for m_list is a POD op: the main thread decides it (state tracking,
-  // descriptor and upload allocation, vertex copies) and appends it to a chunk; full chunks go to the worker, which
-  // replays them into their list in order. Before a plugin callback records into m_list itself, the main thread waits
-  // for the worker and replays the rest itself (Drain); then, while m_direct, ops go straight to the list. Submit
-  // queues the list's close, execution, fence signal and (Present) the swap chain's Present for the worker too, and
-  // the main thread goes on recording the next frame in the next slot's list. Same commands in the same order.
+  // Recording on a worker thread. Every command for the game's list is a POD op: the main thread decides it (state
+  // tracking, descriptor and upload allocation, vertex copies) and appends it to a chunk; full chunks go to the
+  // worker, which replays them into their list in order. A plugin callback records into a list of its own on the main
+  // thread (DirectScope): the game's list so far is closed by the worker, the callback's list follows it, and the
+  // game's next commands start a new list. The worker executes the frame's lists together, in order, at Submit, then
+  // signals the fence and (Present) presents; the main thread goes on recording the next frame in the next slot.
   struct OpChunk;
-  struct Job {
-    OpChunk* chunk;  // ops to replay into `list`; null: submit `list`
-    ID3D12GraphicsCommandList* list;
-    UINT64 fence;    // submit: the value signalled after it
-    bool present;    // submit: then present the swap chain
+  enum class JobKind : std::uint8_t {
+    Replay,  // replay `chunk` into `list`
+    Begin,   // reset `list` on `allocator`
+    Close,   // close `list` and queue it for the frame's execution
+    Append,  // queue `list`, closed on the main thread, for the frame's execution
+    Submit,  // close `list` (if any), execute the queued lists, signal `fence`, and present with `present`
   };
+  struct Job {
+    JobKind kind;
+    OpChunk* chunk;
+    ID3D12GraphicsCommandList* list;
+    ID3D12CommandAllocator* allocator;
+    UINT64 fence;
+    bool present;
+  };
+  void PublishJob(const Job& job);
+  // A closed list from `pool` (made on m_spareAllocator when the pool is short), counting it in `used`.
+  ID3D12GraphicsCommandList* NextList(std::vector<ComPtr<ID3D12GraphicsCommandList>>& pool, UINT& used);
+  void BeginGameList();
+  void OpenCallbackList();
+  void CloseCallbackList();
+  ComPtr<ID3D12CommandAllocator> m_spareAllocator;  // only lists are created on it, closed at once
+  std::vector<ID3D12CommandList*> m_pendingLists;    // closed lists of the frame waiting for Submit (worker only)
+  bool m_callbackOpen = false;  // m_list is a callback list: nothing of the game's was recorded since the callback
   class DirectScope;
   template <class Op>
   void Record(const Op& op);
@@ -324,7 +349,7 @@ private:
   ComPtr<ID3D12Device> m_device;
   ComPtr<ID3D12CommandQueue> m_queue;
   ComPtr<IDXGISwapChain3> m_swapChain;
-  ID3D12GraphicsCommandList* m_list = nullptr;  // m_frames[m_frame].list while recording
+  ID3D12GraphicsCommandList* m_list = nullptr;  // the list being recorded: the game's, or a callback's (m_callbackOpen)
   ComPtr<ID3D12Fence> m_fence;
   HANDLE m_fenceEvent = nullptr;
   UINT64 m_fenceValue = 0;

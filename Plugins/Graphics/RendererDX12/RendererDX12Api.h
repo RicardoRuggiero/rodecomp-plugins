@@ -58,6 +58,7 @@ bool UncappedDX12();
 void SetLogDX12(void (*log)(const char*, ...));
 void LogDX12(const char* format, ...);
 void RunFrameCallbacksDX12(DeviceDX12& device);
+bool HasFrameCallbacksDX12();
 bool HasWorldCallbacksDX12();
 void RunWorldCallbacksDX12(const RendererDX12WorldContext& context);
 bool HasStageCallbacksDX12();

@@ -167,6 +167,10 @@ void RunFrameCallbacksDX12(DeviceDX12& device) {
   }
 }
 
+bool HasFrameCallbacksDX12() {
+  return !g_frameCallbacks.empty();
+}
+
 bool HasWorldCallbacksDX12() {
   return !g_worldCallbacks.empty();
 }

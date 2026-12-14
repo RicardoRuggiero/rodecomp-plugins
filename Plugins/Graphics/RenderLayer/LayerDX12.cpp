@@ -78,7 +78,9 @@ namespace renderlayer {
         _current_descriptor_heaps[0] = _current_descriptor_heaps[1] = nullptr;
       }
     };
-    std::unique_ptr<List> g_list;
+    // RendererDX12 hands out a few lists per frame slot, the same ones every time: one wrapper each, kept.
+    std::vector<std::pair<ID3D12GraphicsCommandList*, std::unique_ptr<List>>> g_lists;
+    List* g_list;
     ID3D12GraphicsCommandList* g_listNative;
 
     struct Upload {
@@ -117,7 +119,8 @@ namespace renderlayer {
         for (const resource r : slot.retired) g_device->destroy_resource(r);
       }
       g_slots.clear();
-      g_list.reset();
+      g_lists.clear();
+      g_list = nullptr;
       g_listNative = nullptr;
       g_device.reset();
       g_deviceNative = nullptr;
@@ -200,7 +203,14 @@ namespace renderlayer {
         g_host->Log("%s: Direct3D 12 layer on RendererDX12's device", kName);
       }
       if (g_listNative != context.list) {
-        g_list = std::make_unique<List>(g_device.get(), context.list);
+        auto found = std::find_if(g_lists.begin(), g_lists.end(), [&](const auto& entry) { return entry.first == context.list; });
+        if (found == g_lists.end()) {
+          g_lists.emplace_back(context.list, std::make_unique<List>(g_device.get(), context.list));
+          found = g_lists.end() - 1;
+        }
+        // Another list since: whatever this one had bound is from an earlier frame.
+        g_list = found->second.get();
+        g_list->Forget();
         g_listNative = context.list;
       }
       if (g_slots.size() != context.frameCount) {
@@ -397,7 +407,7 @@ namespace renderlayer {
       // The null view belongs to the attached device (Attach makes it).
       kBackend.nullTexture = {static_cast<uint64_t>(g_nullSrv.ptr)};
       // A render target view on Direct3D 12 is its CPU descriptor handle.
-      return {g_device.get(), g_list.get(), {static_cast<uint64_t>(context.sceneRtv.ptr)},
+      return {g_device.get(), g_list, {static_cast<uint64_t>(context.sceneRtv.ptr)},
               {reinterpret_cast<uintptr_t>(context.scene)}, reshade::d3d12::convert_format(context.format), context.width,
               context.height, &kBackend, &context};
     }
