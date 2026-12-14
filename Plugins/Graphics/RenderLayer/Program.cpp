@@ -182,6 +182,8 @@ RenderLayerProgram* RenderLayer_CreateProgram(device* device, format, const char
   reshadefx::preprocessor preprocessor;
   // Direct3D 9 gives the pixel position without the half-pixel offset the others include.
   preprocessor.add_macro_definition("RENDERLAYER_PIXEL_OFFSET", program->d3d9 ? "0.5" : "0.0");
+  // 1 where tex2DgatherR is one hardware gather (shader model 5); Direct3D 9 emulates it with four fetches.
+  preprocessor.add_macro_definition("RENDERLAYER_GATHER", api == device_api::d3d12 ? "1" : "0");
   const bool preprocessed = preprocessor.append_string(source);
   errors += preprocessor.errors();
   reshadefx::parser parser;

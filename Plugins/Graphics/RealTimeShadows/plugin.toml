@@ -1,11 +1,11 @@
 name = "RealTimeShadows"
 category = "Graphics"
-version = "2.0.1"
+version = "2.0.2"
 description = "Replaces the game's shadows with soft shadows from terrain, buildings, trees and characters on DirectX 9 and 12. Uses the map's light or follows the sun and moon with DayNightCycle. On by default when enabled."
 
 [dependencies]
 GraphicsCore = "^1.0.0"
-RenderLayer = "^0.4.5"
+RenderLayer = "^0.4.8"
 
 [vendor]
 includes = ["ThirdParty/reshade/include"]

@@ -68,6 +68,17 @@ float4 PSCasterClamp(float4 pixel : SV_Position, float3 data : TEXCOORD0) : SV_T
 }
 
 float MapDepth(float2 uv) { return tex2Dlod(ShadowMap, float4(uv, 0.0, 0.0)).r; }
+// The four texels from the one centred at `base` (x right, y down): (base, +x, +y, +xy). One hardware gather where
+// there is one, aimed at their shared corner (half a texel from every edge of the footprint); the same four point
+// fetches otherwise. The same values either way.
+float4 MapDepth4(float2 base) {
+#if RENDERLAYER_GATHER
+  float4 g = tex2DgatherR(ShadowMap, base + 0.5 * Map.x);
+  return float4(g.w, g.z, g.x, g.y);
+#else
+  return float4(MapDepth(base), MapDepth(base + float2(Map.x, 0.0)), MapDepth(base + float2(0.0, Map.x)), MapDepth(base + Map.xx));
+#endif
+}
 // A disc of evenly spread samples (Vogel). The same for every pixel: a per-pixel turn would show as grain, which
 // nothing here averages away over time.
 float2 Disc(float index, float count) {
@@ -82,10 +93,11 @@ float Lit(float2 uv, float2 centre, float reference, float2 slope) {
   float2 base = (floor(t) + 0.5) * Map.x;
   float4 lit;
   float2 o = base - centre;
-  lit.x = MapDepth(base) >= reference + dot(slope, o) ? 1.0 : 0.0;
-  lit.y = MapDepth(base + float2(Map.x, 0.0)) >= reference + dot(slope, o + float2(Map.x, 0.0)) ? 1.0 : 0.0;
-  lit.z = MapDepth(base + float2(0.0, Map.x)) >= reference + dot(slope, o + float2(0.0, Map.x)) ? 1.0 : 0.0;
-  lit.w = MapDepth(base + Map.xx) >= reference + dot(slope, o + Map.xx) ? 1.0 : 0.0;
+  float4 d = MapDepth4(base);
+  lit.x = d.x >= reference + dot(slope, o) ? 1.0 : 0.0;
+  lit.y = d.y >= reference + dot(slope, o + float2(Map.x, 0.0)) ? 1.0 : 0.0;
+  lit.z = d.z >= reference + dot(slope, o + float2(0.0, Map.x)) ? 1.0 : 0.0;
+  lit.w = d.w >= reference + dot(slope, o + Map.xx) ? 1.0 : 0.0;
   return lerp(lerp(lit.x, lit.y, f.x), lerp(lit.z, lit.w, f.x), f.y);
 }
 
@@ -121,11 +133,12 @@ float4 PSReceive(float4 pixelPosition : SV_Position, float2 uv : TEXCOORD0) : SV
     float2 grid = sampleUV / Map.x - 0.5;
     float2 f = frac(grid);
     float2 base = (floor(grid) + 0.5) * Map.x;
+    float4 d = MapDepth4(base);
     for (int j = 0; j < 4; ++j) {
       float2 corner = float2(j % 2, j / 2);
       float2 tap = base + corner * Map.x;
       float2 w = lerp(1.0 - f, f, corner);
-      float gap = reference + dot(slope, tap - light.xy) - MapDepth(tap);
+      float gap = reference + dot(slope, tap - light.xy) - d[j];
       float weight = w.x * w.y * saturate(gap / Map.y);
       blockers += weight;
       separation += weight * (gap + Map.y);
