@@ -1063,6 +1063,9 @@ ShortcutWindow.RepeatHeldKeys.description=Mantener pulsada una tecla de atajo (F
 # TextDrawHooks
 TextDrawHooks.description=Plugin base: gestiona los hooks de UIWindow::DrawTextAt y UIWindow::DrawRightAlignedText y permite a los plugins que dependen de él reescribir u omitir el texto (y la posición) que dibuja una ventana.
 
+# TextWidthCache
+TextWidthCache.description=Recuerda el ancho de cada texto de la interfaz, en lugar de volver a pedírselo a Windows cada vez que se mide. El nombre sobre el personaje bajo el ratón se mide en cada fotograma; el texto se ve exactamente igual.
+
 # TranslateText
 TranslateText.description=Muestra en inglés las pocas palabras coreanas que lleva el propio juego: algunos títulos de ventana y botones, la ventana de denuncia de programas ilegales, el aviso de tiempo de juego de cada hora y la fecha de borrado del personaje.
 
