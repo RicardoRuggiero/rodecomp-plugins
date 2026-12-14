@@ -423,6 +423,9 @@ Auras.AuraLimits.description=Entries 'firstJob[-lastJob] : minLevel[-maxLevel] =
 Auras.CostumeAuras.label=Costume auras
 Auras.CostumeAuras.description=Effects 1325-1335 (level 99 aura, class-coloured rings and effect\\pikapika_<class>.tga sparkles) and 1336-1346 (level 160 aura tinted per class) can be spawned, e.g. as hat / costume effects. While one is worn, the character's own max-level aura is hidden. Needs ring_white.tga and the pikapika_<class>.tga textures in the GRF.
 
+# BatchedCastingCircles
+BatchedCastingCircles.description=Keeps the game smooth when many monsters or players cast at once: skill casting circles and teleport rings are drawn in one go each instead of triangle by triangle. They look exactly the same.
+
 # DamageNumbers
 DamageNumbers.description=Floating damage and heal numbers show their full value instead of stopping at 999999 when the game's extended damage display is off.
 
@@ -1223,6 +1226,9 @@ NetworkTweaks.SendMD5Hash.description=Before the login packet, sends packet 0x20
 NetworkTweaks.PacketKeys.label=Packet encryption keys
 NetworkTweaks.PacketKeys.description=Three hex numbers, e.g. "0x4C17382A, 0x7ED2E7E1, 0x21CA2E1E", matching the server's packet keys. The packet IDs the game sends are then encrypted with them. Empty, as the game does: IDs are sent unencrypted.
 
+# PacketPacing
+PacketPacing.description=Keeps the game smooth when a crowd appears at once: a burst of messages from the server is handled over a few frames instead of freezing the game for one long frame. Nothing is skipped or reordered, and map changes load as before.
+
 # WebServices
 WebServices.description=The address of the server's web service (guild emblems, merchant store backup, user data), the merchant store's paths on it, and opening web pages in your own browser.
 WebServices.ServiceUrl.label=Web service address
@@ -1254,6 +1260,9 @@ DebugTools.PacketErrors.label=Report unknown packets
 DebugTools.PacketErrors.description=A chat line names each packet number the server sends that the client does not know, once per number.
 DebugTools.Fps.label=FPS counter
 DebugTools.Fps.description=Once a second the chat window shows how many frames the game drew.
+
+# EffectParticlePool
+EffectParticlePool.description=Keeps the game smooth when many skills start at once (a crowd of monsters casting together): the memory of skill-effect particles is kept and reused instead of being given back to Windows and requested again for each one. Nothing changes on screen.
 
 # ExtraDlls
 ExtraDlls.description=Loads extra DLLs of your choice into the game when it starts.

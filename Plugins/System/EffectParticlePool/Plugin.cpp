@@ -1,0 +1,358 @@
+// Makes launching skill-effect particles (CEffectPrim) cheap, without changing what any particle holds.
+//
+// Every particle is created with `new CEffectPrim` (0xFA18 bytes) by CRagEffect::LaunchEffectPrim. Its constructor
+// builds a 512-triangle array: 1536 RenderTriangleVertex constructors through the compiler's `vector constructor
+// iterator` (??_H), writing about 62 KB, although a particle draws a few triangles at most. A crowd makes that the
+// whole frame: 100 monsters summoning at once launch some 20,000 particles (EF_SUMMONSLAVE: 20 each), and the
+// constructors alone took over 400 ms; the heap then hands the memory back to the system and faults it in again.
+//
+// - Memory: ucrtbase's malloc/free/realloc/_msize are hooked (HookSystem). malloc serves a request of exactly
+//   sizeof(CEffectPrim) from the exe from this plugin's 4 MB chunks of 64 KB-aligned blocks; anything else passes
+//   through. free/realloc/_msize recognise a pooled block by a table of 64 KB address units.
+// - Vertices: a block handed out holds, in its triangle vertices, what RenderTriangleVertex's constructor writes
+//   (zero, specular 0xFF000000). A chunk is filled once when created. A freed block waits on its chunk's dirty list;
+//   a background thread (Sweeper) then asks, per chunk, the pages written since its last query (MEM_WRITE_WATCH,
+//   reset on read) into a per-block bitmap, and fills each freed block's written pages again. The
+//   ??_H detour then skips constructing RenderTriangleVertex arrays at a pooled block's triangles, since they already
+//   hold exactly those values. Every other ??_H call (RagEffectFaceVertex in CRagEffect, any other type) runs the
+//   original.
+// - Idle chunks are kept for the next burst; beyond kKeptChunks an empty one is released, at most one per second.
+#include "RoPlugin.h"
+
+#include "Contents/Effects/Primitives/EffectPrim.h"
+#include "Render/Primitives/RenderPrimitive.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <malloc.h>
+#include <windows.h>
+
+namespace {
+  constexpr const char* kName = "EffectParticlePool";
+
+  constexpr std::size_t kSize = sizeof(CEffectPrim);
+  constexpr std::size_t kBlock = 0x10000;  // one 64 KB unit per particle: page-aligned, so write watch is per block
+  static_assert(kSize <= kBlock);
+  constexpr std::size_t kChunkBytes = 4u << 20;
+  constexpr std::uint32_t kPerChunk = static_cast<std::uint32_t>(kChunkBytes / kBlock);
+  constexpr std::uint32_t kMaxChunks = 320;   // 1.25 GB of particles at most; beyond that the heap serves them
+  constexpr std::uint32_t kKeptChunks = 16;   // idle chunks kept indefinitely; more are released one per second
+  constexpr std::uint32_t kUnitShift = 16;
+  constexpr std::size_t kPage = 0x1000;
+
+  constexpr std::size_t kTriangles = offsetof(CEffectPrim, state) + offsetof(EffectPrimitiveState, triangles);
+  constexpr std::size_t kTriangleCount = 512;
+  constexpr std::size_t kTriangleStride = sizeof(RenderTriangle);
+  constexpr std::size_t kVertexBytes = sizeof(RenderVertex) * 3;
+  static_assert(sizeof(RenderVertex) == 0x20 && kTriangleStride == 0x6C);
+  static_assert(kTriangles + kTriangleCount * kTriangleStride <= kSize);
+
+  decltype(&malloc) g_malloc;
+  decltype(&free) g_free;
+  decltype(&realloc) g_realloc;
+  decltype(&_msize) g_msize;
+  void(__stdcall* g_vectorConstruct)(void*, unsigned, unsigned, void*);
+  void* g_vertexConstructor;  // the exe's RenderTriangleVertex::RenderTriangleVertex
+
+  std::uintptr_t g_exeStart, g_exeEnd;
+  const RoHostApi* g_host;
+
+  // What RenderTriangleVertex's constructor writes, three times.
+  struct VertexTemplate {
+    std::uint32_t words[kVertexBytes / 4];
+    VertexTemplate() : words{} {
+      for (std::size_t v = 0; v < 3; ++v) words[v * 8 + 5] = 0xFF000000u;  // RenderVertex::specular
+    }
+  } const g_template;
+
+  struct Chunk {
+    std::uint8_t* base;
+    void* free;             // restored blocks, ready to hand out
+    void* dirty;            // freed since the last Sweep, not yet restored
+    std::uint32_t freeCount;  // restored blocks
+    std::uint32_t dirtyCount;
+    std::uint16_t writtenPages[kChunkBytes / kBlock];  // per block, the pages written since that block was restored
+  };
+  static_assert(kBlock / 0x1000 == 16, "one bit per page of a block");
+
+  SRWLOCK g_lock = SRWLOCK_INIT;
+  Chunk g_chunks[kMaxChunks];
+  std::uint16_t g_owner[1u << (32 - kUnitShift)];  // chunk index + 1 per 64 KB unit, 0 = not pooled
+  std::uint16_t g_available[kMaxChunks];
+  std::uint32_t g_availableCount, g_totalFree, g_chunkCount, g_peakChunks;
+  std::uint16_t g_dirtyChunks[kMaxChunks];  // chunks with dirty blocks
+  std::uint32_t g_dirtyChunkCount;
+  ULONGLONG g_lastRelease;
+
+  std::uint32_t OwnerOf(const void* p) { return g_owner[reinterpret_cast<std::uintptr_t>(p) >> kUnitShift]; }
+
+  // Restores the vertices of every triangle overlapping [from, to) within `block`.
+  void FillVertices(std::uint8_t* block, std::size_t from, std::size_t to) {
+    if (to <= kTriangles) return;
+    std::size_t first = from <= kTriangles ? 0 : (from - kTriangles) / kTriangleStride;
+    std::size_t last = (to - kTriangles + kTriangleStride - 1) / kTriangleStride;
+    if (last > kTriangleCount) last = kTriangleCount;
+    for (std::size_t t = first; t < last; ++t) {
+      std::memcpy(block + kTriangles + t * kTriangleStride, g_template.words, kVertexBytes);
+    }
+  }
+
+  // A new chunk's memory with every block's vertices filled: done without the lock (by the sweeper ahead of need).
+  std::uint8_t* PrepareChunk() {
+    auto* base = static_cast<std::uint8_t*>(
+        VirtualAlloc(nullptr, kChunkBytes, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE));
+    if (!base) return nullptr;
+    for (std::uint32_t i = 0; i < kPerChunk; ++i) FillVertices(base + i * kBlock, 0, kBlock);
+    ResetWriteWatch(base, kChunkBytes);
+    return base;
+  }
+
+  // Makes a prepared chunk's blocks available (under the lock).
+  bool PublishChunk(std::uint8_t* base) {
+    std::uint32_t index = 0;
+    while (index < kMaxChunks && g_chunks[index].base) ++index;
+    if (index == kMaxChunks) {
+      VirtualFree(base, 0, MEM_RELEASE);
+      return false;
+    }
+    Chunk& chunk = g_chunks[index];
+    chunk.base = base;
+    chunk.free = nullptr;
+    for (std::uint32_t i = kPerChunk; i-- > 0;) {
+      std::uint8_t* block = base + i * kBlock;
+      *reinterpret_cast<void**>(block) = chunk.free;  // the link lives in the header, outside the triangles
+      chunk.free = block;
+    }
+    chunk.freeCount = kPerChunk;
+    const auto first = reinterpret_cast<std::uintptr_t>(base) >> kUnitShift;
+    for (std::uintptr_t unit = 0; unit < (kChunkBytes >> kUnitShift); ++unit) {
+      g_owner[first + unit] = static_cast<std::uint16_t>(index + 1);
+    }
+    g_available[g_availableCount++] = static_cast<std::uint16_t>(index);
+    g_totalFree += kPerChunk;
+    if (++g_chunkCount > g_peakChunks) {
+      g_peakChunks = g_chunkCount;
+      if (g_peakChunks % 32 == 0) {
+        g_host->Log("%s: %u particles in use at once", kName, g_peakChunks * kPerChunk);
+      }
+    }
+    return true;
+  }
+
+  bool AddChunk() {
+    std::uint8_t* base = PrepareChunk();
+    return base && PublishChunk(base);
+  }
+
+  void ReleaseChunk(std::uint32_t index) {
+    Chunk& chunk = g_chunks[index];
+    for (std::uint32_t i = 0; i < g_availableCount; ++i) {
+      if (g_available[i] == index) {
+        g_available[i] = g_available[--g_availableCount];
+        break;
+      }
+    }
+    const auto first = reinterpret_cast<std::uintptr_t>(chunk.base) >> kUnitShift;
+    for (std::uintptr_t unit = 0; unit < (kChunkBytes >> kUnitShift); ++unit) g_owner[first + unit] = 0;
+    VirtualFree(chunk.base, 0, MEM_RELEASE);
+    g_totalFree -= kPerChunk;
+    --g_chunkCount;
+    chunk = {};
+  }
+
+  HANDLE g_sweepWake;  // set when blocks are freed or the stock runs low: the sweeper works off the game's thread
+  constexpr std::uint32_t kStock = kKeptChunks * kPerChunk / 2;  // ready blocks the sweeper keeps ahead of a burst
+
+  void* Take() {
+    AcquireSRWLockExclusive(&g_lock);
+    void* block = nullptr;
+    if (g_availableCount != 0 || AddChunk()) {
+      Chunk& chunk = g_chunks[g_available[g_availableCount - 1]];
+      block = chunk.free;
+      chunk.free = *static_cast<void**>(block);
+      --g_totalFree;
+      if (--chunk.freeCount == 0) --g_availableCount;
+    }
+    const bool low = g_totalFree < kStock;
+    ReleaseSRWLockExclusive(&g_lock);
+    if (low) SetEvent(g_sweepWake);
+    return block;
+  }
+
+  // A freed block waits on its chunk's dirty list; Sweep restores them together.
+  void Give(void* p, std::uint32_t owner) {
+    auto* block = reinterpret_cast<std::uint8_t*>(reinterpret_cast<std::uintptr_t>(p) & ~(kBlock - 1));
+    AcquireSRWLockExclusive(&g_lock);
+    const std::uint32_t index = owner - 1;
+    Chunk& chunk = g_chunks[index];
+    *reinterpret_cast<void**>(block) = chunk.dirty;
+    chunk.dirty = block;
+    if (chunk.dirtyCount++ == 0) g_dirtyChunks[g_dirtyChunkCount++] = static_cast<std::uint16_t>(index);
+    ReleaseSRWLockExclusive(&g_lock);
+    SetEvent(g_sweepWake);
+  }
+
+  // The sweeper thread: takes the freed blocks of each dirty chunk, then, without the lock, asks the chunk's written
+  // pages since the last query (a reset-on-read write-watch query: the freed blocks' last writes are in it, as they
+  // are dead before being taken) into a per-block bitmap that also keeps live particles' writes for when they are
+  // freed, refills each freed block's written pages, and makes the blocks available. Only this thread reads the
+  // bitmaps and releases chunks, so a chunk being swept is never released under it.
+  DWORD WINAPI Sweeper(void*) {
+    struct Taken {
+      std::uint32_t index;
+      void* blocks;
+    };
+    static Taken taken[kMaxChunks];
+    for (;;) {
+      WaitForSingleObject(g_sweepWake, INFINITE);
+      // A burst is under way while the stock is low: add prepared chunks until it is back.
+      for (;;) {
+        AcquireSRWLockShared(&g_lock);
+        const bool low = g_totalFree < kStock && g_chunkCount < kMaxChunks;
+        ReleaseSRWLockShared(&g_lock);
+        if (!low) break;
+        std::uint8_t* base = PrepareChunk();
+        if (!base) break;
+        AcquireSRWLockExclusive(&g_lock);
+        const bool published = PublishChunk(base);
+        ReleaseSRWLockExclusive(&g_lock);
+        if (!published) break;
+      }
+      AcquireSRWLockExclusive(&g_lock);
+      const std::uint32_t count = g_dirtyChunkCount;
+      for (std::uint32_t d = 0; d < count; ++d) {
+        Chunk& chunk = g_chunks[g_dirtyChunks[d]];
+        taken[d] = {g_dirtyChunks[d], chunk.dirty};
+        chunk.dirty = nullptr;
+        chunk.dirtyCount = 0;
+      }
+      g_dirtyChunkCount = 0;
+      ReleaseSRWLockExclusive(&g_lock);
+
+      for (std::uint32_t d = 0; d < count; ++d) {
+        Chunk& chunk = g_chunks[taken[d].index];
+        void* pages[kChunkBytes / kPage];
+        ULONG_PTR written = kChunkBytes / kPage;
+        ULONG granularity = 0;
+        if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, chunk.base, kChunkBytes, pages, &written, &granularity) == 0) {
+          for (ULONG_PTR i = 0; i < written; ++i) {
+            const std::size_t offset = static_cast<std::uint8_t*>(pages[i]) - chunk.base;
+            chunk.writtenPages[offset / kBlock] |= static_cast<std::uint16_t>(1u << ((offset % kBlock) / kPage));
+          }
+        } else {
+          for (void* b = taken[d].blocks; b; b = *static_cast<void**>(b)) {
+            chunk.writtenPages[(static_cast<std::uint8_t*>(b) - chunk.base) / kBlock] = 0xFFFF;  // unknown: all
+          }
+        }
+        void* head = nullptr;
+        void* tail = nullptr;
+        std::uint32_t restored = 0;
+        for (void* b = taken[d].blocks; b;) {
+          void* next = *static_cast<void**>(b);
+          auto* block = static_cast<std::uint8_t*>(b);
+          std::uint16_t& bits = chunk.writtenPages[(block - chunk.base) / kBlock];
+          for (std::uint32_t page = 0; bits; ++page, bits >>= 1) {
+            if (bits & 1) FillVertices(block, page * kPage, (page + 1) * kPage);
+          }
+          *static_cast<void**>(b) = head;
+          if (!head) tail = b;
+          head = b;
+          ++restored;
+          b = next;
+        }
+
+        AcquireSRWLockExclusive(&g_lock);
+        *static_cast<void**>(tail) = chunk.free;
+        chunk.free = head;
+        g_totalFree += restored;
+        if (chunk.freeCount == 0) g_available[g_availableCount++] = static_cast<std::uint16_t>(taken[d].index);
+        chunk.freeCount += restored;
+        const ULONGLONG now = GetTickCount64();
+        // Every block restored and none freed since (dirtyCount): the chunk is idle.
+        if (chunk.freeCount == kPerChunk && chunk.dirtyCount == 0 && g_chunkCount > kKeptChunks && now - g_lastRelease >= 1000) {
+          g_lastRelease = now;
+          ReleaseChunk(taken[d].index);
+        }
+        ReleaseSRWLockExclusive(&g_lock);
+      }
+    }
+  }
+
+  void* __cdecl MallocDetour(std::size_t size) {
+    if (size == kSize) {
+      const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+      if (caller >= g_exeStart && caller < g_exeEnd) {
+        if (void* block = Take()) return block;
+      }
+    }
+    return g_malloc(size);
+  }
+
+  void __cdecl FreeDetour(void* p) {
+    if (const std::uint32_t owner = OwnerOf(p)) {
+      Give(p, owner);
+      return;
+    }
+    g_free(p);
+  }
+
+  void* __cdecl ReallocDetour(void* p, std::size_t size) {
+    const std::uint32_t owner = OwnerOf(p);
+    if (!owner) return g_realloc(p, size);
+    if (size == 0) {
+      Give(p, owner);
+      return nullptr;
+    }
+    void* moved = g_malloc(size);
+    if (!moved) return nullptr;  // like realloc: the old block stays valid
+    std::memcpy(moved, p, size < kSize ? size : kSize);
+    Give(p, owner);
+    return moved;
+  }
+
+  std::size_t __cdecl MsizeDetour(void* p) { return OwnerOf(p) ? kSize : g_msize(p); }
+
+  // `vector constructor iterator`: constructs `count` elements of `size` bytes at `p` with `constructor`.
+  void __stdcall VectorConstructDetour(void* p, unsigned size, unsigned count, void* constructor) {
+    if (constructor == g_vertexConstructor && count == 3 && size == sizeof(RenderVertex) && OwnerOf(p)) {
+      const std::size_t offset = reinterpret_cast<std::uintptr_t>(p) & (kBlock - 1);
+      if (offset >= kTriangles && (offset - kTriangles) % kTriangleStride == 0 &&
+          (offset - kTriangles) / kTriangleStride < kTriangleCount) {
+        return;  // a pooled particle's triangle: its vertices already hold what the constructor writes
+      }
+    }
+    g_vectorConstruct(p, size, count, constructor);
+  }
+}
+
+RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
+  g_host = host;
+  const auto base = reinterpret_cast<const std::uint8_t*>(GetModuleHandleA(nullptr));
+  const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+  const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+  g_exeStart = reinterpret_cast<std::uintptr_t>(base);
+  g_exeEnd = g_exeStart + nt->OptionalHeader.SizeOfImage;
+  g_sweepWake = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+  HANDLE sweeper = g_sweepWake ? CreateThread(nullptr, 0, &Sweeper, nullptr, 0, nullptr) : nullptr;
+  if (!sweeper) {
+    host->Log("%s: could not start the sweeper thread", kName);
+    return false;
+  }
+  CloseHandle(sweeper);
+  g_vertexConstructor = host->Resolve("??0RenderTriangleVertex@@QAE@XZ");
+  if (!g_vertexConstructor) {
+    host->Log("%s: no RenderTriangleVertex constructor in the exe", kName);
+    return false;
+  }
+  if (!(ro::HookSystem(host, "ucrtbase.dll", "malloc", &MallocDetour, g_malloc, kName) &&
+        ro::HookSystem(host, "ucrtbase.dll", "free", &FreeDetour, g_free, kName) &&
+        ro::HookSystem(host, "ucrtbase.dll", "realloc", &ReallocDetour, g_realloc, kName) &&
+        ro::HookSystem(host, "ucrtbase.dll", "_msize", &MsizeDetour, g_msize, kName) &&
+        ro::HookNamed(host, "??_H@YGXPAXIIP6EPAX0@Z@Z", &VectorConstructDetour, g_vectorConstruct, kName))) {
+    return false;
+  }
+  host->Log("%s: effect particles kept in chunks of %u, constructed once", kName, kPerChunk);
+  return true;
+}

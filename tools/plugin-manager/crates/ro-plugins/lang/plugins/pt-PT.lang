@@ -423,6 +423,9 @@ Auras.AuraLimits.description=Entradas 'primeiraClasse[-últimaClasse] : nívelM�
 Auras.CostumeAuras.label=Auras de traje
 Auras.CostumeAuras.description=Os efeitos 1325-1335 (aura de nível 99, anéis na cor da classe e brilhos effect\\pikapika_<classe>.tga) e 1336-1346 (aura de nível 160 tingida por classe) podem ser gerados, por exemplo como efeitos de chapéu ou de visual. Enquanto um estiver equipado, a aura de nível máximo do próprio personagem fica escondida. Precisa de ring_white.tga e das texturas pikapika_<classe>.tga na GRF.
 
+# BatchedCastingCircles
+BatchedCastingCircles.description=Mantém o jogo fluido quando muitos monstros ou jogadores conjuram ao mesmo tempo: os círculos de conjuração e os anéis de teletransporte são desenhados de uma só vez cada um, em vez de triângulo a triângulo. Ficam exatamente iguais.
+
 # DamageNumbers
 DamageNumbers.description=Os números flutuantes de dano e cura mostram o valor completo em vez de pararem em 999999 quando a apresentação de dano alargada do jogo está desligada.
 
@@ -1223,6 +1226,9 @@ NetworkTweaks.SendMD5Hash.description=Antes do pacote de início de sessão, env
 NetworkTweaks.PacketKeys.label=Chaves de cifra de pacotes
 NetworkTweaks.PacketKeys.description=Três números hexadecimais, por exemplo "0x4C17382A, 0x7ED2E7E1, 0x21CA2E1E", iguais às chaves de pacote do servidor. Os IDs de pacote que o jogo envia passam a ser cifrados com elas. Vazio, como o jogo faz: os IDs são enviados sem cifra.
 
+# PacketPacing
+PacketPacing.description=Mantém o jogo fluido quando uma multidão aparece de uma vez: uma rajada de mensagens do servidor é tratada ao longo de algumas imagens em vez de congelar o jogo durante uma imagem longa. Nada é ignorado nem reordenado, e as mudanças de mapa carregam como antes.
+
 # WebServices
 WebServices.description=O endereço do serviço web do servidor (emblemas de clã, cópia de segurança da loja de mercador, dados do utilizador), os caminhos da loja de mercador nesse serviço e a abertura de páginas web no seu próprio navegador.
 WebServices.ServiceUrl.label=Endereço do serviço web
@@ -1254,6 +1260,9 @@ DebugTools.PacketErrors.label=Assinalar pacotes desconhecidos
 DebugTools.PacketErrors.description=Uma linha de chat indica cada número de pacote enviado pelo servidor que o cliente não conhece, uma vez por número.
 DebugTools.Fps.label=Contador de FPS
 DebugTools.Fps.description=Uma vez por segundo, a janela de chat mostra quantos fotogramas o jogo desenhou.
+
+# EffectParticlePool
+EffectParticlePool.description=Mantém o jogo fluido quando muitas habilidades começam ao mesmo tempo (uma multidão de monstros a conjurar em conjunto): a memória das partículas dos efeitos de habilidade é guardada e reutilizada em vez de ser devolvida ao Windows e pedida de novo para cada uma. Nada muda no ecrã.
 
 # ExtraDlls
 ExtraDlls.description=Carrega no jogo as DLLs adicionais que escolher quando ele arranca.

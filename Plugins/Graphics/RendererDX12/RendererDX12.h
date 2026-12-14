@@ -60,6 +60,7 @@ private:
 
   std::vector<std::uint32_t> m_captured;
   std::vector<std::uint32_t> m_lockedBackBuffer;
+  std::vector<RenderVertex> m_merged;  // consecutive custom-blend triangles drawn as one list (DrawQueues)
 };
 
 #endif

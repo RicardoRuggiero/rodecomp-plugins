@@ -148,6 +148,8 @@ public:
 
   bool CreateTexture(UINT width, UINT height, bool renderTarget, GpuResource& output);
   void ReleaseTexture(GpuResource& texture);
+  bool CreateTextureResource(UINT width, UINT height, bool renderTarget, GpuResource& output);  // a new one, no pool
+  void FillTextureReserve();
   // 32-bit BGRA rows into texture rectangle (x, y, width, height).
   void UploadTexture(GpuResource& texture, const std::uint32_t* pixels, UINT pitchPixels, UINT x, UINT y, UINT width, UINT height);
   void CopyTexture(GpuResource& destination, GpuResource& source);
@@ -190,6 +192,9 @@ private:
   // Textures the GPU finished with, kept for reuse by the next texture of the same size and kind: creating and
   // destroying a committed resource goes to the kernel, and the interface makes and drops textures every frame.
   std::vector<GpuResource> m_texturePool;
+  UINT64 m_texturePoolBytes = 0;
+  bool m_reserveTaken = false;  // a texture came from or went to the pool since the last FillTextureReserve
+  ULONGLONG m_reserveBusyUntil = 0;
   void FreeTextureDescriptors(const GpuResource& texture);
   void DropRetired(Frame& frame);
   UINT64 PageSize(ID3D12Resource* buffer) const;
@@ -222,9 +227,21 @@ private:
     UINT frames = 0;
     ULONGLONG lastLog = 0;
     LONGLONG presentTicks = 0;  // CPU time inside the swap chain's Present
+    UINT texturesCreated = 0, texturesReused = 0, texturesReleased = 0;
+    std::size_t queueMax[13] = {};  // largest size of each queue (CRendererDX12::DrawQueues order)
+    std::unordered_map<std::uint32_t, UINT> createdSizes;  // (width << 16 | height) -> count
+    double createMs = 0;  // CPU time creating new textures
   };
   std::unique_ptr<GpuTimer> m_gpuTimer;
   void CollectGpuTimes(UINT frame);
+
+public:
+  bool Timing() const { return m_gpuTimer != nullptr; }
+  void CountQueues(const std::size_t* sizes, std::size_t count) {
+    for (std::size_t i = 0; i < count && i < 13; ++i) m_gpuTimer->queueMax[i] = std::max(m_gpuTimer->queueMax[i], sizes[i]);
+  }
+
+private:
   DrawConstants m_boundConstants = {};
   bool m_constantsBound = false;
   D3D_PRIMITIVE_TOPOLOGY m_boundTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;

@@ -286,6 +286,14 @@ void CRendererDX12::DrawAuxiliaryQueue() {
 void CRendererDX12::DrawQueues() {
   // One lock for the whole pass: each of its thousands of draws then only nests in it instead of taking it.
   const DeviceDX12::Lock pass = this->device->HoldLock();
+  if (this->device->Timing()) {
+    const std::size_t sizes[] = {this->opaqueQueue.size(), this->depthSortedAlphaQueue.size(), this->alphaTestedQueue.size(),
+                                 this->noDepthAlphaQueue.size(), this->alphaQueue.size(), this->secondaryAlphaQueue.size(),
+                                 this->depthSortedAdditiveQueue.size(), this->additiveQueue.size(), this->noDepthAdditiveQueue.size(),
+                                 this->customBlendQueue.size(), this->topmostAlphaQueue.size(), this->highAlphaRefQueue.size(),
+                                 this->noDepthCustomBlendQueue.size()};
+    this->device->CountQueues(sizes, sizeof(sizes) / sizeof(sizes[0]));
+  }
   this->ApplyFog();
   this->device->state.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
   this->device->state.SetRenderState(D3DRS_ALPHAREF, 207);
@@ -314,16 +322,68 @@ void CRendererDX12::DrawQueues() {
     this->DrawPrimitive(&command);
   };
 
+  // At most one 16-bit index range's worth of vertices per merged draw, like the game's own buffers.
+  constexpr std::size_t kMergedVertices = 65535 / 3 * 3;
+  const bool drawCallbacks = HasDrawCallbacksDX12();
+  // A skill's casting circle and similar effects queue thousands of single triangles here (CRenderer::SubmitTriangle),
+  // one after another with the same texture, texture mode and blend. A run of those is drawn as one triangle list, in
+  // the same order: the GPU blends the triangles of a draw in order, so the picture is the one separate draws give.
+  // A command a draw callback wants still goes alone, through DrawPrimitive.
+  const auto mergeable = [&](const RenderCommand& command) {
+    return command.primitiveType == D3DPT_TRIANGLELIST && !command.indices && command.vertexCount > 0 &&
+           command.vertexCount % 3 == 0 && !(drawCallbacks && DrawWantedDX12(&command));
+  };
+  const auto sameState = [](const RenderCommand& a, const RenderCommand& b) {
+    return a.texture == b.texture && a.textureMode == b.textureMode && a.sourceBlend == b.sourceBlend &&
+           a.destinationBlend == b.destinationBlend;
+  };
+  const auto drawCommands = [&](std::vector<RenderCommand*>& queue) {
+    const std::size_t size = queue.size();
+    std::size_t i = 0;
+    while (i < size) {
+      RenderCommand* first = queue[i];
+      if (!first) {
+        ++i;
+        continue;
+      }
+      if (!mergeable(*first)) {
+        drawCommand(*first);
+        ++i;
+        continue;
+      }
+      std::size_t end = i + 1;
+      std::size_t vertexCount = first->vertexCount;
+      while (end < size && queue[end] && mergeable(*queue[end]) && sameState(*first, *queue[end]) &&
+             vertexCount + queue[end]->vertexCount <= kMergedVertices) {
+        vertexCount += queue[end]->vertexCount;
+        ++end;
+      }
+      if (end == i + 1) {
+        drawCommand(*first);
+        ++i;
+        continue;
+      }
+      m_merged.resize(vertexCount);
+      RenderVertex* out = m_merged.data();
+      for (std::size_t k = i; k < end; ++k) {
+        std::memcpy(out, queue[k]->vertices, sizeof(RenderVertex) * queue[k]->vertexCount);
+        out += queue[k]->vertexCount;
+      }
+      this->device->state.SetTexture(0, first->texture ? static_cast<CTextureDX12*>(first->texture) : nullptr);
+      this->SetTextureMode(first->textureMode);
+      this->device->state.SetRenderState(D3DRS_SRCBLEND, first->sourceBlend);
+      this->device->state.SetRenderState(D3DRS_DESTBLEND, first->destinationBlend);
+      this->Draw(D3DPT_TRIANGLELIST, m_merged.data(), UINT(vertexCount), sizeof(RenderVertex), nullptr, 0, false);
+      i = end;
+    }
+  };
+
   {
     ScopedDeviceStateDX12 restore(this->device->state);
     this->device->state.SetRenderState(D3DRS_FOGENABLE, 0);
     this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
 
-    for (RenderCommand* command : this->topmostCustomBlendQueue) {
-      if (command) {
-        drawCommand(*command);
-      }
-    }
+    drawCommands(this->topmostCustomBlendQueue);
   }
 
   {
@@ -382,9 +442,7 @@ void CRendererDX12::DrawQueues() {
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
 
-    for (RenderCommand* command : this->customBlendQueue) {
-      drawCommand(*command);
-    }
+    drawCommands(this->customBlendQueue);
   }
 
   this->device->Mark("additive");

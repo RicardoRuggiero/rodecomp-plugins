@@ -8,16 +8,31 @@
 // index records the list's size, first and last node and its owning world, and is rebuilt from the list whenever any
 // of them differ. An actor's account id can also change in place (CGameActor::render.accountId); a found entry is
 // checked against the id asked for, and a miss is confirmed by the original walk, so the answer is always the one the
-// original would give: the first actor in list order with that id.
+// original would give: the first actor in list order with that id. A spawn burst changes the list before nearly every
+// lookup, so the index is an open-addressing table rebuilt in place: a rebuild allocates nothing once the table is
+// big enough.
+//
+// Also hooks CWorld::OnProcess, the per-frame update of every object in the world, and runs the same steps in the
+// same order without calling the original. For each object whose OnProcess says it is done, the original searches
+// CWorld::actors for it (RemoveActor, inlined) before deleting it: a hundred monsters casting at once end some 20,000
+// effect particles within a few frames, each one a walk of the whole actor list. Only that list's members can be
+// found there, so the detour first asks a sorted copy of the list's pointers (rebuilt when the list changed) and
+// walks the list only for an actor, exactly as the original does.
 #include "RoPlugin.h"
 
 #include "Contents/Actors/ActorEnums.h"
 #include "Contents/Actors/GameActor.h"
 #include "Contents/Jobs/JobId.h"
 #include "Contents/World/World.h"
+#include "Contents/World/WorldSpatialTree.h"
+#include "Contents/Actors/Skill.h"
+#include "Contents/Movies/BinkMovies.h"
+
+#include <algorithm>
+#include <intrin.h>
 
 #include <cstdint>
-#include <unordered_map>
+#include <vector>
 
 namespace {
   constexpr const char* kName = "ActorLookup";
@@ -27,12 +42,29 @@ namespace {
 
   constexpr bool Bit(std::uint32_t flags, int bit) { return (flags >> bit) & 1; }
 
+  struct Slot {
+    std::uint32_t aid;
+    CGameActor* actor;  // nullptr: empty
+  };
+
   struct Index {
     const CWorld* world = nullptr;
     std::size_t size = 0;
     const void* first = nullptr;
     const void* last = nullptr;
-    std::unordered_map<std::uint32_t, CGameActor*> byAid;
+    std::vector<Slot> slots;  // power of two, at least twice the actor count
+    std::uint32_t mask = 0;
+
+    static std::uint32_t Hash(std::uint32_t aid) { return aid * 0x9E3779B1u; }
+
+    CGameActor* Find(std::uint32_t aid) const {
+      if (slots.empty()) return nullptr;
+      for (std::uint32_t i = Hash(aid) & mask;; i = (i + 1) & mask) {
+        const Slot& slot = slots[i];
+        if (!slot.actor) return nullptr;
+        if (slot.aid == aid) return slot.actor;
+      }
+    }
   } g_index;
 
   bool Fresh(const CWorld& world) {
@@ -42,17 +74,52 @@ namespace {
     return g_index.world == &world && g_index.size == actors.size() && g_index.first == first && g_index.last == last;
   }
 
+  void Insert(std::uint32_t aid, CGameActor* actor) {
+    for (std::uint32_t i = Index::Hash(aid) & g_index.mask;; i = (i + 1) & g_index.mask) {
+      Slot& slot = g_index.slots[i];
+      if (!slot.actor) {
+        slot = {aid, actor};
+        return;
+      }
+      if (slot.aid == aid) return;  // keeps the first in list order
+    }
+  }
+
+  void Rebuild(const CWorld& world);
+
+  // A spawn appends to the list: when the front is unchanged and the old back is still followed only by new nodes,
+  // index just those. Anything else (an erase, an insert elsewhere) rebuilds.
+  void Refresh(const CWorld& world) {
+    const auto& actors = world.actors;
+    if (g_index.world == &world && g_index.size != 0 && actors.size() > g_index.size && !actors.empty() &&
+        static_cast<const void*>(&actors.front()) == g_index.first && (actors.size() * 2) <= g_index.slots.size()) {
+      std::size_t added = actors.size() - g_index.size;
+      auto it = actors.end();
+      for (std::size_t n = 0; n < added; ++n) --it;
+      auto before = it;
+      --before;
+      if (static_cast<const void*>(&*before) == g_index.last) {
+        for (; it != actors.end(); ++it) Insert((*it)->render.accountId, *it);
+        g_index.size = actors.size();
+        g_index.last = static_cast<const void*>(&actors.back());
+        return;
+      }
+    }
+    Rebuild(world);
+  }
+
   void Rebuild(const CWorld& world) {
     const auto& actors = world.actors;
     g_index.world = &world;
     g_index.size = actors.size();
     g_index.first = actors.empty() ? nullptr : static_cast<const void*>(&actors.front());
     g_index.last = actors.empty() ? nullptr : static_cast<const void*>(&actors.back());
-    g_index.byAid.clear();
-    g_index.byAid.reserve(actors.size() * 2);
-    for (CGameActor* actor : actors) {
-      g_index.byAid.emplace(actor->render.accountId, actor);  // emplace keeps the first in list order
-    }
+    std::size_t capacity = 64;
+    while (capacity < actors.size() * 2) capacity *= 2;
+    if (g_index.slots.size() < capacity) g_index.slots.resize(capacity);
+    std::fill(g_index.slots.begin(), g_index.slots.end(), Slot{});
+    g_index.mask = static_cast<std::uint32_t>(g_index.slots.size() - 1);
+    for (CGameActor* actor : actors) Insert(actor->render.accountId, actor);
   }
 
   // CGameActor::GetEffectiveJob, called many times per actor each frame (SetRenderInfo alone calls it 18 times), asks
@@ -141,14 +208,107 @@ namespace {
     }
   };
 
+  void (CWorld::*g_onProcess)();
+
+  // The pointers in CWorld::actors, sorted, for "is this object an actor": rebuilt when the list changed.
+  struct Members {
+    const CWorld* world = nullptr;
+    std::size_t size = 0;
+    const void* first = nullptr;
+    const void* last = nullptr;
+    std::vector<const CGameObject*> sorted;
+  } g_members;
+
+  bool IsListedActor(const CWorld& world, const CGameObject* object) {
+    const auto& actors = world.actors;
+    const void* first = actors.empty() ? nullptr : static_cast<const void*>(&actors.front());
+    const void* last = actors.empty() ? nullptr : static_cast<const void*>(&actors.back());
+    if (g_members.world != &world || g_members.size != actors.size() || g_members.first != first || g_members.last != last) {
+      g_members.world = &world;
+      g_members.size = actors.size();
+      g_members.first = first;
+      g_members.last = last;
+      g_members.sorted.assign(actors.begin(), actors.end());
+      std::sort(g_members.sorted.begin(), g_members.sorted.end());
+    }
+    return std::binary_search(g_members.sorted.begin(), g_members.sorted.end(), object);
+  }
+
+  struct WorldProcessHook : CWorld {
+    // CWorld::OnProcess, step for step; RemoveActor's walk is skipped for an object that is not in the list.
+    void OnProcessDetour() {
+      if (this->movies != nullptr) {
+        this->movies->Update();
+      }
+
+      const int ready = this->pending;
+      if (ready != 0) {
+        const int end = this->published + ready;
+        WorldSpatialTree& root = this->spatial;
+        while (this->published < end) {
+          root.InsertModel(this->models[this->published], 0);
+          _InterlockedDecrement(&this->pending);
+          ++this->published;
+        }
+      }
+
+      auto objectEntry = this->objects.begin();
+      while (objectEntry != this->objects.end()) {
+        if (!(*objectEntry)->OnProcess()) {
+          CGameObject* object = *objectEntry;
+          if (IsListedActor(*this, object)) {
+            auto it = std::find(this->actors.begin(), this->actors.end(), object);
+            if (it != this->actors.end()) {
+              this->RemovePcPos((*it)->render.accountId, true);
+              this->RemovePcPosForMove((*it)->render.accountId, true);
+              this->actors.erase(it);
+            }
+          }
+          delete object;
+          objectEntry = this->objects.erase(objectEntry);
+        } else {
+          ++objectEntry;
+        }
+      }
+
+      for (auto idEntry = this->pendingActorIds.begin(); idEntry != this->pendingActorIds.end(); ++idEntry) {
+        std::uint32_t aid = *idEntry;
+        auto skillEntry = std::find_if(this->skills.begin(), this->skills.end(), [aid](CSkill* entry) {
+          return entry->skillAid == aid;
+        });
+        if (skillEntry == this->skills.end()) {
+          continue;
+        }
+        CSkill* skill = *skillEntry;
+        if (skill == nullptr) {
+          continue;
+        }
+        skill->SendMsg(nullptr, AM_DISAPPEAR, 0, 0, 0, 0, 0, 0);
+        if (skill->HasPendingDamage() == true) {
+          if (std::find(this->pendingActorIds.begin(), this->pendingActorIds.end(), aid) == this->pendingActorIds.end()) {
+            this->pendingActorIds.push_back(aid);
+          }
+        } else {
+          for (auto entry = this->objects.begin(); entry != this->objects.end(); ++entry) {
+            if (*entry == skill) {
+              delete skill;
+              this->objects.erase(entry);
+              break;
+            }
+          }
+          this->skills.erase(skillEntry);
+        }
+      }
+    }
+  };
+
   struct WorldHook : CWorld {
     CGameActor* GetGameActorByAIDDetour(std::uint32_t aid) const {
       if (!Fresh(*this)) {
-        Rebuild(*this);
+        Refresh(*this);
       }
-      const auto found = g_index.byAid.find(aid);
-      if (found != g_index.byAid.end() && found->second->render.accountId == aid) {
-        return found->second;
+      if (CGameActor* found = g_index.Find(aid); found && found->render.accountId == aid) {
+        return found;
       }
       // Not indexed under this id (absent, or an id changed in place): the original's answer, and a fresh index.
       CGameActor* actor = (this->*g_original)(aid);
@@ -162,5 +322,6 @@ namespace {
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   return ro::Hook(host, &CWorld::GetGameActorByAID, &WorldHook::GetGameActorByAIDDetour, g_original, kName) &&
+         ro::Hook(host, &CWorld::OnProcess, &WorldProcessHook::OnProcessDetour, g_onProcess, kName) &&
          ro::Hook(host, &CGameActor::GetEffectiveJob, &ActorHook::GetEffectiveJobDetour, g_effectiveJob, kName);
 }

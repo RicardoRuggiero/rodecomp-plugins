@@ -17,7 +17,12 @@
 namespace {
   constexpr DXGI_FORMAT colorFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
   constexpr DXGI_FORMAT depthFormat = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
-  constexpr UINT cpuSrvCapacity = 8192;
+  constexpr UINT cpuSrvCapacity = 16384;
+  constexpr UINT kReserveSize = 32;  // text balloons over characters
+  constexpr std::size_t kReserveCount = 4096;  // 16 MB; a hundred monsters casting at once need about 3000
+  bool IsReserveTexture(const GpuResource& texture) {
+    return texture.width == kReserveSize && texture.height == kReserveSize && texture.rtv == UINT(-1);
+  }
   constexpr UINT rtvCapacity = 1024;
   constexpr UINT gpuSrvPerFrame = 8192;
   constexpr UINT64 uploadPageSize = 4u << 20;
@@ -751,6 +756,7 @@ void DeviceDX12::Close() {
   for (GpuResource& buffer : m_backBuffers) buffer = GpuResource();
   for (Frame& frame : m_frames) frame = Frame();
   m_texturePool.clear();
+  m_texturePoolBytes = 0;
   m_freeSrv.clear();
   m_freeRtv.clear();
   m_nextSrv = m_nextRtv = m_gpuSrvUsed = 0;
@@ -1059,19 +1065,43 @@ bool DeviceDX12::BeginRecording() {
   for (UploadPage& page : frame.pages) {
     page.used = 0;
   }
+  if (!frame.retired.empty()) m_reserveTaken = true;  // a burst releases them by the hundred: not a time to create more
   for (GpuResource& texture : frame.retired) {
-    if (texture.srv != UINT(-1)) m_texturePool.push_back(std::move(texture));
+    if (texture.srv != UINT(-1)) {
+      m_texturePoolBytes += UINT64(texture.width) * texture.height * 4;
+      m_texturePool.push_back(std::move(texture));
+    }
   }
   frame.retired.clear();
-  // Bounded: past this many idle textures the oldest are really released.
-  constexpr std::size_t poolLimit = 256;
-  if (m_texturePool.size() > poolLimit) {
-    const std::size_t excess = m_texturePool.size() - poolLimit;
-    for (std::size_t i = 0; i < excess; ++i) {
-      FreeTextureDescriptors(m_texturePool[i]);
+  // Bounded by memory, not count: a burst of balloons and names releases about a thousand small textures in one
+  // frame and asks for as many right after, so a count limit would destroy and recreate most of them. Past this
+  // much idle texture memory (or past what the descriptor heap can spare), the oldest are really released.
+  constexpr UINT64 poolBytes = 64ull << 20;  // besides the balloon reserve (FillTextureReserve), 4 MB
+  constexpr std::size_t poolCount = cpuSrvCapacity / 2;
+  // The oldest go first. The newest kReserveCount 32x32 textures are the balloon reserve and stay: that is the size
+  // released by the thousand, so keeping them is what stops a burst from creating them again.
+  std::size_t reserveLeft = 0;
+  for (const GpuResource& texture : m_texturePool) reserveLeft += IsReserveTexture(texture);
+  reserveLeft = reserveLeft > kReserveCount ? reserveLeft - kReserveCount : 0;  // how many old 32x32 may go
+  UINT64 bytes = m_texturePoolBytes;
+  std::size_t count = m_texturePool.size();
+  auto keep = m_texturePool.begin();
+  for (auto it = m_texturePool.begin(); it != m_texturePool.end(); ++it) {
+    const bool reserve = IsReserveTexture(*it);
+    const bool overLimit = bytes > poolBytes + kReserveCount * kReserveSize * kReserveSize * 4 || count > poolCount;
+    if ((reserve && reserveLeft > 0) || (!reserve && overLimit)) {
+      if (reserve) --reserveLeft;
+      bytes -= UINT64(it->width) * it->height * 4;
+      --count;
+      FreeTextureDescriptors(*it);
+      continue;
     }
-    m_texturePool.erase(m_texturePool.begin(), m_texturePool.begin() + excess);
+    if (keep != it) *keep = std::move(*it);
+    ++keep;
   }
+  m_texturePool.erase(keep, m_texturePool.end());
+  m_texturePoolBytes = bytes;
+  FillTextureReserve();
   m_gpuSrvUsed = 0;
   m_tableTextures[0] = m_tableTextures[1] = nullptr;
   m_targetBound = false;
@@ -1366,7 +1396,22 @@ void DeviceDX12::CollectGpuTimes(UINT frame) {
     QueryPerformanceFrequency(&frequency);
     LogDX12("%s; CPU in Present %.3f ms, uncapped %d, tearing %d", line,
             double(timer.presentTicks) * 1000.0 / double(frequency.QuadPart) / timer.frames, m_uncapped ? 1 : 0, m_swapChainFlags ? 1 : 0);
-    *m_gpuTimer = GpuTimer{timer.heap, timer.readback, {}, {}, timer.frequency, {}, {}, 0, now, 0};
+    LogDX12("RendererDX12: textures: %u created (%.1f ms), %u reused, %u released, %zu pooled", timer.texturesCreated,
+            timer.createMs, timer.texturesReused, timer.texturesReleased, m_texturePool.size());
+    const std::size_t* q = timer.queueMax;
+    LogDX12("RendererDX12: largest queues: opaque %zu, depthAlpha %zu, alphaTested %zu, noDepthAlpha %zu, alpha %zu, "
+            "secondaryAlpha %zu, depthAdditive %zu, additive %zu, noDepthAdditive %zu, customBlend %zu, topmostAlpha %zu, "
+            "highAlphaRef %zu, noDepthCustom %zu",
+            q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], q[10], q[11], q[12]);
+    for (const auto& [size, count] : timer.createdSizes) {
+      if (count >= 5) LogDX12("RendererDX12:   created %ux%u x%u", size >> 16, size & 0xFFFF, count);
+    }
+    GpuTimer fresh;
+    fresh.heap = timer.heap;
+    fresh.readback = timer.readback;
+    fresh.frequency = timer.frequency;
+    fresh.lastLog = now;
+    *m_gpuTimer = std::move(fresh);
   }
   Mark("frame start");
 }
@@ -1880,9 +1925,54 @@ UINT DeviceDX12::AllocateDescriptor(std::vector<UINT>& free, UINT& next, UINT ca
   return next < capacity ? next++ : UINT(-1);
 }
 
+// Text balloons over characters (a skill name, a chat line) are 32x32 surfaces the game creates and destroys by the
+// hundred when a crowd casts at once, each a new texture on the main thread. The pool keeps a reserve of them, made
+// a few per frame while the game is calm, so a burst takes ready ones instead of creating a thousand at once.
+void DeviceDX12::FillTextureReserve() {
+  constexpr std::size_t perFrame = 4;
+  // Topped up only while the game is calm: not within a second of a frame that took from the pool or released
+  // textures (a burst), when a texture creation would only add to an already long frame.
+  const ULONGLONG now = GetTickCount64();
+  if (m_reserveTaken) {
+    m_reserveTaken = false;
+    m_reserveBusyUntil = now + 1000;
+    return;
+  }
+  if (now < m_reserveBusyUntil) return;
+  std::size_t have = 0;
+  for (const GpuResource& texture : m_texturePool) have += IsReserveTexture(texture);
+  for (std::size_t made = 0; made < perFrame && have < kReserveCount; ++made, ++have) {
+    GpuResource texture;
+    if (!CreateTextureResource(kReserveSize, kReserveSize, false, texture)) return;
+    m_texturePoolBytes += UINT64(kReserveSize) * kReserveSize * 4;
+    m_texturePool.insert(m_texturePool.begin(), std::move(texture));  // the oldest end: used after the released ones
+  }
+}
+
 bool DeviceDX12::CreateTexture(UINT textureWidth, UINT textureHeight, bool renderTarget, GpuResource& output) {
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return false;
+  if (&output != &m_scene) {
+    // Newest first: a pooled texture keeps its views; its contents are rewritten before use (Commit, render).
+    for (auto it = m_texturePool.rbegin(); it != m_texturePool.rend(); ++it) {
+      if (it->width == textureWidth && it->height == textureHeight && (it->rtv != UINT(-1)) == renderTarget) {
+        m_texturePoolBytes -= UINT64(it->width) * it->height * 4;
+        output = std::move(*it);
+        m_texturePool.erase(std::next(it).base());
+        if (m_gpuTimer) ++m_gpuTimer->texturesReused;
+        m_reserveTaken = true;
+        return true;
+      }
+    }
+  }
+  if (m_gpuTimer) {
+    ++m_gpuTimer->texturesCreated;
+    ++m_gpuTimer->createdSizes[(textureWidth << 16) | textureHeight];
+  }
+  return CreateTextureResource(textureWidth, textureHeight, renderTarget, output);
+}
+
+bool DeviceDX12::CreateTextureResource(UINT textureWidth, UINT textureHeight, bool renderTarget, GpuResource& output) {
   D3D12_HEAP_PROPERTIES defaultHeap = HeapProperties(D3D12_HEAP_TYPE_DEFAULT);
   D3D12_RESOURCE_DESC desc = TextureDesc(textureWidth, textureHeight, colorFormat,
                                          renderTarget ? D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET : D3D12_RESOURCE_FLAG_NONE);
@@ -1890,20 +1980,18 @@ bool DeviceDX12::CreateTexture(UINT textureWidth, UINT textureHeight, bool rende
   D3D12_CLEAR_VALUE clear = {};
   clear.Format = colorFormat;
   if (&output == &m_scene) clear.Color[3] = 1.0f;
-  if (&output != &m_scene) {
-    // Newest first: a pooled texture keeps its views; its contents are rewritten before use (Commit, render).
-    for (auto it = m_texturePool.rbegin(); it != m_texturePool.rend(); ++it) {
-      if (it->width == textureWidth && it->height == textureHeight && (it->rtv != UINT(-1)) == renderTarget) {
-        output = std::move(*it);
-        m_texturePool.erase(std::next(it).base());
-        return true;
-      }
-    }
-  }
+  LARGE_INTEGER createStart = {}, createEnd = {};
+  if (m_gpuTimer) QueryPerformanceCounter(&createStart);
   ComPtr<ID3D12Resource> resource;
   if (FAILED(m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON,
                                                renderTarget ? &clear : nullptr, IID_PPV_ARGS(&resource)))) {
     return false;
+  }
+  if (m_gpuTimer) {
+    QueryPerformanceCounter(&createEnd);
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    m_gpuTimer->createMs += double(createEnd.QuadPart - createStart.QuadPart) * 1000.0 / double(frequency.QuadPart);
   }
 
   const UINT srv = AllocateDescriptor(m_freeSrv, m_nextSrv, cpuSrvCapacity);
@@ -1948,6 +2036,7 @@ void DeviceDX12::ReleaseTexture(GpuResource& texture) {
     texture.srv = texture.rtv = UINT(-1);
   }
   if (texture.resource) {
+    if (m_gpuTimer) ++m_gpuTimer->texturesReleased;
     // Kept with its views until the GPU is done with this frame, then pooled (BeginRecording).
     m_frames[m_frame].retired.push_back(std::move(texture));
   } else {
