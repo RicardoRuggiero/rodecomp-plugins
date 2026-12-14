@@ -29,6 +29,9 @@ FixWheelZoom.description=Faz cada giro da roda do mouse aproximar ou afastar a c
 # FreeIndoorCamera
 FreeIndoorCamera.description=Ignora o indoorRswTable.txt: os mapas listados nele recebem a câmera de mapa aberto (rotação livre, zoom e inclinação de mapa aberto) em vez da câmera fixa de interiores.
 
+# TerrainPickCache
+TerrainPickCache.description=Encontra a célula do mapa sob o mouse uma única vez e a reutiliza enquanto o mouse e a câmera estão parados, em vez de procurar no terreno de novo duas vezes por quadro. O cursor e os cliques funcionam igual.
+
 # ThirdPerson
 ThirdPerson.description=Uma câmera em terceira pessoa atrás do seu personagem, como na maioria dos jogos online 3D: segure o botão direito do mouse para girar a câmera, ande com as teclas na posição W A S D (Z Q S D no AZERTY) e use a roda do mouse para o zoom. Clicar funciona como sempre.
 ThirdPerson.Sensitivity.label=Sensibilidade do mouse

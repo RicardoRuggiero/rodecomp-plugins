@@ -193,6 +193,7 @@ private:
   // destroying a committed resource goes to the kernel, and the interface makes and drops textures every frame.
   std::vector<GpuResource> m_texturePool;
   UINT64 m_texturePoolBytes = 0;
+  std::size_t m_reserveInPool = 0;  // 32x32 textures in m_texturePool (IsReserveTexture), kept as it changes
   bool m_reserveTaken = false;  // a texture came from or went to the pool since the last FillTextureReserve
   ULONGLONG m_reserveBusyUntil = 0;
   void FreeTextureDescriptors(const GpuResource& texture);
@@ -309,6 +310,8 @@ private:
   CONDITION_VARIABLE m_queueWake = CONDITION_VARIABLE_INIT;  // a chunk was published, or stop
   CONDITION_VARIABLE m_idleWake = CONDITION_VARIABLE_INIT;   // m_outstanding reached 0
   UINT m_outstanding = 0;              // published chunks the worker has not finished (under m_queueLock)
+  UINT64 m_submittedFence = 0;         // the last fence value the worker signalled on the queue (under m_queueLock)
+  void WaitSubmitted(UINT64 value);
   bool m_stop = false;                 // (under m_queueLock)
   HRESULT m_workerError = S_OK;        // the first failure of the worker (under m_queueLock); it then runs nothing more
   const char* m_workerWhere = nullptr;

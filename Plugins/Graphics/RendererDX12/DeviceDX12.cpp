@@ -757,6 +757,7 @@ void DeviceDX12::Close() {
   for (Frame& frame : m_frames) frame = Frame();
   m_texturePool.clear();
   m_texturePoolBytes = 0;
+  m_reserveInPool = 0;
   m_freeSrv.clear();
   m_freeRtv.clear();
   m_nextSrv = m_nextRtv = m_gpuSrvUsed = 0;
@@ -1069,6 +1070,7 @@ bool DeviceDX12::BeginRecording() {
   for (GpuResource& texture : frame.retired) {
     if (texture.srv != UINT(-1)) {
       m_texturePoolBytes += UINT64(texture.width) * texture.height * 4;
+      m_reserveInPool += IsReserveTexture(texture);
       m_texturePool.push_back(std::move(texture));
     }
   }
@@ -1080,27 +1082,30 @@ bool DeviceDX12::BeginRecording() {
   constexpr std::size_t poolCount = cpuSrvCapacity / 2;
   // The oldest go first. The newest kReserveCount 32x32 textures are the balloon reserve and stay: that is the size
   // released by the thousand, so keeping them is what stops a burst from creating them again.
-  std::size_t reserveLeft = 0;
-  for (const GpuResource& texture : m_texturePool) reserveLeft += IsReserveTexture(texture);
-  reserveLeft = reserveLeft > kReserveCount ? reserveLeft - kReserveCount : 0;  // how many old 32x32 may go
+  std::size_t reserveLeft = m_reserveInPool > kReserveCount ? m_reserveInPool - kReserveCount : 0;  // old 32x32 that may go
   UINT64 bytes = m_texturePoolBytes;
   std::size_t count = m_texturePool.size();
-  auto keep = m_texturePool.begin();
-  for (auto it = m_texturePool.begin(); it != m_texturePool.end(); ++it) {
-    const bool reserve = IsReserveTexture(*it);
-    const bool overLimit = bytes > poolBytes + kReserveCount * kReserveSize * kReserveSize * 4 || count > poolCount;
-    if ((reserve && reserveLeft > 0) || (!reserve && overLimit)) {
-      if (reserve) --reserveLeft;
-      bytes -= UINT64(it->width) * it->height * 4;
-      --count;
-      FreeTextureDescriptors(*it);
-      continue;
+  const auto overLimit = [&] {
+    return bytes > poolBytes + kReserveCount * kReserveSize * kReserveSize * 4 || count > poolCount;
+  };
+  // The pool holds thousands of textures: it is walked only when one of them has to go.
+  if (reserveLeft > 0 || overLimit()) {
+    auto keep = m_texturePool.begin();
+    for (auto it = m_texturePool.begin(); it != m_texturePool.end(); ++it) {
+      const bool reserve = IsReserveTexture(*it);
+      if ((reserve && reserveLeft > 0) || (!reserve && overLimit())) {
+        if (reserve) --reserveLeft, --m_reserveInPool;
+        bytes -= UINT64(it->width) * it->height * 4;
+        --count;
+        FreeTextureDescriptors(*it);
+        continue;
+      }
+      if (keep != it) *keep = std::move(*it);
+      ++keep;
     }
-    if (keep != it) *keep = std::move(*it);
-    ++keep;
+    m_texturePool.erase(keep, m_texturePool.end());
+    m_texturePoolBytes = bytes;
   }
-  m_texturePool.erase(keep, m_texturePool.end());
-  m_texturePoolBytes = bytes;
   FillTextureReserve();
   m_gpuSrvUsed = 0;
   m_tableTextures[0] = m_tableTextures[1] = nullptr;
@@ -1155,8 +1160,9 @@ bool DeviceDX12::WaitForFence(UINT64 value) {
   if (m_lost) return false;
   UINT64 done = m_fence->GetCompletedValue();
   if (done < value) {
-    // The worker may not have signalled it yet, or have failed before: then it never will.
-    WaitIdle();
+    // The worker may not have signalled it yet, or have failed before: then it never will. Only that signal is
+    // waited for, not the jobs queued after it (the frame just submitted and its Present).
+    WaitSubmitted(value);
     if (!CheckWorker()) return false;
     if (!CheckGpu("arming the GPU fence", m_fence->SetEventOnCompletion(value, m_fenceEvent))) return false;
     for (;;) {
@@ -1245,6 +1251,14 @@ void DeviceDX12::Publish() {
   WakeConditionVariable(&m_queueWake);
 }
 
+void DeviceDX12::WaitSubmitted(UINT64 value) {
+  AcquireSRWLockExclusive(&m_queueLock);
+  while (m_submittedFence < value && SUCCEEDED(m_workerError) && m_outstanding != 0) {
+    SleepConditionVariableSRW(&m_idleWake, &m_queueLock, INFINITE, 0);
+  }
+  ReleaseSRWLockExclusive(&m_queueLock);
+}
+
 void DeviceDX12::WaitIdle() {
   AcquireSRWLockExclusive(&m_queueLock);
   while (m_outstanding != 0) SleepConditionVariableSRW(&m_idleWake, &m_queueLock, INFINITE, 0);
@@ -1308,7 +1322,15 @@ void DeviceDX12::RunJob(const Job& job) {
     ID3D12CommandList* lists[] = {job.list};
     m_queue->ExecuteCommandLists(1, lists);
     hr = m_queue->Signal(m_fence.Get(), job.fence);
-    if (FAILED(hr)) where = "signalling the GPU fence";
+    if (FAILED(hr)) {
+      where = "signalling the GPU fence";
+    } else {
+      // Before Present: the main thread waiting for this fence (WaitForFence) can arm its event now.
+      AcquireSRWLockExclusive(&m_queueLock);
+      m_submittedFence = job.fence;
+      ReleaseSRWLockExclusive(&m_queueLock);
+      WakeAllConditionVariable(&m_idleWake);
+    }
   }
   if (SUCCEEDED(hr) && job.present) {
     // ALLOW_TEARING is only valid with sync interval 0 and not in exclusive fullscreen (this renderer never enters it).
@@ -1939,12 +1961,11 @@ void DeviceDX12::FillTextureReserve() {
     return;
   }
   if (now < m_reserveBusyUntil) return;
-  std::size_t have = 0;
-  for (const GpuResource& texture : m_texturePool) have += IsReserveTexture(texture);
-  for (std::size_t made = 0; made < perFrame && have < kReserveCount; ++made, ++have) {
+  for (std::size_t made = 0; made < perFrame && m_reserveInPool < kReserveCount; ++made) {
     GpuResource texture;
     if (!CreateTextureResource(kReserveSize, kReserveSize, false, texture)) return;
     m_texturePoolBytes += UINT64(kReserveSize) * kReserveSize * 4;
+    ++m_reserveInPool;
     m_texturePool.insert(m_texturePool.begin(), std::move(texture));  // the oldest end: used after the released ones
   }
 }
@@ -1957,6 +1978,7 @@ bool DeviceDX12::CreateTexture(UINT textureWidth, UINT textureHeight, bool rende
     for (auto it = m_texturePool.rbegin(); it != m_texturePool.rend(); ++it) {
       if (it->width == textureWidth && it->height == textureHeight && (it->rtv != UINT(-1)) == renderTarget) {
         m_texturePoolBytes -= UINT64(it->width) * it->height * 4;
+        m_reserveInPool -= IsReserveTexture(*it);
         output = std::move(*it);
         m_texturePool.erase(std::next(it).base());
         if (m_gpuTimer) ++m_gpuTimer->texturesReused;
