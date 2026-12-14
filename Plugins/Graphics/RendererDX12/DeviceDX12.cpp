@@ -504,14 +504,16 @@ void DeviceStateDX12::End() {
 }
 
 void DeviceStateDX12::SetRenderState(D3DRENDERSTATETYPE state, DWORD value) {
-  if (static_cast<UINT>(state) < 210) {
+  if (static_cast<UINT>(state) < 210 && render[state] != value) {
     render[state] = value;
+    ++version;
   }
 }
 
 void DeviceStateDX12::SetSamplerState(UINT stage, D3DSAMPLERSTATETYPE state, DWORD value) {
-  if (stage < 2 && static_cast<UINT>(state) < 14) {
+  if (stage < 2 && static_cast<UINT>(state) < 14 && sampler[stage][state] != value) {
     sampler[stage][state] = value;
+    ++version;
   }
 }
 
@@ -522,8 +524,9 @@ void DeviceStateDX12::SetTexture(UINT stage, CTextureDX12* texture) {
 }
 
 void DeviceStateDX12::SetTextureStageState(UINT stage, D3DTEXTURESTAGESTATETYPE state, DWORD value) {
-  if (stage < 2 && static_cast<UINT>(state) < 33) {
+  if (stage < 2 && static_cast<UINT>(state) < 33 && textureStage[stage][state] != value) {
     textureStage[stage][state] = value;
+    ++version;
   }
 }
 
@@ -537,6 +540,7 @@ ScopedDeviceStateDX12::~ScopedDeviceStateDX12() {
   std::memcpy(m_state->render, m_render, sizeof(m_render));
   std::memcpy(m_state->textureStage, m_textureStage, sizeof(m_textureStage));
   std::memcpy(m_state->sampler, m_sampler, sizeof(m_sampler));
+  ++m_state->version;
 }
 
 DeviceDX12::~DeviceDX12() {
@@ -744,6 +748,8 @@ void DeviceDX12::Close() {
 
   StopWorker();
   m_pipelines.clear();
+  m_lastPipelineKey = ~0u;
+  m_lastPipeline = nullptr;
   m_pixelShader.Reset();
   m_vertexShaderLightmapped.Reset();
   m_vertexShader.Reset();
@@ -1382,11 +1388,11 @@ void DeviceDX12::RunJob(const Job& job) {
     break;
   case JobKind::Close:
     hr = job.list->Close();
-    if (SUCCEEDED(hr)) m_pendingLists.push_back(job.list);
+    if (SUCCEEDED(hr)) ExecutePending(job.list);
     where = "closing the command list";
     break;
   case JobKind::Append:
-    m_pendingLists.push_back(job.list);
+    ExecutePending(job.list);
     return;
   case JobKind::Submit:
     break;
@@ -1402,14 +1408,11 @@ void DeviceDX12::RunJob(const Job& job) {
   }
   if (job.list) {
     hr = job.list->Close();
-    if (SUCCEEDED(hr)) m_pendingLists.push_back(job.list);
+    if (SUCCEEDED(hr)) ExecutePending(job.list);
   }
   if (FAILED(hr)) {
     where = "closing the command list";
   } else {
-    // The frame's lists in one call, in recording order: resource states carry from one to the next.
-    m_queue->ExecuteCommandLists(UINT(m_pendingLists.size()), m_pendingLists.data());
-    m_pendingLists.clear();
     hr = m_queue->Signal(m_fence.Get(), job.fence);
     if (FAILED(hr)) {
       where = "signalling the GPU fence";
@@ -1440,6 +1443,12 @@ void DeviceDX12::RunJob(const Job& job) {
   }
 }
 
+// Each list goes to the GPU as soon as it is closed, in recording order (resource states carry from one to the next):
+// the GPU starts on the frame while the rest of it is still recorded, instead of waiting for Submit.
+void DeviceDX12::ExecutePending(ID3D12CommandList* list) {
+  m_queue->ExecuteCommandLists(1, &list);
+}
+
 void DeviceDX12::StopWorker() {
   if (m_worker) {
     AcquireSRWLockExclusive(&m_queueLock);
@@ -1456,7 +1465,6 @@ void DeviceDX12::StopWorker() {
   m_published.clear();
   m_publishedHead = 0;
   m_outstanding = 0;
-  m_pendingLists.clear();
   m_chunk = nullptr;
   m_direct = false;
   m_callbackOpen = false;
@@ -1747,9 +1755,25 @@ void DeviceDX12::Draw(D3DPRIMITIVETYPE type, UINT primitiveCount, const void* ve
     count = std::min(count, indexCount);
   }
 
-  const DWORD* rs = state.render;
   const bool textureTarget = m_target != nullptr;
-  std::uint32_t key = (topologyType << keyTopologyShift) | ((rs[D3DRS_CULLMODE] & 3) << keyCullShift);
+  const GpuResource& target = textureTarget ? *m_target : m_scene;
+  DerivedState& derived = m_derived;
+  if (derived.version != state.version || derived.target != &target || derived.lightmapped != lightmapped ||
+      derived.targetWidth != target.width || derived.targetHeight != target.height) {
+    derived.version = state.version;
+    derived.target = &target;
+    derived.targetWidth = target.width;
+    derived.targetHeight = target.height;
+    derived.lightmapped = lightmapped;
+    DeriveState(derived, target, textureTarget, lightmapped);
+  }
+  DrawRaw(topology, count, vertices, vertexCount, stride, indices, derived.key | (topologyType << keyTopologyShift), derived.constants,
+          Bound(0), Bound(1));
+}
+
+void DeviceDX12::DeriveState(DerivedState& derived, const GpuResource& target, bool textureTarget, bool lightmapped) {
+  const DWORD* rs = state.render;
+  std::uint32_t key = (rs[D3DRS_CULLMODE] & 3) << keyCullShift;
   if (rs[D3DRS_ALPHABLENDENABLE]) {
     key |= keyBlend | ((rs[D3DRS_SRCBLEND] & 15) << keySrcShift) | ((rs[D3DRS_DESTBLEND] & 15) << keyDstShift) | ((rs[D3DRS_BLENDOP] & 7) << keyOpShift);
   }
@@ -1761,9 +1785,9 @@ void DeviceDX12::Draw(D3DPRIMITIVETYPE type, UINT primitiveCount, const void* ve
   }
   if (lightmapped) key |= keyLightmapped;
   if (textureTarget) key |= keyTextureTarget;
+  derived.key = key;
 
-  const GpuResource& target = textureTarget ? *m_target : m_scene;
-  DrawConstants constants;
+  DrawConstants& constants = derived.constants;
   constants.targetWidth = float(target.width);
   constants.targetHeight = float(target.height);
   for (UINT stage = 0; stage < 2; ++stage) {
@@ -1785,16 +1809,22 @@ void DeviceDX12::Draw(D3DPRIMITIVETYPE type, UINT primitiveCount, const void* ve
   constants.fog = ((rs[D3DRS_FOGENABLE] && rs[D3DRS_FOGTABLEMODE] == D3DFOG_NONE) ? 1u : 0u) | (rs[D3DRS_SPECULARENABLE] ? 2u : 0u);
   constants.fogColor = rs[D3DRS_FOGCOLOR];
   constants.textureFactor = rs[D3DRS_TEXTUREFACTOR];
-
-  DrawRaw(topology, count, vertices, vertexCount, stride, indices, key, constants, Bound(0), Bound(1));
 }
 
 void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void* vertices, UINT vertexCount, UINT stride,
                          const std::uint16_t* indices, std::uint32_t key, const DrawConstants& constants, GpuResource* texture0,
                          GpuResource* texture1) {
-  ID3D12PipelineState* pipeline = Pipeline(key);
-  if (!pipeline) {
-    return;
+  // Consecutive draws mostly share their pipeline: the last one found is kept instead of hashing the key again.
+  ID3D12PipelineState* pipeline;
+  if (key == m_lastPipelineKey) {
+    pipeline = m_lastPipeline;
+  } else {
+    pipeline = Pipeline(key);
+    if (!pipeline) {
+      return;
+    }
+    m_lastPipelineKey = key;
+    m_lastPipeline = pipeline;
   }
   Rebind();
 

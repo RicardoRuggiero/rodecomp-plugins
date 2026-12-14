@@ -79,6 +79,11 @@ namespace enhanced {
       std::vector<vector3d> scratch;
       std::vector<Card> cards;
       ShadowCasters casters;
+      // What casters.fixedBatches was chosen for: the same models near the same point within the same radius give the
+      // same batches, so they are chosen, sorted and merged again only when one of these changes.
+      unsigned batchesRevision = ~0u;
+      float batchesTarget[2] = {};
+      float batchesRadius = 0.0f;
       ShadowView view{};
       bool gathering = false;  // between BeginShadowFrame and FinishShadowFrame, with the shadows turned on
       bool ready = false;      // casters and view are this frame's, not drawn yet
@@ -187,12 +192,18 @@ namespace enhanced {
       ++s.casters.fixedRevision;
     }
 
+    bool GroundUsable(const GroundGeometry& ground) {
+      return ground.width > 0 && ground.cellSize > 0.0f && ground.cells.size() == static_cast<std::size_t>(ground.width) * ground.height;
+    }
+
     // The height of the drawn ground at (x, z), from the cell's four corner heights; `fallback` outside the map.
+    // The ground must be GroundUsable.
     float GroundHeight(const GroundGeometry& ground, float x, float z, float fallback) {
-      if (ground.width <= 0 || ground.cellSize <= 0.0f || ground.cells.size() != static_cast<std::size_t>(ground.width) * ground.height) return fallback;
       const float fx = x / ground.cellSize + static_cast<float>(ground.width / 2), fz = z / ground.cellSize + static_cast<float>(ground.height / 2);
-      const int column = static_cast<int>(std::floor(fx)), row = static_cast<int>(std::floor(fz));
-      if (column < 0 || row < 0 || column >= ground.width || row >= ground.height) return fallback;
+      // Left of or above the map is outside it; inside, truncation is the floor.
+      if (!(fx >= 0.0f) || !(fz >= 0.0f)) return fallback;
+      const int column = static_cast<int>(fx), row = static_cast<int>(fz);
+      if (column >= ground.width || row >= ground.height) return fallback;
       const GroundCell& cell = ground.cells[static_cast<std::size_t>(row) * ground.width + column];
       if (!cell.top) return fallback;
       const float u = fx - static_cast<float>(column), v = fz - static_cast<float>(row);
@@ -228,6 +239,11 @@ namespace enhanced {
         acrossZ /= acrossLength;
       }
       std::vector<ShadowReceiverVertex>& receivers = s.casters.receivers;
+      const bool usable = GroundUsable(ground);
+      const auto height = [&](float x, float z, float fallback) { return usable ? GroundHeight(ground, x, z, fallback) : fallback; };
+      // An actor's layers share its point, and a card's top and bottom corners its sides: the same lookup is reused.
+      float lastPivotX = 0.0f, lastPivotY = 0.0f, lastPivotZ = 0.0f, lastGroundY = 0.0f;
+      bool havePivot = false;
       for (const Card& card : s.cards) {
         // The actor's point on screen, as CRenderer::Project places it.
         const float* p = card.pivot;
@@ -239,7 +255,14 @@ namespace enhanced {
         const float screenX = (m[0] * p[0] + m[3] * p[1] + m[6] * p[2] + m[9]) * unitX + view.centerX;
         const float screenY = (m[1] * p[0] + m[4] * p[1] + m[7] * p[2] + m[10]) * unitY + view.centerY;
         // World y grows downwards: a ground above the actor has the smaller y.
-        const float groundY = GroundHeight(ground, p[0], p[2], p[1]);
+        if (!havePivot || p[0] != lastPivotX || p[1] != lastPivotY || p[2] != lastPivotZ) {
+          lastPivotX = p[0], lastPivotY = p[1], lastPivotZ = p[2];
+          lastGroundY = height(p[0], p[2], p[1]);
+          havePivot = true;
+        }
+        const float groundY = lastGroundY;
+        float lastLateral = 0.0f, lastSlope = 0.0f;
+        bool haveLateral = false;
         const float base = std::min(p[1], groundY);
         ShadowVertex corner[4];
         ShadowReceiverVertex receiver[4];
@@ -252,7 +275,12 @@ namespace enhanced {
           const float rise = std::min((c.y - screenY) / unitY * (m[4] < 0.0f ? -1.0f : 1.0f), 0.0f);
           const float x = p[0] + acrossX * lateral, z = p[2] + acrossZ * lateral;
           // No steeper than 45 degrees: beside a cliff the card does not climb it.
-          const float slope = std::clamp(GroundHeight(ground, x, z, groundY) - groundY, -std::fabs(lateral), std::fabs(lateral));
+          if (!haveLateral || lateral != lastLateral) {
+            lastSlope = std::clamp(height(x, z, groundY) - groundY, -std::fabs(lateral), std::fabs(lateral));
+            lastLateral = lateral;
+            haveLateral = true;
+          }
+          const float slope = lastSlope;
           corner[i] = {x, base + rise + slope, z, c.u, c.v};
           // As a receiver the card faces the camera, as the sprite is seen. Its lowest part is compared from a little
           // above the ground, higher the further it is from the actor's point: on a slope the ground beside the actor
@@ -417,28 +445,34 @@ namespace enhanced {
     out.opacity = g_opacity * strength;
     out.softness = g_softness;
 
-    // A model up to one radius outside the area still reaches into it with its shadow.
-    s.casters.fixedBatches.clear();
-    for (const ModelRange& model : s.models) {
-      const float dx = model.x - target.x, dz = model.z - target.z, reach = 2.0f * out.radius + model.radius;
-      if (dx * dx + dz * dz > reach * reach) continue;
-      s.casters.fixedBatches.insert(s.casters.fixedBatches.end(), s.batches.begin() + model.first, s.batches.begin() + model.first + model.count);
-    }
-    // The depth map keeps the nearest caster whatever the order: drawn grouped by texture, a texture is bound once
-    // per frame instead of at every change between models, and batches that touch in the buffer merge into one draw.
-    std::vector<ShadowBatch>& fixed = s.casters.fixedBatches;
-    std::sort(fixed.begin(), fixed.end(), [](const ShadowBatch& a, const ShadowBatch& b) {
-      return a.texture != b.texture ? std::less<const void*>()(a.texture, b.texture) : a.first < b.first;
-    });
-    std::size_t merged = 0;
-    for (std::size_t i = 0; i < fixed.size(); ++i) {
-      if (merged > 0 && fixed[merged - 1].texture == fixed[i].texture && fixed[merged - 1].first + fixed[merged - 1].count == fixed[i].first) {
-        fixed[merged - 1].count += fixed[i].count;
-      } else {
-        fixed[merged++] = fixed[i];
+    if (s.batchesRevision != s.casters.fixedRevision || s.batchesTarget[0] != target.x || s.batchesTarget[1] != target.z ||
+        s.batchesRadius != out.radius) {
+      s.batchesRevision = s.casters.fixedRevision;
+      s.batchesTarget[0] = target.x, s.batchesTarget[1] = target.z;
+      s.batchesRadius = out.radius;
+      // A model up to one radius outside the area still reaches into it with its shadow.
+      s.casters.fixedBatches.clear();
+      for (const ModelRange& model : s.models) {
+        const float dx = model.x - target.x, dz = model.z - target.z, reach = 2.0f * out.radius + model.radius;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        s.casters.fixedBatches.insert(s.casters.fixedBatches.end(), s.batches.begin() + model.first, s.batches.begin() + model.first + model.count);
       }
+      // The depth map keeps the nearest caster whatever the order: drawn grouped by texture, a texture is bound once
+      // per frame instead of at every change between models, and batches that touch in the buffer merge into one draw.
+      std::vector<ShadowBatch>& fixed = s.casters.fixedBatches;
+      std::sort(fixed.begin(), fixed.end(), [](const ShadowBatch& a, const ShadowBatch& b) {
+        return a.texture != b.texture ? std::less<const void*>()(a.texture, b.texture) : a.first < b.first;
+      });
+      std::size_t merged = 0;
+      for (std::size_t i = 0; i < fixed.size(); ++i) {
+        if (merged > 0 && fixed[merged - 1].texture == fixed[i].texture && fixed[merged - 1].first + fixed[merged - 1].count == fixed[i].first) {
+          fixed[merged - 1].count += fixed[i].count;
+        } else {
+          fixed[merged++] = fixed[i];
+        }
+      }
+      fixed.resize(merged);
     }
-    fixed.resize(merged);
     BuildCards(ground);
     s.ready = true;
     RenderLayer_RequestDepth();

@@ -73,6 +73,9 @@ struct RENDERERDX12_API DeviceStateDX12 {
   DWORD textureStage[2][33];
   DWORD sampler[2][14];
   CTextureDX12* textures[2];
+  // Changes whenever render, textureStage or sampler may have changed: DeviceDX12::Draw derives its pipeline key and
+  // constants again only then.
+  std::uint32_t version = 0;
 
   DeviceStateDX12();
   void Begin();
@@ -252,6 +255,18 @@ public:
 private:
   DrawConstants m_boundConstants = {};
   bool m_constantsBound = false;
+  // What Draw last derived from the state (all but the topology), valid while these inputs stay the same.
+  struct DerivedState {
+    std::uint32_t version = ~0u;
+    const GpuResource* target = nullptr;
+    UINT targetWidth = 0, targetHeight = 0;
+    bool lightmapped = false;
+    std::uint32_t key = 0;
+    DrawConstants constants = {};
+  } m_derived;
+  std::uint32_t m_lastPipelineKey = ~0u;
+  ID3D12PipelineState* m_lastPipeline = nullptr;
+  void DeriveState(DerivedState& derived, const GpuResource& target, bool textureTarget, bool lightmapped);
   D3D_PRIMITIVE_TOPOLOGY m_boundTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
   D3D12_GPU_VIRTUAL_ADDRESS m_boundVertexBase = 0;
   D3D12_GPU_VIRTUAL_ADDRESS m_boundIndexBase = 0;
@@ -311,7 +326,7 @@ private:
   void OpenCallbackList();
   void CloseCallbackList();
   ComPtr<ID3D12CommandAllocator> m_spareAllocator;  // only lists are created on it, closed at once
-  std::vector<ID3D12CommandList*> m_pendingLists;    // closed lists of the frame waiting for Submit (worker only)
+  void ExecutePending(ID3D12CommandList* list);
   bool m_callbackOpen = false;  // m_list is a callback list: nothing of the game's was recorded since the callback
   class DirectScope;
   template <class Op>
