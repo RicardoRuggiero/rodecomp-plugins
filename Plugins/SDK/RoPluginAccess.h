@@ -20,7 +20,10 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <bitset>
 #include <cctype>
+#include <cfloat>
+#include <clocale>
 #include <chrono>
 #include <climits>
 #include <cmath>
@@ -54,20 +57,27 @@
 #include <mbstring.h>
 #include <memory>
 #include <new>
+#include <numeric>
 #include <optional>
+#include <queue>
 #include <random>
 #include <regex>
 #include <set>
 #include <span>
 #include <sstream>
+#include <stack>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
 #include <system_error>
 #include <tuple>
+#include <type_traits>
+#include <typeinfo>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 // Windows SDK (winsock2.h before anything that could pull winsock.h).
