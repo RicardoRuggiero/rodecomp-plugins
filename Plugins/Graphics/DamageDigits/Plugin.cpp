@@ -1,4 +1,4 @@
-// CMsgEffect::Render selects the skin per numeric effect, preserving the game's visibility, drift and fade.
+// CMsgEffect::Render preserves damage motion. HP and SP follow the actor in separate screen-space rows.
 // Prism uses native indexed sprites. The impact skins bake the font, gradient, bevel and extrusion once;
 // size, spacing and the optional impact pulse affect only the submitted quad. TextureCache::Clear releases
 // our unnamed RGBA atlases before the renderer is destroyed.
@@ -8,6 +8,7 @@
 #include "Client/Mode/GameModeEnums.h"
 #include "Client/Session/Session.h"
 #include "Contents/Actors/ActorEnums.h"
+#include "Contents/Actors/GameActor.h"
 #include "Contents/Effects/Core/MsgEffect.h"
 #include "Render/Primitives/RenderPrimitive.h"
 #include "Render/Primitives/SpriteQuad.h"
@@ -141,6 +142,19 @@ namespace {
   }
   static_assert(Recovery(0xFF00FF00) == Heal && Recovery(0x800000FF) == Sp && Recovery(0xFFFF00FF) == Count);
 
+  // Each recovery can start at a different time. Keep both full quad bounds on opposite sides
+  // of a shared baseline, including the impact pulse. Native alpha falls from 250 to 10.
+  float RecoveryRow(float origin, bool sp, float restHeight, float height, unsigned alpha) {
+    constexpr float travel = 12.f, gap = 4.f;
+    const float rise = (250.f - std::min(alpha,250u)) * (travel / 240.f);
+    const float top = origin - restHeight*.5f - rise;
+    return std::round(sp ? top - travel - gap - height*.5f : top + height*.5f);
+  }
+
+  constexpr unsigned RecoveryAlpha(unsigned alpha) {
+    return alpha <= 10 ? 0 : alpha >= 90 ? 255 : (alpha-10)*255/80;
+  }
+
   struct EffectHook : CMsgEffect {
     Kind Category() const {
       if (m_type == MET_NUMBER_HEAL) return Recovery(render.color);
@@ -162,11 +176,27 @@ namespace {
       if (!g_msgEffectShowSpecial || !m_visible || !render.visible) return;
       auto& skin = skins[kind];
       float x, y, depth;
-      g_renderer->ProjectViewport(&placement.position.x, reinterpret_cast<const float*>(argument), &x, &y, &depth);
+      const bool recovery = kind == Heal || kind == Sp;
+      const auto* matrix = reinterpret_cast<const float*>(argument);
+      if (recovery) {
+        if (!m_owner) return;
+        auto anchor = m_owner->placement.position;
+        anchor.y -= 12.f; // AM_SETPOS2 origin, without the per-effect world-space drift.
+        g_renderer->ProjectViewport(&anchor.x,matrix,&x,&y,&depth);
+      } else {
+        g_renderer->ProjectViewport(&placement.position.x,matrix,&x,&y,&depth);
+      }
       const float distance = g_renderer->ScaleDistance(depth);
+      const unsigned alpha = render.colorChannels.alpha;
       const float offset = static_cast<int>(render.spriteOffsetX) * g_spacing;
       if (skin.style == Prism) {
-        DrawPrism(skin,x,y,distance*g_scale,offset,index);
+        const float scale = distance*g_scale;
+        if (recovery) {
+          const float height = digits::Height*.2f*scale;
+          y = RecoveryRow(y,kind == Sp,height,height*render.scale,alpha);
+          x = std::round(x + offset*scale*render.scale);
+        }
+        DrawPrism(skin,x,y,scale,recovery ? 0.f : offset,index,recovery);
       } else {
         if (!skin.texture && !skin.failed) {
           skin.texture = g_texMgr.Upload(Atlas,Atlas,skin.pixels.data(),A8R8G8B8,0,true,false,false);
@@ -185,10 +215,14 @@ namespace {
         const bool flip = g_session.IsScreenShakeActive();
         x += (flip ? -offset : offset)*size;
         const float unit = size * .078125f;
+        if (recovery) {
+          x = std::round(x);
+          y = RecoveryRow(y,kind == Sp,Height*.078125f*scale*rest,Height*unit,alpha);
+        }
         if (x + Width/2*unit < 0 || x - Width/2*unit > g_renderer->viewport.width ||
             y + Height/2*unit < 0 || y - Height/2*unit > g_renderer->viewport.height) return;
         const float rhw = .1f - 20*g_cameraScaleY + static_cast<int>(render.depthLayer)*g_cameraScaleY;
-        const unsigned color = render.color | 0xFFFFFF;
+        const unsigned color = ((recovery ? RecoveryAlpha(alpha) : alpha) << 24) | 0xFFFFFF;
         // The middle digit (right of centre for even lengths) owns the burst, not every digit.
         if (g_burst && kind == Critical && age < 8 && (m_digit == 0 || m_digit == 4)) {
           const float centre = x - (flip ? -offset : offset)*size;
@@ -204,7 +238,7 @@ namespace {
       render.flagsResetPending = 1;
     }
 
-    void DrawPrism(const Skin& skin,float x,float y,float scale,float offset,unsigned index) {
+    void DrawPrism(const Skin& skin,float x,float y,float scale,float offset,unsigned index,bool recovery) {
       const auto* image = &g_images[index];
       SpriteFrameCell cell{};
       cell.x = -digits::Width / 2;
@@ -218,7 +252,7 @@ namespace {
       if (PrepareSprite(0,0,scale,cell,x+offset*scale*render.scale,y,&placement.position.x,0,&bottom,&top,image,
                         &quad,&bounds,&color,0,0,false)) {
         quad.image = image;
-        quad.color = color | 0xFFFFFF;
+        quad.color = ((recovery ? RecoveryAlpha(color >> 24) : color >> 24) << 24) | 0xFFFFFF;
         const int blend = RSF_ALPHA | (quad.colorChannels.alpha == 255 ? RSF_DEPTH_SORTED : 0);
         if (g_session.IsScreenShakeActive()) DrawFlippedQuad(quad,skin.palette.colors,blend,x,y,0);
         else DrawQuad(quad,skin.palette.colors,blend,0,0,0);
