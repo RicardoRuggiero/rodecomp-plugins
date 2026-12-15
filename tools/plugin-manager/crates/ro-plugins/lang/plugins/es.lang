@@ -1300,7 +1300,7 @@ LuaOverrides.LoadAfter.label=Archivos cargados después
 LuaOverrides.LoadAfter.description=Original=Extra, ambos bajo Lua Files\\ sin extensión: el archivo extra se carga justo después del original. Un nombre que empieza por \\ se toma de la carpeta data, p. ej. \\system\\OngoingQuestInfoList_True=\\system\\MyQuests para misiones personalizadas.
 
 # OptimizeSwitch
-OptimizeSwitch.description=Escribe /optimize en el chat para activar o desactivar las optimizaciones de rendimiento mientras juegas y comparar los fotogramas por segundo. Empiezan activadas; usa /optimize on para activarlas y /optimize off para desactivarlas.
+OptimizeSwitch.description=Escribe /optimize en el chat para activar o desactivar las optimizaciones de rendimiento mientras juegas y comparar los fotogramas por segundo. Empiezan activadas; usa /optimize on para activarlas y /optimize off para desactivarlas. Al desactivarlas también vuelve la pausa por fotograma del propio juego que Sleep Delays elimina.
 
 # PerfMonitor
 PerfMonitor.description=Mide el rendimiento del juego mientras juegas: fotogramas por segundo, en qué gasta el tiempo cada fotograma, un gráfico de llamas del código del juego, sus hilos y la latencia de la conexión. Abre la página que ofrece en un navegador de este equipo, o conecta una herramienta de IA. No se envía nada a ningún otro sitio.

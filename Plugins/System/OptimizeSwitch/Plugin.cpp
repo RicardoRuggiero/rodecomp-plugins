@@ -1,6 +1,8 @@
 // CSession::GetTalkType recognizes /optimize; CGameMode::ExecuteTalkType handles it locally and reports the state.
+// Off also gives the game's own Sleep delays back (SleepDelays_SetActive), so the comparison is with the game as is.
 #include "RoPlugin.h"
 #include "OptimizeSwitchApi.h"
+#include "SleepDelaysApi.h"
 
 #include "Client/Mode/CGameMode.h"
 #include "Client/Session/Session.h"
@@ -67,6 +69,7 @@ namespace {
         if (enabled != before) {
           g_enabled.store(enabled, std::memory_order_relaxed);
           g_generation.fetch_add(1, std::memory_order_relaxed);
+          SleepDelays_SetActive(enabled);
         }
         PushLine(enabled ? "Optimizations: ON" : "Optimizations: OFF");
         return;

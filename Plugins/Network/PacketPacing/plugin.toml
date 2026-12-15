@@ -1,7 +1,7 @@
 name = "PacketPacing"
 category = "Network"
-version = "1.1.0"
+version = "1.1.1"
 description = "Keeps the game smooth when a crowd appears at once: a burst of messages from the server is handled over a few frames instead of freezing the game for one long frame. Nothing is skipped or reordered, and map changes load as before."
 
 [dependencies]
-OptimizeSwitch = "^1.0.0"
+OptimizeSwitch = "^2.0.0"

@@ -3,10 +3,13 @@
 // (Sleep(1) ends each CGameMode::Run frame; Sleep(0) yields in world model loading), so this hooks kernel32!Sleep
 // itself and maps those two values for callers inside the exe only; every other caller and value passes through.
 // Installed only when a delay differs from the game's (0 and 1); the defaults (0 and 0) do.
+// SleepDelays_SetActive(false) gives the game's own delays back until it is set true again.
 #include "RoPlugin.h"
+#include "SleepDelaysApi.h"
 
 #include <windows.h>
 
+#include <atomic>
 #include <intrin.h>
 
 namespace {
@@ -16,6 +19,7 @@ namespace {
   DWORD g_gameLoopDelay;
 
   decltype(&::Sleep) g_original;
+  std::atomic<bool> g_active{true};
 
   bool CalledByExe(const void* returnAddress) {
     HMODULE module = nullptr;
@@ -25,12 +29,14 @@ namespace {
   }
 
   void WINAPI SleepDetour(DWORD milliseconds) {
-    if (milliseconds <= 1 && CalledByExe(_ReturnAddress())) {
+    if (milliseconds <= 1 && g_active.load(std::memory_order_relaxed) && CalledByExe(_ReturnAddress())) {
       milliseconds = milliseconds == 0 ? g_inputDelay : g_gameLoopDelay;
     }
     g_original(milliseconds);
   }
 }
+
+void SleepDelays_SetActive(bool active) { g_active.store(active, std::memory_order_relaxed); }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
