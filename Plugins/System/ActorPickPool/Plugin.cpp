@@ -13,8 +13,16 @@
 // - The minimum rectangle size is the original's function-local static: UiScaleX * 40 at the first call with
 //   trackBounds set, which this detour sees first.
 //
+// - The pick tree's lists: CActorPickNode::Clear also deletes the tree's children each frame, so every info goes to
+//   the root's std::list<ActorPickInfo*>, one node allocated per actor per frame and freed at the next Clear.
+//   ClearDetour deletes what the original deletes (the exe's own infos) and moves the root's nodes to a spare list;
+//   AddPickInfo (hooked) walks down the tree as the original and, with a spare node, splices it in holding the info:
+//   the same pointer at the same place in the same list, without the heap. Same heap, same allocator type: a node
+//   moves between the lists as std::list::splice allows.
+//
 // Load order: plugins without a dependency between them initialise by name, so this one hooks SetRenderInfo before
-// ClickArea, whose detour therefore runs first and sets up its AddPickInfo rewrite as with the original.
+// ClickArea, whose detour therefore runs first and sets up its AddPickInfo rewrite as with the original. On
+// AddPickInfo the chain is the other way round: ClickArea's detour runs first and this one adds what it was handed.
 //
 // Verify (setting): runs the original as well, takes the info it adds at AddPickInfo and compares it bit for bit
 // with the one computed here (which is then not added); a summary goes to RoPluginHost.log once a second. Compare
@@ -34,6 +42,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <list>
 #include <memory>
 #include <vector>
 
@@ -78,6 +87,9 @@ namespace {
   // Verify: the info the original added (captured at AddPickInfo, not changed).
   bool g_capturing, g_captured;
   ActorPickInfo g_original;
+
+  // The root list's nodes, kept from one Clear to the next AddPickInfos.
+  std::list<ActorPickInfo*> g_spare;
 
   void Blank(CActorPickNode& node) {
     for (ActorPickInfo*& info : node.pickInfos) {
@@ -226,6 +238,16 @@ namespace {
         if (this == &g_actorPickNode) Blank(*this);
         g_pool.used = 0;
       }
+      if (this == &g_actorPickNode && OptimizeSwitch_Enabled()) {
+        // What the original's loop does for this list, then its nodes are kept instead of erased.
+        for (ActorPickInfo*& info : this->pickInfos) {
+          if (info) {
+            delete info;
+            info = nullptr;
+          }
+        }
+        g_spare.splice(g_spare.end(), this->pickInfos);
+      }
       (this->*g_clear)();
     }
 
@@ -234,7 +256,22 @@ namespace {
         g_captured = true;
         g_original = *info;
       }
-      (this->*g_addPickInfo)(info);
+      if (g_spare.empty() || this != &g_actorPickNode || !OptimizeSwitch_Enabled()) return (this->*g_addPickInfo)(info);
+      // CActorPickNode::AddPickInfo's walk down the tree.
+      CActorPickNode* node = this;
+      while (node->children[0] != nullptr) {
+        const int x = static_cast<int>(info->corners[0].x);
+        const int y = static_cast<int>(info->corners[0].y);
+        const int centerX = node->bounds.right / 2;
+        const int centerY = node->bounds.bottom / 2;
+        if (x <= centerX) {
+          node = node->children[y <= centerY ? 0 : 3];
+        } else {
+          node = node->children[(y > centerY) + 1];
+        }
+      }
+      g_spare.front() = info;
+      node->pickInfos.splice(node->pickInfos.end(), g_spare, g_spare.begin());
     }
   };
 }
@@ -247,12 +284,10 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_host = host;
   g_verify = host->SettingBool(kName, "Verify");
   if (!ro::HookVirtual<&CGameActor::SetRenderInfo>(host, &ActorHook::SetRenderInfoDetour, g_setRenderInfo, kName) ||
-      !ro::Hook(host, &CActorPickNode::Clear, &PickNodeHook::ClearDetour, g_clear, kName)) {
+      !ro::Hook(host, &CActorPickNode::Clear, &PickNodeHook::ClearDetour, g_clear, kName) ||
+      !ro::Hook(host, &CActorPickNode::AddPickInfo, &PickNodeHook::AddPickInfoDetour, g_addPickInfo, kName)) {
     return false;
   }
-  if (g_verify) {
-    if (!ro::Hook(host, &CActorPickNode::AddPickInfo, &PickNodeHook::AddPickInfoDetour, g_addPickInfo, kName)) return false;
-    host->Log("%s: verifying against the original", kName);
-  }
+  if (g_verify) host->Log("%s: verifying against the original", kName);
   return true;
 }
