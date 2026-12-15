@@ -10,7 +10,7 @@ namespace gamecontrol {
 namespace {
   SOCKET g_listener = INVALID_SOCKET;
   int g_port;
-  constexpr char kVersion[] = "1.2.0";
+  constexpr char kVersion[] = "1.3.0";
 
   // type is a JSON Schema type: "string", "integer" (minimum 0), "signed" (any integer), "boolean", "array", or
   // nullptr for any JSON value.
@@ -31,7 +31,9 @@ namespace {
   constexpr ToolInfo kTools[] = {
     {Tool::Chat, "game_chat", "Submit a chat line, slash command, or @ command to the client without typing. Covers /organize, /invite, /leave, /expel, /deal, /sit, /stand, emotion words (/no1, /hmm...), %party and $guild chat, /gc, /ex, /in; whispers go to the name in the whisper box (see game_whisper).",
      {{"text", "string", "Text to submit using the client's chat settings."}}},
-    {Tool::State, "game_state", "Report the current mode and this client's instance (pid, character). In game, include the map, cell, HP/SP, death, actors, and open dialogs.", {}},
+    {Tool::State, "game_state", "Report mode (string), instance (object: pid and port integers; character string or null), and clock_frozen (boolean). "
+     "In game, also report map (string); x, y (cell integers); hp, max_hp, sp, max_sp, actors (integers); "
+     "ap, max_ap (integers, or null when unavailable for this job); dead, modal_open, options_open (booleans).", {}},
     {Tool::CloseDialogs, "game_close_dialogs", "Dismiss in-game modal dialogs, the death menu, and Game Options.", {}},
     {Tool::Respawn, "game_respawn", "When dead, send the game's request to return to the save point.", {}},
     {Tool::Login, "game_login", "Sign in from the password screen, then enter the game. Only single-choice server or map lists are automated; no OTP or secondary password.",
@@ -52,7 +54,20 @@ namespace {
     {Tool::Actors, "game_actors", "List actors in sight: players, monsters, NPCs, ground items and skill units with id, name, kind, job, cell, distance and HP when the game shows it.",
      {{"range", "integer", "Only actors within this many cells.", true}}},
     {Tool::Inventory, "game_inventory", "List inventory and equipped items: index (the id other item tools take), item id, name, amount, type, equipped slot, identified, refine, cards; zeny and weight.", {}},
-    {Tool::Character, "game_character", "Report the character: name, job, levels, exp, HP/SP, zeny, weight, stats with bonus and raise cost, stat and skill points, skills with levels.", {}},
+    {Tool::Character, "game_character", "Report your character's session status without opening a window. "
+     "name is a string; id (account ID), gid (character ID), job, base_level, job_level, exp, next_exp, job_exp, next_job_exp, "
+     "hp, max_hp, sp, max_sp, zeny, weight, max_weight, stat_points and skill_points are integers; sitting is a boolean. "
+     "ap, max_ap and trait_points are integers or null when unavailable for this job. "
+     "stats is an object: str, agi, vit, int, dex, luk, pow, sta, wis, spl, con and crt each have base, bonus and cost "
+     "(integers; cost is the points needed to raise the stat), with the six trait entries null when not applicable. "
+     "combat_stats is an object: atk, matk, def, mdef and flee each have integer base and bonus as displayed "
+     "(the session stores the displayed MATK pair, not a separate damage min/max); hit, crit, aspd (displayed attack speed), "
+     "attack_range (cells) and move_speed (milliseconds per cell) are integers; patk, smatk, res, mres, hplus and crate are integers "
+     "or null when not applicable. status_effects is an array of objects with integer id (EFST icon/status ID) and "
+     "remaining_ms (integer or null for untimed effects). monster_immunity is a boolean from the latest recognized "
+     "@monsterignore server reply for this login, or null before confirmation or on servers with different replies. "
+     "skills is an array of objects: id, level, max_level, type, sp_cost and range (integers); name and id_name (strings); "
+     "upgradable and available (booleans).", {}},
     {Tool::NpcDialog, "game_npc_dialog", "Report the open NPC dialog: npc id, text lines, menu choices, and what it waits for (next, close, choice, number, text).", {}},
     {Tool::Windows, "game_windows", "List the client's open windows with id, class and geometry.", {}},
     {Tool::Social, "game_social", "Report the party (name, leader, members), the friend list and pending party or friend requests.", {}},

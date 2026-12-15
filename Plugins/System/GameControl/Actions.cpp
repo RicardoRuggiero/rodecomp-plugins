@@ -7,6 +7,7 @@
 #include "Client/Mode/GameModeEnums.h"
 #include "Client/Mode/ModeMessage.h"
 #include "Client/Mode/ModeMgr.h"
+#include "Client/Replay/Replay.h"
 #include "Client/Session/Session.h"
 #include "Contents/Actors/ActorEnums.h"
 #include "Contents/Actors/GameActor.h"
@@ -16,9 +17,11 @@
 #include "Contents/Actors/Skill.h"
 #include "Contents/CashEmotion/CashEmotionMgr.h"
 #include "Contents/CombatTypes.h"
+#include "Contents/Effects/Core/EffectTypes.h"
 #include "Contents/Items/ItemInfo.h"
 #include "Contents/Items/ItemType.h"
 #include "Contents/Messenger/MessengerMember.h"
+#include "Contents/Skills/ClientSkills.h"
 #include "Contents/Skills/SkillInfo.h"
 #include "Contents/World/World.h"
 #include "Network/Packets/NoticeEnums.h"
@@ -40,9 +43,31 @@
 #include "UI/Window/WindowId.h"
 
 #include <stdexcept>
+#include <timeapi.h>
 #include <typeinfo>
 
 namespace gamecontrol {
+namespace {
+  Json TraitValue(_sp type) {
+    // GetTraitStat inserts a default into the session; status readers should not change it.
+    const auto value = g_session.m_traitStats.find(type);
+    if (value == g_session.m_traitStats.end()) return Json::null();
+    // The status window displays negative RES and MRES as zero.
+    return (type == SP_RES || type == SP_MRES) && value->second < 0 ? 0 : value->second;
+  }
+}
+
+bool AddCharacterVitals(Json& result) {
+  const bool hasTraits = g_session.IsTreeGroupThree(g_session.GetDisplayJob());
+  result.insert_or_assign("hp", g_session.hp);
+  result.insert_or_assign("max_hp", g_session.maxHp);
+  result.insert_or_assign("sp", g_session.m_sp);
+  result.insert_or_assign("max_sp", g_session.m_maxSp);
+  result.insert_or_assign("ap", hasTraits ? TraitValue(SP_AP) : Json::null());
+  result.insert_or_assign("max_ap", hasTraits ? TraitValue(SP_MAXAP) : Json::null());
+  return hasTraits;
+}
+
 namespace {
   using std::runtime_error;
   using std::invalid_argument;
@@ -261,6 +286,47 @@ namespace {
   }
 
   constexpr const char* kStats[6] = {"str", "agi", "vit", "int", "dex", "luk"};
+  constexpr const char* kTraits[6] = {"pow", "sta", "wis", "spl", "con", "crt"};
+
+  Json StatPair(int base, int bonus) {
+    return Json(jsoncons::json_object_arg, {{"base", base}, {"bonus", bonus}});
+  }
+
+  Json CombatStats(bool hasTraits) {
+    // Match UIStatusWnd, including its ASPD conversion and MATK's displayed component order.
+    return Json(jsoncons::json_object_arg, {
+      {"atk", StatPair(g_session.m_atk1, g_session.m_atk2)},
+      {"matk", StatPair(g_session.m_matk2, g_session.m_matk1)},
+      {"def", StatPair(g_session.m_def1, g_session.m_def2)},
+      {"mdef", StatPair(g_session.m_mdef1, g_session.m_mdef2)},
+      {"hit", g_session.m_hit}, {"flee", StatPair(g_session.m_flee1, g_session.m_flee2)},
+      {"crit", g_session.m_critical}, {"aspd", (2000 - g_session.m_aspd) / 10},
+      {"attack_range", g_session.storeItemLimit}, // ZC_ATTACK_RANGE; used by CPlayer's attack logic.
+      {"move_speed", g_session.m_moveSpeed},
+      {"patk", hasTraits ? TraitValue(SP_PATK) : Json::null()},
+      {"smatk", hasTraits ? TraitValue(SP_SMATK) : Json::null()},
+      {"res", hasTraits ? TraitValue(SP_RES) : Json::null()},
+      {"mres", hasTraits ? TraitValue(SP_MRES) : Json::null()},
+      {"hplus", hasTraits ? TraitValue(SP_HPLUS) : Json::null()},
+      {"crate", hasTraits ? TraitValue(SP_CRATE) : Json::null()},
+    });
+  }
+
+  Json StatusEffects() {
+    Json effects(jsoncons::json_array_arg);
+    if (g_activeSkillEffects.empty()) return effects;
+    const std::uint32_t now = g_replayAnimationScaling ? Replay::Instance().elapsed : timeGetTime();
+    for (const ActiveSkillEffect& effect : g_activeSkillEffects) {
+      Json remaining = Json::null();
+      // The client-only arrow entry has no initialized expiration; the game uses 0 and 999999 for untimed icons.
+      if (effect.id != EFST_CLIENT_ONLY_EQUIP_ARROW && effect.expiration != 0 && effect.expiration != 999999) {
+        const auto ms = static_cast<std::int32_t>(effect.expiration - now);
+        remaining = ms > 0 ? ms : 0;
+      }
+      effects.push_back(Json(jsoncons::json_object_arg, {{"id", effect.id}, {"remaining_ms", std::move(remaining)}}));
+    }
+    return effects;
+  }
 
   Json Character(CGameMode& game) {
     const int bonuses[6] = {g_session.strengthBonus, g_session.agilityBonus, g_session.vitalityBonus,
@@ -296,16 +362,23 @@ namespace {
     result.insert_or_assign("next_exp", g_session.m_nextExp);
     result.insert_or_assign("job_exp", g_session.m_jobExp);
     result.insert_or_assign("next_job_exp", g_session.m_nextJobExp);
-    result.insert_or_assign("hp", g_session.hp);
-    result.insert_or_assign("max_hp", g_session.maxHp);
-    result.insert_or_assign("sp", g_session.m_sp);
-    result.insert_or_assign("max_sp", g_session.m_maxSp);
+    const bool hasTraits = AddCharacterVitals(result);
+    for (int i = 0; i < 6; ++i) {
+      stats.insert_or_assign(kTraits[i], hasTraits ? Json(jsoncons::json_object_arg, {
+        {"base", TraitValue(static_cast<_sp>(SP_POW + i))}, {"bonus", g_session.m_traitBonus[i]},
+        {"cost", g_session.m_traitPoints[i]},
+      }) : Json::null());
+    }
     result.insert_or_assign("zeny", g_session.m_zeny);
     result.insert_or_assign("weight", g_session.m_weight);
     result.insert_or_assign("max_weight", g_session.m_maxWeight);
     result.insert_or_assign("stat_points", g_session.m_statusPoint);
     result.insert_or_assign("skill_points", g_session.m_skillPoint);
+    result.insert_or_assign("trait_points", hasTraits ? TraitValue(SP_TRAITPOINT) : Json::null());
     result.insert_or_assign("stats", std::move(stats));
+    result.insert_or_assign("combat_stats", CombatStats(hasTraits));
+    result.insert_or_assign("status_effects", StatusEffects());
+    result.insert_or_assign("monster_immunity", MonsterImmunity());
     result.insert_or_assign("skills", std::move(skills));
     result.insert_or_assign("sitting", Player(game).render.state == ST_SIT);
     return result;

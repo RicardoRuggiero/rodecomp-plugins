@@ -48,6 +48,10 @@ namespace gamecontrol {
   void WriteRegistry(const RegistryState& state);
   int CurrentPerfMonitorPort();
 
+  // Game thread only, with the world ready: add HP, SP and AP; return whether this job has traits.
+  bool AddCharacterVitals(Json& result);
+  Json MonsterImmunity();
+
   // Game thread only. mode is the running mode; game is set once the world is ready.
   Json SendGameMessage(const Json& arguments, CMode& mode, CGameMode* game);
   // Game thread only, with the world ready: every tool after SendMsg in Tool.

@@ -1,4 +1,5 @@
 // Enabled: CGameMode::Update and CLoginMode::Update handle MCP commands before each mode's frame work.
+// CGameMode::ReceiveBroadcast observes the map server's @monsterignore confirmation for game_character.
 //
 // Game tools run on the game thread between frames and end in the call a player's click or key ends in
 // (evidence per action: GameActions-survey.md; rodecomp paths below):
@@ -75,6 +76,7 @@
 #include "Client/Mode/CLoginMode.h"
 #include "Client/Mode/ModeMessage.h"
 #include "Client/Mode/ModeMgr.h"
+#include "Client/Replay/Replay.h"
 #include "Client/Session/Session.h"
 #include "Contents/Configuration/ServiceConfiguration.h"
 #include "Contents/Configuration/ServiceEnums.h"
@@ -292,6 +294,8 @@ namespace {
 
   void (CGameMode::*g_gameUpdate)();
   void (CLoginMode::*g_loginUpdate)();
+  decltype(&CGameMode::ReceiveBroadcast) g_receiveBroadcast;
+  std::optional<bool> g_monsterImmunity;
 
   bool GameReady(const CGameMode* mode) {
     return mode && mode->running && !mode->isInitializing && mode->scene && mode->scene->player;
@@ -339,10 +343,7 @@ namespace {
       result.insert_or_assign("map", ToUtf8(game->MapName(), g_textCodePage));
       result.insert_or_assign("x", x);
       result.insert_or_assign("y", y);
-      result.insert_or_assign("hp", g_session.hp);
-      result.insert_or_assign("max_hp", g_session.maxHp);
-      result.insert_or_assign("sp", g_session.m_sp);
-      result.insert_or_assign("max_sp", g_session.m_maxSp);
+      AddCharacterVitals(result);
       result.insert_or_assign("dead", game->isPlayerDead != 0);
       result.insert_or_assign("actors", game->scene->actors.size());
       result.insert_or_assign("modal_open", g_windowMgr.Top() != nullptr);
@@ -635,6 +636,21 @@ namespace {
   }
 
   struct GameHook : CGameMode {
+    void ReceiveBroadcastDetour(const unsigned char* packet) {
+      // ZC_NOTIFY_PLAYERCHAT holds a 2-byte id and length, then the server's text. Only match the exact
+      // rAthena confirmations; ordinary player chat includes the sender's name.
+      if (!g_replayAnimationScaling) {
+        const unsigned length = packet[2] | (packet[3] << 8);
+        if (length > 4 && length <= 365) {
+          auto text = std::string_view(reinterpret_cast<const char*>(packet + 4), length - 4);
+          text = text.substr(0, text.find('\0'));
+          if (text == "You are now immune to attacks.") g_monsterImmunity = true;
+          else if (text == "Returned to normal state.") g_monsterImmunity = false;
+        }
+      }
+      (this->*g_receiveBroadcast)(packet);
+    }
+
     void UpdateDetour() {
       g_mainThread = GetCurrentThreadId();
       RunPending(this, nullptr);
@@ -648,6 +664,7 @@ namespace {
   struct LoginHook : CLoginMode {
     void UpdateDetour() {
       g_mainThread = GetCurrentThreadId();
+      g_monsterImmunity.reset();
       RunPending(nullptr, this);
       (this->*g_loginUpdate)();
     }
@@ -722,6 +739,12 @@ Json Call(Tool tool, const Json& arguments) {
 }
 }
 
+namespace gamecontrol {
+Json MonsterImmunity() {
+  return g_monsterImmunity && !g_replayAnimationScaling ? Json(*g_monsterImmunity) : Json::null();
+}
+}
+
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   using namespace gamecontrol;
   if (host->version < 6) return false;
@@ -738,6 +761,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
                         g_getSystemTimePreciseAsFileTime, kName) &&
          ro::Hook(host, &CGameMode::SendSyncRequest, &SyncHook::SendSyncRequestDetour, g_sendSyncRequest, kName) &&
          ro::Hook(host, &CLoginMode::SendKeepalive, &KeepaliveHook::SendKeepaliveDetour, g_sendKeepalive, kName) &&
+         ro::Hook(host, &CGameMode::ReceiveBroadcast, &GameHook::ReceiveBroadcastDetour, g_receiveBroadcast, kName) &&
          ro::HookVirtual<&CGameMode::Update>(host, &GameHook::UpdateDetour, g_gameUpdate, kName) &&
          ro::HookVirtual<&CLoginMode::Update>(host, &LoginHook::UpdateDetour, g_loginUpdate, kName) &&
          StartServer(static_cast<int>(host->SettingInt(kName, "Port")), host);
