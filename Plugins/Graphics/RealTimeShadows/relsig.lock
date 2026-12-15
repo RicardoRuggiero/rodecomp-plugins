@@ -6,7 +6,7 @@
 ?DrawShadow@CRenderObject@@QAEXHM@Z 81064fdb831fed85
 ?Get@ServiceOptions@@SA_NH@Z 653216127b78a451
 ?Lightmap@CGndRes@@QBEXHPAE@Z 6db75bacf0777150
-# source 9abaa8c75e60e85d
+# source a95b698ef5342fab
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@UShadowBatch@enhanced@@@std@@V?$_Vector_val@U?$_Simple_types@UShadowBatch@enhanced@@@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -787,7 +787,7 @@
 @ static:?BuildCards@?A@enhanced@@YAXABVGroundGeometry@@AAUShadowCasters@2@_N@Z 3d72ae73e96cca18
 @ static:?CheckReadback@?A@enhanced@@YAXPAUdevice@api@reshade@@@Z ad239d6a156179ea
 @ static:?CopyToReadback@?A@enhanced@@YAXABURenderLayerFrame@@PAURenderLayerTarget@@_K@Z 17d28a134f6265ac
-@ static:?Create@?A@enhanced@@YA_NABURenderLayerFrame@@AAUProgram@12@PBDPBUinput_element@api@reshade@@I@Z f947f99455dea59c
+@ static:?Create@?A@enhanced@@YA_NABURenderLayerFrame@@AAUProgram@12@PBDPBUinput_element@api@reshade@@I@Z 7dc6fb63183c9141
 @ static:?CreateCheck@?A@enhanced@@YA_NPAUdevice@api@reshade@@@Z d1642fd6018414de
 @ static:?Cross@?A@enhanced@@YAXPBM0PAM@Z 3044a9f70b72df7a
 @ static:?Dot@?A@enhanced@@YAMPBM0@Z 91a8942a3f8eea0a

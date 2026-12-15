@@ -227,5 +227,5 @@ sources = [
   "ThirdParty/rmlui/Source/Core/XMLParser.cpp",
 ]
 includes = ["ThirdParty/rmlui/Include"]
-defines = ["RMLUI_STATIC_LIB"]
+defines = ["RMLUI_STATIC_LIB", "RMLUI_CUSTOM_CONFIGURATION_FILE=<RmlConfig.h>"]
 std = "c++17"

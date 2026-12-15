@@ -6,7 +6,7 @@
 ?Load@ResourceMgr@@QAEPAVCRes@@PBD@Z 9d25fa04300034c9
 ?Remove@ResourceMgr@@QAEXPAVCRes@@@Z cfe14035460b1872
 ?SendNotice@UIWindowMgr@@QAEHHHHHHH@Z 419b3ede2da61589
-# source b44e5cf5f9a15e64
+# source 233bcc4011a77286
 @ ??$?0$$V@?$_Compressed_pair@U?$default_delete@V?$array@M$0EAAA@@std@@@std@@PAV?$array@M$0EAAA@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 6c36e2d8d3aa11d5
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -1543,7 +1543,7 @@
 @ static:?Include@Box@?A@litwindows@@QAEXU123@@Z 8024c155f618937b
 @ static:?KeepGlass@?A@litwindows@@YAXABURenderLayerFrame@@Uresource_view@api@reshade@@@Z 447966fcaaab5d3b
 @ static:?Local@?A@litwindows@@YA?AUVec@2@ABUWindow@2@U32@@Z 60213f60ddcb4a7d
-@ static:?Lookup@?A@litwindows@@YAAAUSurface@12@PBVCTexture@@@Z 0c8f62e602111683
+@ static:?Lookup@?A@litwindows@@YAAAUSurface@12@PBVCTexture@@@Z 903c5e28429e2219
 @ static:?Luminance@?A@litwindows@@YAII@Z 010c9950d4a41759
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?Parse@?A@litwindows@@YA_NPBDAAUShape@12@@Z 2fde27c375500275

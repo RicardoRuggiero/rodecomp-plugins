@@ -130,7 +130,7 @@
 ?Unlock@CRes@@QAEIXZ 99c2d17fceb46550
 ?Update@UIWindow@@UAE_NH@Z a6006f1e226892f3
 ?VisitChildren@UIWindow@@UAEXXZ 3df36258f54d5b76
-# source 5696bf1ed797d1f5
+# source 2402cf325fa53af0
 @ ??$?0$$QAH$$Z$$V@?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@QAE@Upiecewise_construct_t@1@V?$tuple@$$QAH@1@V?$tuple@$$V@1@@Z 602195c71cb1e9ee
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -1559,15 +1559,15 @@
 @ static:?_Move@?$_Func_impl_no_alloc@V<lambda_5>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EAEPAV?$_Func_base@X$$V@2@PAX@Z 84bddce325b88bad
 @ static:?_Move@?$_Func_impl_no_alloc@V<lambda_6>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EAEPAV?$_Func_base@X$$V@2@PAX@Z 84bddce325b88bad
 @ static:?_Move@?$_Func_impl_no_alloc@V<lambda_7>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EAEPAV?$_Func_base@X$$V@2@PAX@Z 7f900f806aacb3d0
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@X$$V@std@@EBEABVtype_info@@XZ 1477e7225f54af63
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ ee0249eba31e8f8a
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?4??TogglePanel@?A@enhanced@@YAXXZ@PAVCUIFrameWnd@@$$V@std@@EBEABVtype_info@@XZ 2fe3018e5f0128bf
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_2>@?6??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 6a1328ca8fcb2e2b
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_3>@?N@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X_N@std@@EBEABVtype_info@@XZ 5657a6e84225797e
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_4>@?BG@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 7cb932c7ce417d9d
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_5>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ dc01ec13513091e7
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_6>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ cc53f6029c8eb136
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_7>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 4d50c79046caa368
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@X$$V@std@@EBEABVtype_info@@XZ 60e3e3129948f543
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ a893773c9f0008bf
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?4??TogglePanel@?A@enhanced@@YAXXZ@PAVCUIFrameWnd@@$$V@std@@EBEABVtype_info@@XZ 7578f353b21913d6
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_2>@?6??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 181734d36a1671ed
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_3>@?N@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X_N@std@@EBEABVtype_info@@XZ dc1fcc759dcdf51e
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_4>@?BG@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 72e8bffaf385cadb
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_5>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ c453728aa7e27842
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_6>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 48b475f5cfb0186b
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_7>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 50d93f2b560b4bce
 @ static:__ehhandler$??$?0$$QAH$$Z$$V@?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@QAE@Upiecewise_construct_t@1@V?$tuple@$$QAH@1@V?$tuple@$$V@1@@Z 0fcbef9f64452825
 @ static:__ehhandler$??$?0ABUpiecewise_construct_t@std@@V?$tuple@$$QAH@1@V?$tuple@$$V@1@@?$_Tree_temp_node@V?$allocator@U?$_Tree_node@U?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@PAX@std@@@std@@@std@@QAE@AAV?$allocator@U?$_Tree_node@U?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@PAX@std@@@1@PAU?$_Tree_node@U?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@PAX@1@ABUpiecewise_construct_t@1@$$QAV?$tuple@$$QAH@1@$$QAV?$tuple@$$V@1@@Z 4f4ad0fdc8e0b83e
 @ static:__ehhandler$??$?0V<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@$0A@@?$function@$$A6AXXZ@std@@QAE@V<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@@Z e7d70067d08e37d1
