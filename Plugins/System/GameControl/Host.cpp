@@ -733,6 +733,12 @@ void RememberLogin(const std::string& user, const std::string& password, unsigne
   ReleaseSRWLockExclusive(&g_credentialLock);
 }
 
+void RememberSlot(unsigned slot) {
+  AcquireSRWLockExclusive(&g_credentialLock);
+  g_credentials.slot = slot;
+  ReleaseSRWLockExclusive(&g_credentialLock);
+}
+
 std::string LoginUser() {
   AcquireSRWLockShared(&g_credentialLock);
   std::string user = g_credentials.user;

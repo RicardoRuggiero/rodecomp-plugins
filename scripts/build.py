@@ -680,7 +680,7 @@ def main():
         used = {public_aliases.get(name, name) for name in undefined | hooked | relsig.decorated_literals(sources)}
         used &= exe_relsigs.keys()
         headers = [*directory.glob("*.h"), *SDK_DIR.glob("*.h"), *(h for d in dependencies for h in d.directory.glob("*.h"))]
-        own_files = [*sources, *headers]
+        own_files = [*sources, *headers, *directory.glob("*.inc")]
         warns = update_lock(tc, plugin, exe_relsig_id, {name: exe_relsigs[name] for name in used}, exe_relsigs,
                             relsig.source_hash(own_files), relsig.own_relsigs(objects), args.strict)
         globals_obj = out / "obj" / plugin.name / "RagexeGlobals.obj"

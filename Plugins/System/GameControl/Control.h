@@ -13,6 +13,11 @@ namespace gamecontrol {
 
   enum class Tool {
     Chat, State, CloseDialogs, Respawn, Login, WaitFrames, FreezeClock, Screenshot,
+    Logout, SwitchCharacter, Characters, Servers, SelectServer,
+    CreateCharacter, CancelCreation, ScheduleDeletion, CancelDeletion, BackToLogin,
+    RenameCharacter, MoveCharacter, Dialog, DialogAnswer,
+    Form, FormSet, FormSubmit, FormCheck, FormSelect,
+    AllyChat, ClanChat, PublicChat, BattlefieldChat,
     // Actions.cpp: generic message, state readers and named game actions.
     SendMsg,
     Actors, Inventory, Character, NpcDialog, Windows, Social, Trade,
@@ -20,7 +25,10 @@ namespace gamecontrol {
     UseItem, Equip, Unequip, DropItem, ItemInfo, RaiseStat, RaiseSkill, UseSkill, SetShortcut,
     TradeRequest, TradeRespond, TradeAddItem, TradeAddZeny, TradeLock, TradeExecute, TradeCancel,
     Follow, PartyCreate, PartyInvite, PartyLeave, PartyRespond, FriendAdd, FriendRespond,
-    Sit, Emote, OpenWindow, Whisper,
+    Sit, Emote, OpenWindow, Whisper, GuildChat, PartyChat,
+#define GC_ACTION(handler, ...) handler,
+#include "Dedicated.inc"
+#undef GC_ACTION
     // Host.cpp: off the game thread.
     PluginList, PluginSet, PluginEnable, PluginDisable, ClientRestart, ClientLaunch, Instances,
     // Internal: the game's own quit (MM_QUIT), used by client_restart.
@@ -44,6 +52,7 @@ namespace gamecontrol {
   void InitHost();
   Json CallHost(Tool tool, const Json& arguments);
   void RememberLogin(const std::string& user, const std::string& password, unsigned slot);
+  void RememberSlot(unsigned slot);
   std::string LoginUser();
   void WriteRegistry(const RegistryState& state);
   int CurrentPerfMonitorPort();
@@ -56,6 +65,7 @@ namespace gamecontrol {
   Json SendGameMessage(const Json& arguments, CMode& mode, CGameMode* game);
   // Game thread only, with the world ready: every tool after SendMsg in Tool.
   Json RunAction(Tool tool, const Json& arguments, CGameMode& game);
+  Json RunForm(Tool tool, const Json& arguments);
 }
 
 #endif

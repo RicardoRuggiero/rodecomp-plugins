@@ -1,8 +1,9 @@
 // Game-thread tools: the generic message tool, the state readers and the named game actions. Each named action ends
 // in the same call a click or key of the player ends in (see the header of Plugin.cpp and GameActions-survey.md).
-#include "Control.h"
+#include "ActionArgs.h"
 #include "RoPlugin.h"
 
+#include "Client/Input/InputCharset.h"
 #include "Client/Mode/CGameMode.h"
 #include "Client/Mode/GameModeEnums.h"
 #include "Client/Mode/ModeMessage.h"
@@ -17,7 +18,10 @@
 #include "Contents/Actors/Skill.h"
 #include "Contents/CashEmotion/CashEmotionMgr.h"
 #include "Contents/CombatTypes.h"
+#include "Contents/Configuration/ServiceConfiguration.h"
+#include "Contents/Configuration/ServiceEnums.h"
 #include "Contents/Effects/Core/EffectTypes.h"
+#include "Contents/Guild/GuildInfo.h"
 #include "Contents/Items/ItemInfo.h"
 #include "Contents/Items/ItemType.h"
 #include "Contents/Messenger/MessengerMember.h"
@@ -31,6 +35,11 @@
 #include "UI/Dialogs/UINpcEditDialogWnd.h"
 #include "UI/Dialogs/UISayDialogWnd.h"
 #include "UI/Edit/UIEditCtrl.h"
+#include "UI/Buttons/UIBitmapButton.h"
+#include "UI/Buttons/UICheckBox.h"
+#include "UI/Login/UILoginWnd.h"
+#include "UI/Dialogs/UIMessageBox.h"
+#include "UI/Dialogs/UINormalMB.h"
 #include "UI/Gauges/UIPcGage.h"
 #include "UI/Items/UIItemCollectionWnd.h"
 #include "UI/Lists/UIListBox.h"
@@ -69,53 +78,6 @@ bool AddCharacterVitals(Json& result) {
 }
 
 namespace {
-  using std::runtime_error;
-  using std::invalid_argument;
-
-  // ---- arguments -------------------------------------------------------------------------------------------------
-  bool Has(const Json& arguments, const char* name) {
-    return arguments.contains(name) && !arguments.at(name).is_null();
-  }
-
-  long long Integer(const Json& arguments, const char* name, long long min, long long max) {
-    if (Has(arguments, name) && (arguments.at(name).is_int64() || arguments.at(name).is_uint64())) {
-      const auto value = arguments.at(name).as<long long>();
-      if (value >= min && value <= max) return value;
-    }
-    throw invalid_argument(std::string(name) + " must be an integer from " + std::to_string(min) + " to " + std::to_string(max) + '.');
-  }
-
-  int Int(const Json& arguments, const char* name, long long min = 0, long long max = INT_MAX) {
-    return static_cast<int>(Integer(arguments, name, min, max));
-  }
-
-  bool Bool(const Json& arguments, const char* name, bool fallback) {
-    if (!Has(arguments, name)) return fallback;
-    if (!arguments.at(name).is_bool()) throw invalid_argument(std::string(name) + " must be true or false.");
-    return arguments.at(name).as<bool>();
-  }
-
-  // UTF-8 text from the caller in the client's code page, 1..maxBytes bytes.
-  std::string Text(const Json& arguments, const char* name, std::size_t maxBytes) {
-    if (Has(arguments, name) && arguments.at(name).is_string()) {
-      const std::string value = FromUtf8(std::string(arguments.at(name).as_string_view()), g_textCodePage);
-      if (!value.empty() && value.size() <= maxBytes && value.find('\0') == value.npos) return value;
-    }
-    throw invalid_argument(std::string(name) + " must be a nonempty string of at most " + std::to_string(maxBytes) +
-                           " bytes in the client's encoding.");
-  }
-
-  std::string Utf8(const std::string& text) {
-    return ToUtf8(text, g_textCodePage);
-  }
-
-  std::string Utf8(const char* text) {
-    return text ? ToUtf8(text, g_textCodePage) : std::string();
-  }
-
-  Json Ok() {
-    return Json(jsoncons::json_object_arg, {{"ok", true}});
-  }
 
   // ---- shared lookups --------------------------------------------------------------------------------------------
   CPlayer& Player(CGameMode& game) {
@@ -183,6 +145,8 @@ namespace {
   }
 
   // ---- readers ---------------------------------------------------------------------------------------------------
+}
+
   Json ItemJson(const ITEM_INFO& item) {
     Json cards(jsoncons::json_array_arg);
     for (const std::uint32_t card : item.cards) cards.push_back(card);
@@ -194,12 +158,14 @@ namespace {
     result.insert_or_assign("type", item.itemType);
     result.insert_or_assign("location", item.location);
     result.insert_or_assign("identified", item.identified != 0);
+    result.insert_or_assign("personal", item.placeEtcTab != 0);
     result.insert_or_assign("damaged", item.damaged != 0);
     result.insert_or_assign("refine", item.refiningLevel);
     result.insert_or_assign("cards", std::move(cards));
     return result;
   }
 
+namespace {
   Json Actors(CGameMode& game, const Json& arguments) {
     const int range = Has(arguments, "range") ? Int(arguments, "range", 0, 1000) : INT_MAX;
     int px, py;
@@ -901,6 +867,49 @@ namespace {
     return Json(jsoncons::json_object_arg, {{"ok", true}, {"open", IsOpen(entry->id)}});
   }
 
+  Json ChannelChat(CGameMode& game, Tool tool, const Json& arguments) {
+    MODEMESSAGE message;
+    switch (tool) {
+    case Tool::GuildChat:
+    case Tool::AllyChat:
+      if (!g_guildInfo.m_guildId) throw runtime_error("The character is not in a guild.");
+      message = tool == Tool::GuildChat ? MM_CHAT_GUILD : MM_CHAT_ALLY;
+      break;
+    case Tool::PartyChat:
+      if (!g_session.PartyCount()) throw runtime_error("The character is not in a party.");
+      message = MM_CHAT_PARTY;
+      break;
+    case Tool::ClanChat: message = MM_CHAT_CLAN; break;
+    case Tool::BattlefieldChat: message = MM_CHAT_BATTLEFIELD; break;
+    case Tool::PublicChat: message = MM_CHATMSG; break;
+    default: throw std::logic_error("Not a chat channel.");
+    }
+
+    std::string text = Text(arguments, "text", 0x150);
+    // FromUtf8 can silently substitute characters or stop at an embedded NUL.
+    if (Utf8(text) != arguments.at("text").as_string_view() || text.find_first_of("\r\n") != text.npos) {
+      throw invalid_argument("text must be a single line representable in the client's encoding.");
+    }
+    if (text.find("<ITEML>") != text.npos || text.find("</ITEML>") != text.npos ||
+        text.find("<NAVIL>") != text.npos || text.find("</NAVIL>") != text.npos) {
+      throw invalid_argument("Chat links require an item or destination selected in the client.");
+    }
+    if (g_serviceType == ServiceAmerica && !g_session.ValidateCharacterName(text.c_str())) {
+      throw invalid_argument("The client rejected this text for the current service language.");
+    }
+    // Allow room for the name, prefix, separator and terminator in the smallest channel buffer.
+    if (std::strlen(g_session.DecodePlayerName()) + 3 + std::strlen(g_serverLanguage->Prefix(false)) + text.size() >= 0x169) {
+      throw invalid_argument("text is too long with the character name and language prefix.");
+    }
+
+    // Dispatch the literal line, independent of the selected chat target, whisper box and command parser.
+    text.swap(g_windowMgr.chatInputText);
+    game.SendMsg(message, 0, 0, 0, 0);
+    text.swap(g_windowMgr.chatInputText);
+    if (!text.empty()) throw runtime_error("The client refused the chat message.");
+    return Ok();
+  }
+
   Json Whisper(CGameMode& game, const Json& arguments) {
     const std::string name = Text(arguments, "name", 24);
     const std::string text = Text(arguments, "text", 0x150);
@@ -959,13 +968,112 @@ Json SendGameMessage(const Json& arguments, CMode& mode, CGameMode* game) {
   throw invalid_argument("target must be mode, window or player.");
 }
 
+Json RunForm(Tool tool, const Json& args) {
+  if (tool == Tool::Windows) return Windows();
+  const int id = Int(args, "window", INT_MIN);
+  UIWindow* root = nullptr;
+  for (auto* window : g_windowMgr.rendered) {
+    if (window->geometry.id != id || window->geometry.visible == WINDOW_HIDDEN) continue;
+    if (root) throw runtime_error("Ambiguous window ID.");
+    root = window;
+  }
+  if (!root) throw runtime_error("No visible window with that ID.");
+  switch (id) {
+  case WID_PASSWORDWND: case WID_STOREPASSWORDINPUTWND: case WID_LOGINOTPWND:
+  case WID_SECONDPASSWORDINPUTWND: case WID_SECONDPASSWORDEDITWND:
+  case WID_CAPTCHAREGISTERWND: case WID_MACRODETECTORWND: case WID_CAPTCHAPREVIEWWND:
+    throw runtime_error("Protected form requires manual input.");
+  }
+  auto* login = dynamic_cast<UILoginWnd*>(root);
+  const auto secret = [login](UIEditCtrl* edit) { return edit->mask || (login && edit == login->passwordEdit); };
+  const bool inspect = tool == Tool::Form;
+  if (!inspect && (g_windowMgr.Top() || id == WID_NOTICECONFIRMWND || id == WID_SAYDIALOGWND ||
+      dynamic_cast<UIMessageBox*>(root) || dynamic_cast<UINormalMB*>(root)))
+    throw runtime_error("Use game_dialog_answer or the dedicated NPC command.");
+  const auto path = inspect ? std::string() : Text(args, "control", 512);
+  Json controls(jsoncons::json_array_arg);
+  auto visit = [&](auto&& self, UIWindow& parent, const std::string& prefix) -> UIWindow* {
+    unsigned index = 0;
+    for (auto* child : parent.m_children) {
+      const auto slot = index++;
+      if (!child || child->geometry.visible == WINDOW_HIDDEN) continue;
+      const auto key = prefix + std::to_string(slot);
+      if (!inspect && key == path) return child;
+      if (inspect) {
+        Json item(jsoncons::json_object_arg, {{"control", key}, {"id", child->geometry.id}, {"class", typeid(*child).name()}});
+        if (auto* edit = dynamic_cast<UIEditCtrl*>(child)) {
+          item.insert_or_assign("editable", !secret(edit) && !edit->disabled);
+          item.insert_or_assign("maximum", edit->maximum);
+          if (!secret(edit)) item.insert_or_assign("text", Utf8(edit->Text()));
+        } else if (auto* check = dynamic_cast<UICheckBox*>(child)) {
+          item.insert_or_assign("checked", check->geometry.state == CHECKBOX_CHECKED);
+          item.insert_or_assign("enabled", !check->m_disabled);
+        } else if (auto* list = dynamic_cast<UIListBox*>(child)) {
+          item.insert_or_assign("selected", list->selected);
+          item.insert_or_assign("rows", list->lines.size());
+        } else if (auto* button = dynamic_cast<UIButton*>(child)) {
+          item.insert_or_assign("enabled", !button->Disabled());
+          if (auto* bitmap = dynamic_cast<UIBitmapButton*>(button)) item.insert_or_assign("image", Utf8(bitmap->m_normalName));
+        }
+        controls.push_back(std::move(item));
+      }
+      if (!child->m_children.empty()) if (auto* found = self(self, *child, key + "/")) return found;
+    }
+    return nullptr;
+  };
+  auto* target = visit(visit, *root, "");
+  if (inspect) return Json(jsoncons::json_object_arg, {{"window", id}, {"controls", std::move(controls)}});
+  if (!target) throw runtime_error("Control not found; refresh game_form.");
+  if (tool == Tool::FormSet) {
+    auto* edit = dynamic_cast<UIEditCtrl*>(target);
+    if (!edit || secret(edit) || edit->disabled) throw runtime_error("Not an editable, unmasked field.");
+    const auto text = args.at("text").as_string_view().empty() ? std::string() : Text(args, "text", edit->maximum > 0 ? edit->maximum : 4096);
+    const std::string previous = edit->Text();
+    edit->SetText(text.c_str());
+    if (text != edit->Text()) {
+      edit->SetText(previous.c_str());
+      throw invalid_argument("Field refused this value.");
+    }
+    return Ok();
+  }
+  if (tool == Tool::FormSelect) {
+    auto* list = dynamic_cast<UIListBox*>(target);
+    if (!list || list->lines.empty()) throw runtime_error("No selectable rows.");
+    const int index = Int(args, "index", 0, list->lines.size() - 1);
+    list->SendMsg(nullptr, UM_SETCURITEM, index, 0, 0, 0);
+    if (list->selected != index) throw runtime_error("List refused selection.");
+    return Ok();
+  }
+  if (tool == Tool::FormCheck) {
+    auto* check = dynamic_cast<UICheckBox*>(target);
+    if (!check || check->m_disabled || !check->parent || g_replayAnimationScaling) throw runtime_error("No enabled checkbox.");
+    const int state = Bool(args, "checked", false) ? CHECKBOX_CHECKED : CHECKBOX_UNCHECKED;
+    if (check->geometry.state != state) {
+      check->SetChecked(state);
+      if (check->m_notify) check->parent->SendMsg(check, UM_TOGGLEPUSH, check->m_message, 0, 0, 0);
+    }
+    return Ok();
+  }
+  if (login && target->geometry.id == ID_LOGIN) throw runtime_error("Use game_login for credentials.");
+  auto* button = dynamic_cast<UIButton*>(target);
+  if (!button || button->Disabled() || !button->parent || button->geometry.id != Int(args, "id", INT_MIN))
+    throw runtime_error("No matching enabled button; refresh game_form.");
+  auto* owner = button->parent;
+  if (!g_windowMgr.WindowPolicy(3, owner->geometry.id)) throw runtime_error("Window does not accept commands.");
+  if (button->geometry.id == ID_OK || button->geometry.id == ID_SEARCH) owner->RecordEditTexts();
+  owner->SendMsg(button, UM_COMMAND, button->geometry.id, button->m_argument, 0, 0);
+  return Json(jsoncons::json_object_arg, {{"submitted", true}});
+}
+
 Json RunAction(Tool tool, const Json& arguments, CGameMode& game) {
   switch (tool) {
+#define GC_ACTION(handler, ...) case Tool::handler: return handler(game, arguments);
+#include "Dedicated.inc"
+#undef GC_ACTION
   case Tool::Actors: return Actors(game, arguments);
   case Tool::Inventory: return Inventory();
   case Tool::Character: return Character(game);
   case Tool::NpcDialog: return NpcDialog(game);
-  case Tool::Windows: return Windows();
   case Tool::Social: return Social();
   case Tool::Trade: return Trade(game);
   case Tool::Move: return Move(game, arguments);
@@ -1003,6 +1111,12 @@ Json RunAction(Tool tool, const Json& arguments, CGameMode& game) {
   case Tool::Sit: return Sit(game, arguments);
   case Tool::Emote: return Emote(game, arguments);
   case Tool::OpenWindow: return OpenWindow(arguments);
+  case Tool::AllyChat:
+  case Tool::ClanChat:
+  case Tool::PublicChat:
+  case Tool::BattlefieldChat:
+  case Tool::GuildChat:
+  case Tool::PartyChat: return ChannelChat(game, tool, arguments);
   case Tool::Whisper: return Whisper(game, arguments);
   default: throw std::logic_error("Not a game action.");
   }

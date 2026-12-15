@@ -3,8 +3,11 @@
 //
 // Game tools run on the game thread between frames and end in the call a player's click or key ends in
 // (evidence per action: GameActions-survey.md; rodecomp paths below):
+//   game_logout, game_switch_character, game_login
+//                      the Esc or death menu's return to character selection (MM_RESTART, 1). Wait for the server
+//                      and the client to reopen selection, then switch and login use the slot and Game Start buttons.
 //   game_send_msg      any game message: CMode::SendMsg (MM_*), UIWindow::SendMsg on an open window (UM_*) or
-//                      CPlayer::SendMsg (AM_*), so every action stays reachable without a named tool.
+//                      CPlayer::SendMsg (AM_*). Dedicated actions use the client's domain-specific handlers.
 //   game_actors/_inventory/_character/_npc_dialog/_windows/_social/_trade
 //                      read CWorld actors/items/skills, CSession inventory/stats/skills/party/friends/trade lists, the
 //                      say/choose/input windows and UIWindowMgr::rendered; nothing is changed.
@@ -90,6 +93,16 @@
 #include "UI/GameSettings/TalkType.h"
 #include "UI/Lists/UIListBox.h"
 #include "UI/Login/UILoginWnd.h"
+#include "UI/Login/UINewMakeCharWnd.h"
+#include "UI/Login/UIChangeNameWnd.h"
+#include "UI/Dialogs/UIMessageBox.h"
+#include "UI/Dialogs/UINoticeConfirmWnd.h"
+#include "UI/Dialogs/UISayDialogWnd.h"
+#include "UI/Text/UITagTextViewer.h"
+#include "UI/Dialogs/UINormalMB.h"
+#include "UI/Text/UITextViewer.h"
+#include "UI/Buttons/UIBmpRadioBtn.h"
+#include "Contents/Tables/ForbiddenWords.h"
 #include "UI/Login/UINewSelectCharWnd.h"
 #include "UI/Login/UISelectServerWnd.h"
 #include "UI/Window/UIEnums.h"
@@ -264,7 +277,7 @@ namespace {
       (this->*g_sendKeepalive)();
     }
   };
-  enum class LoginStep { Start, OpeningLogin, Authenticating, EnteringGame };
+  enum class LoginStep { Start, OpeningLogin, Authenticating, ReturningToSelection, EnteringGame };
 
   struct Request {
     explicit Request(Tool tool) : tool(tool) {}
@@ -281,6 +294,7 @@ namespace {
     bool processing = false;
     bool started = false;
     LoginStep loginStep = LoginStep::Start;
+    ULONGLONG selectionReadyAt = 0;
     unsigned initialFrame = 0;
     unsigned closed = 0;
     bool done = false;
@@ -382,6 +396,52 @@ namespace {
     mode.SendMsg(MM_PROCESS_TALK_TYPE, type, reinterpret_cast<int>(parts), 0, 0);
   }
 
+  Json Dialog(const CLoginMode* login, const Json* reply) {
+    auto* box = g_windowMgr.Top();
+    const bool warning = !box && login && login->cursorType == LOGIN_STATE_WARNING;
+    const bool license = !box && login && login->cursorType == LOGIN_STATE_LICENSE;
+    if (warning) box = g_windowMgr.LookupWindow(WID_NOTICECONFIRMWND);
+    if (license) box = g_windowMgr.LookupWindow(WID_SAYDIALOGWND);
+    auto* say = license ? dynamic_cast<UISayDialogWnd*>(box) : nullptr;
+    UITextViewer* viewer = nullptr;
+    if (auto* message = dynamic_cast<UIMessageBox*>(box); message && !message->protectedMessage) viewer = message->viewer;
+    else if (auto* normal = dynamic_cast<UINormalMB*>(box); normal && normal->m_keepOpen) viewer = normal->m_viewer;
+    if (auto* notice = dynamic_cast<UINoticeConfirmWnd*>(box); warning && notice) viewer = notice->m_viewer;
+    if ((!viewer && !(say && say->m_viewer && !say->m_responsePending)) ||
+        (!warning && !license && (g_windowMgr.modalResponse || g_windowMgr.activeWindowId))) {
+      if (reply) throw std::runtime_error("No answerable message box.");
+      return Json(jsoncons::json_object_arg, {{"open", g_windowMgr.Top() != nullptr}, {"answerable", false}});
+    }
+    std::string text;
+    auto append = [&](const auto& lines) {
+      for (const auto& line : lines) {
+        if (!text.empty()) text += '\n';
+        text += ToUtf8(line, g_textCodePage);
+      }
+    };
+    if (say) append(say->m_viewer->m_texts);
+    else append(viewer->lines);
+    if (reply && (text.empty() || !reply->contains("text") || !reply->at("text").is_string() || reply->at("text").as_string_view() != text)) {
+      throw std::invalid_argument("Read the current nonempty message text before responding.");
+    }
+    Json answers(jsoncons::json_array_arg);
+    for (UIWindow* button : box->m_children) {
+      auto* choice = dynamic_cast<UIBitmapButton*>(button);
+      if (!choice || choice->Disabled() || button->geometry.visible == WINDOW_HIDDEN) continue;
+      const int id = button->geometry.id;
+      const char* answer = id == ID_YES ? "yes" : id == ID_NO ? "no" : id == ID_OK ? "ok" : id == ID_CANCEL ? "cancel" : nullptr;
+      if (license) answer = id == ID_NEXT ? "agree" : id == ID_CLOSE ? "disagree" : nullptr;
+      if (!answer) continue;
+      if (reply && reply->contains("answer") && reply->at("answer").is_string() && reply->at("answer").as_string_view() == answer) {
+        box->SendMsg(button, UM_COMMAND, id, 0, 0, 0);
+        return Json(jsoncons::json_object_arg, {{"answered", answer}});
+      }
+      answers.push_back(answer);
+    }
+    if (reply) throw std::invalid_argument("That answer is not offered.");
+    return Json(jsoncons::json_object_arg, {{"open", true}, {"answerable", !text.empty() && !answers.empty()}, {"text", text}, {"answers", std::move(answers)}});
+  }
+
   void CancelModal(UIWindow& window) {
     // Use the negative button even on confirmations configured with Yes as their default.
     for (const int id : {ID_CANCEL, ID_NO, ID_CLOSE, ID_OK}) {
@@ -398,6 +458,9 @@ namespace {
 
   std::optional<Json> CloseDialogs(Request& request) {
     if (UIWindow* modal = g_windowMgr.Top()) {
+      if (auto* message = dynamic_cast<UIMessageBox*>(modal); message && message->protectedMessage) {
+        throw std::runtime_error("This message requires manual input.");
+      }
       if (g_windowMgr.modalResponse == 0 && g_windowMgr.activeWindowId == 0) {
         CancelModal(*modal);
         ++request.closed;
@@ -421,16 +484,134 @@ namespace {
     }
   }
 
+  void ReturnToSelection(CGameMode& game) {
+    if (!GameReady(&game) || g_replayAnimationScaling) throw std::runtime_error("Enter a live game world before logging out.");
+    // UIEscOptionWnd also saves character data and stops party recruitment. The death menus have their own button.
+    const WindowId menu = game.isPlayerDead ? (IsOpen(WID_REBIRTHWND) ? WID_REBIRTHWND : WID_RESTARTWND) : WID_ESCOPTIONWND;
+    UIWindow* window = g_windowMgr.EnsureWindow(menu);
+    if (!window) throw std::runtime_error("The client cannot open the logout menu right now.");
+    window->SendMsg(nullptr, UM_COMMAND, game.isPlayerDead ? ID_TO_CHARACTER_SELECT : ID_RETURN_TO_CHARACTER_SELECT, 0, 0, 0);
+  }
+
+  std::string TextArgument(const Json&, const char*, unsigned);
+  unsigned NumberArgument(const Json&, const char*, unsigned);
+
+  void SelectSlot(UINewSelectCharWnd& window, unsigned slot, bool moving = false) {
+    if (window.m_gameStartPending || window.m_slotsPerPage <= 0 || slot >= static_cast<unsigned>(window.m_totalSlots) ||
+        g_windowMgr.LookupWindow(WID_NEWMAKECHARWND)) throw std::runtime_error("Character slot unavailable.");
+    const int page = slot / window.m_slotsPerPage;
+    while (window.m_page != page) {
+      const int previous = window.m_page;
+      window.SendMsg(nullptr, UM_COMMAND, previous < page ? ID_NEXT_PAGE : ID_PREV_PAGE, 0, 0, 0);
+      if (window.m_page == previous) throw std::runtime_error("Character page unavailable.");
+    }
+    // The selection window's context action selects an empty slot without opening creation.
+    window.SendMsg(window.m_slotButtons2[slot % window.m_slotsPerPage], UM_COMMAND, ID_SLOT, moving ? 0xE2 : 0, 0, 0);
+    if (g_charInfo.slot != slot) throw std::runtime_error("The client did not select the requested character slot.");
+  }
+
+  Json ManageCharacter(Request& request, CLoginMode* login) {
+    if (!login || g_windowMgr.Top() || g_frozen.load()) throw std::runtime_error("Resume the clock and open character selection without a dialog.");
+    if (request.tool == Tool::BackToLogin) {
+      if (login->cursorType == LOGIN_STATE_SELECT_SERVER) login->SendMsg(LMM_CANCEL, 0, 0, 0, 0);
+      else if (login->cursorType == LOGIN_STATE_SELECT_CHARACTER && g_session.m_loginModeFlag == 1) login->SendMsg(LMM_GOTO_LOGIN, 0, 0, 0, 0);
+      else throw std::runtime_error("Return to login is not available here.");
+      return Json(jsoncons::json_object_arg, {{"ok", true}});
+    }
+    if (request.tool == Tool::CancelCreation) {
+      auto* creator = g_windowMgr.LookupWindow(WID_NEWMAKECHARWND);
+      if (!creator) throw std::runtime_error("Character creation is not open.");
+      creator->SendMsg(nullptr, UM_COMMAND, ID_CANCEL, 0, 0, 0);
+      return Json(jsoncons::json_object_arg, {{"ok", true}});
+    }
+    auto* window = g_windowMgr.newSelectCharWnd;
+    const unsigned slot = request.number;
+    if (login->cursorType != LOGIN_STATE_SELECT_CHARACTER || !window || slot >= static_cast<unsigned>(window->m_totalSlots)) {
+      throw std::runtime_error("Open character selection and choose a valid slot.");
+    }
+    const auto* info = reinterpret_cast<const CharacterInfo*>(login->SendMsg(MM_QUERYCHARICTORINFO, slot, 0, 0, 0));
+    const auto& args = request.arguments;
+    if (request.tool == Tool::MoveCharacter) {
+      const unsigned to = NumberArgument(args, "destination", 255);
+      if (!info || info->gid != NumberArgument(args, "gid", UINT_MAX) || info->deleteDate || info->slotChangeCount <= 0 ||
+          to >= static_cast<unsigned>(window->m_maxCharacters) || window->m_slotStatus[to] != 1 || login->SendMsg(MM_QUERYCHARICTORINFO, to, 0, 0, 0)) {
+        throw std::invalid_argument("Choose a movable character and an empty destination slot.");
+      }
+      SelectSlot(*window, slot);
+      SelectSlot(*window, to, true);
+      window->m_slotMoveSource = slot;
+      window->SendMsg(nullptr, UM_COMMAND, SELECTCHAR_BUTTON_SLOT_MOVE_CONFIRM, 0, 0, 0);
+      return Json(jsoncons::json_object_arg, {{"prompted", true}});
+    }
+    const bool rename = request.tool == Tool::RenameCharacter;
+    if (rename && (!info || info->gid != NumberArgument(args, "gid", UINT_MAX) || info->deleteDate || info->nameChangeCount <= 0)) {
+      throw std::invalid_argument("No matching character with a rename available.");
+    }
+    if (!rename && request.tool != Tool::CreateCharacter) {
+      if (!info || info->gid != NumberArgument(args, "gid", UINT_MAX)) throw std::invalid_argument("Slot and character ID do not match.");
+      const bool cancel = request.tool == Tool::CancelDeletion;
+      if (cancel != (info->deleteDate != 0)) throw std::runtime_error("The deletion status has changed.");
+      if (!cancel && TextArgument(args, "confirm_name", 96) != ToUtf8(std::string(info->name, strnlen(info->name, sizeof info->name)), g_textCodePage)) {
+        throw std::invalid_argument("Character name does not match.");
+      }
+      SelectSlot(*window, slot);
+      if (cancel && (!window->m_slotMap.count(slot) || static_cast<unsigned>(window->m_slotMap.at(slot)) != info->gid)) {
+        throw std::runtime_error("No matching pending deletion.");
+      }
+      window->SendMsg(nullptr, UM_COMMAND, cancel ? SELECTCHAR_BUTTON_CANCEL_DELETE : SELECTCHAR_BUTTON_DELETE, 0, 0, 0);
+      return Json(jsoncons::json_object_arg, {{"requested", true}});
+    }
+    if (!rename && (info || slot >= static_cast<unsigned>(g_session.m_producibleSlotCount) || window->m_slotStatus[slot] != 1)) {
+      throw std::runtime_error("Choose an empty unlocked slot.");
+    }
+    const auto text = TextArgument(args, "name", 92);
+    const auto name = FromUtf8(text, g_textCodePage);
+    if (name.size() < 4 || name.size() > 23 || ToUtf8(name, g_textCodePage) != text || name.find_first_of("<>") != name.npos ||
+        g_session.HasControlCharacter(name) || g_session.IsBlankString(name.c_str()) || !g_forbiddenWords.Allows(name.c_str()) ||
+        (g_serviceType == ServiceAmerica && !g_session.ValidateCharacterName(name.c_str()))) throw std::invalid_argument("Invalid character name.");
+    if (rename) {
+      SelectSlot(*window, slot);
+      window->SendMsg(nullptr, UM_COMMAND, ID_CHANGE_NAME, 0, 0, 0);
+      auto* editor = g_windowMgr.changeNameWnd;
+      if (!editor || editor->m_character != info || !editor->IsNameWithinLimit(name, 24)) throw std::runtime_error("Cannot rename this character.");
+      editor->m_edit->SetText(name.c_str());
+      if (name != editor->m_edit->Text()) throw std::runtime_error("The client rejected the new name.");
+      editor->SendMsg(nullptr, UM_COMMAND, ID_OK, 0, 0, 0);
+      if (!request.done) throw std::runtime_error("The client did not request rename confirmation.");
+      return Json::null();
+    }
+    const auto race = args.contains("race") ? TextArgument(args, "race", 5) : "human";
+    const auto sex = args.contains("sex") ? TextArgument(args, "sex", 6) : "";
+    if (race != "human" && (race != "doram" || !g_session.m_makeableDoram)) throw std::invalid_argument("Race unavailable.");
+    if (!sex.empty() && sex != "male" && sex != "female") throw std::invalid_argument("Invalid sex.");
+    const unsigned hair = args.contains("hair") ? NumberArgument(args, "hair", race == "doram" ? 6 : 23) : 1;
+    const unsigned color = args.contains("color") ? NumberArgument(args, "color", 8) : 0;
+    if (!hair) throw std::invalid_argument("Hair styles start at 1.");
+    SelectSlot(*window, slot);
+    if (!g_windowMgr.LookupWindow(WID_NEWMAKECHARWND)) window->SendMsg(nullptr, UM_COMMAND, ID_MAKE, window->m_pageSlot, 0, 0);
+    auto* creator = static_cast<UINewMakeCharWnd*>(g_windowMgr.LookupWindow(WID_NEWMAKECHARWND));
+    if (!creator || creator->m_character.slot != slot) throw std::runtime_error("Character creation did not open for that slot.");
+    creator->SendMsg(creator->m_raceViews[race == "doram"], UM_COMMAND, ID_SLOT, 0, 0, 0);
+    if (!sex.empty()) creator->SendMsg(creator->m_genderButtons[sex == "male"], UM_COMMAND, MAKECHAR_BUTTON_GENDER, 0, 0, 0);
+    creator->SendMsg(creator->m_hairStyleButtons[hair - 1], UM_COMMAND, MAKECHAR_BUTTON_HAIR_STYLE, 0, 0, 0);
+    creator->SendMsg(creator->m_hairColorButtons[color], UM_COMMAND, ID_RADIOBTN, 0x1EF, 0, 0);
+    creator->m_nameEdit->SetText(name.c_str());
+    if (name != creator->m_nameEdit->Text()) throw std::runtime_error("The name edit did not accept the requested name.");
+    creator->SendMsg(creator, UM_COMMAND, ID_OK, 0, 0, 0);
+    if (login->pendingCursorType != LOGIN_STATE_REQUEST_CREATE_CHARACTER) throw std::runtime_error("Character creation refused by the client.");
+    return Json(jsoncons::json_object_arg, {{"requested", true}});
+  }
+
   void EnterCharacter(CLoginMode& login, UINewSelectCharWnd& window, unsigned slot) {
     const auto* info = reinterpret_cast<const CharacterInfo*>(login.SendMsg(MM_QUERYCHARICTORINFO, slot, 0, 0, 0));
     if (!info || info->deleteDate || slot >= static_cast<unsigned>(window.m_totalSlots)) {
       throw std::runtime_error("That character slot is empty, unavailable, or pending deletion.");
     }
-    const int page = slot / window.m_slotsPerPage;
-    while (window.m_page < page) window.SendMsg(nullptr, UM_COMMAND, ID_NEXT_PAGE, 0, 0, 0);
-    while (window.m_page > page) window.SendMsg(nullptr, UM_COMMAND, ID_PREV_PAGE, 0, 0, 0);
-    UIWindow* button = window.m_slotButtons2[slot % window.m_slotsPerPage];
-    window.SendMsg(button, UM_COMMAND, ID_SLOT, 0, 0, 0);
+    // ID_OK would enter a nested blocking confirmation for a blocked character.
+    for (int i = 0; i < g_session.blockedCharacterCount; ++i) {
+      if (g_session.m_blockedCharacters[i].gid == info->gid) throw std::runtime_error("That character is blocked.");
+    }
+    SelectSlot(window, slot);
     window.SendMsg(nullptr, UM_COMMAND, ID_OK, 0, 0, 0);
     if (!window.m_gameStartPending) throw std::runtime_error("The client refused to enter with that character.");
   }
@@ -444,18 +625,53 @@ namespace {
   }
 
   std::optional<Json> Login(Request& request, CGameMode* game, CLoginMode* login) {
+    // CMode::FadeOutMode spins on timeGetTime between modes; a pinned clock would strand the game thread there.
+    if (g_frozen.load(std::memory_order_relaxed)) throw std::runtime_error("Resume the game clock before changing characters or modes.");
+    if (g_windowMgr.Top()) throw std::runtime_error("Close the client dialog before logging in, logging out or switching characters.");
     if (game) {
-      if (request.loginStep != LoginStep::EnteringGame) throw std::runtime_error("Login requires the login screen.");
-      if (!GameReady(game)) return std::nullopt;
-      return State(game, nullptr);
+      if (request.loginStep == LoginStep::EnteringGame) {
+        if (!GameReady(game)) return std::nullopt;
+        if (g_session.selectedCharacterSlot != static_cast<int>(request.number)) {
+          throw std::runtime_error("The client entered the game with a different character slot.");
+        }
+        RememberSlot(request.number);
+        return State(game, nullptr);
+      }
+      if (request.tool == Tool::Login) throw std::runtime_error("Already in game; use game_switch_character instead.");
+      if (request.loginStep == LoginStep::Start) {
+        ReturnToSelection(*game);
+        request.loginStep = LoginStep::ReturningToSelection;
+      }
+      // Only the server's restart acknowledgement switches modes. Never resend while waiting for it.
+      return std::nullopt;
     }
     if (!login || !login->running || login->pendingCursorType != -1) return std::nullopt;
-    if (g_windowMgr.Top()) throw std::runtime_error("Login is blocked by a client dialog; check the login screen.");
+    if (request.loginStep == LoginStep::ReturningToSelection && login->cursorType == LOGIN_STATE_CONNECT_CHARACTER_SERVER) {
+      return std::nullopt;
+    }
+    if (request.loginStep != LoginStep::EnteringGame && request.tool != Tool::Login && login->cursorType != LOGIN_STATE_SELECT_CHARACTER) {
+      throw std::runtime_error("Expected a running game or the character selection screen.");
+    }
+    // Character-list and password-state replies can each rebuild selection and clear a pending transfer.
+    if (login->cursorType == LOGIN_STATE_SELECT_CHARACTER && request.loginStep != LoginStep::EnteringGame) {
+      if (!g_windowMgr.newSelectCharWnd || login->receivedCharacterCount || g_windowMgr.LookupWindow(WID_WAITWND)) {
+        request.selectionReadyAt = 0;
+        return std::nullopt;
+      }
+      const auto now = RealTickCount64();
+      if (!request.selectionReadyAt) request.selectionReadyAt = now + 250;
+      if (now < request.selectionReadyAt) return std::nullopt;
+    }
+    if (request.tool == Tool::Logout && g_windowMgr.newSelectCharWnd) return State(nullptr, login);
     if (login->cursorType == LOGIN_STATE_MOBILE_OTP || g_windowMgr.LookupWindow(WID_LOGINOTPWND) ||
         g_windowMgr.LookupWindow(WID_SECONDPASSWORDINPUTWND) || g_windowMgr.LookupWindow(WID_SECONDPASSWORDEDITWND)) {
       throw std::runtime_error("Automated login does not support OTP or secondary passwords.");
     }
 
+    if (request.tool == Tool::Login && request.loginStep == LoginStep::Start && request.text.empty() &&
+        login->cursorType != LOGIN_STATE_SELECT_CHARACTER) {
+      throw std::invalid_argument("Supply user and password to log in from outside character selection.");
+    }
     switch (login->cursorType) {
     case LOGIN_STATE_WARNING:
       if (request.loginStep != LoginStep::Start) throw std::runtime_error("The client returned to the startup screen.");
@@ -473,13 +689,17 @@ namespace {
       if (!window) break;
       const std::string user = FromUtf8(request.text, g_textCodePage);
       std::string password = FromUtf8(request.password, g_textCodePage);
-      SecureZeroMemory(request.password.data(), request.password.size());
-      request.password.clear();
       if (user.size() < 4 || user.size() > 24 || password.size() < 6 || password.size() > 24) {
         SecureZeroMemory(password.data(), password.size());
         throw std::invalid_argument("The client requires a 4 to 24 byte user name and a 6 to 24 byte password.");
       }
+      // Never replace saved credentials with unused input when resuming from character selection.
+      RememberLogin(request.text, request.password, request.number);
+      SecureZeroMemory(request.password.data(), request.password.size());
+      request.password.clear();
       window->idEdit->SetText(user.c_str());
+      window->idPlaceholder = window->passwordPlaceholder = false;
+      window->passwordEdit->mask = '*';
       window->passwordEdit->SetText(password.c_str());
       SecureZeroMemory(password.data(), password.size());
       window->SendMsg(nullptr, UM_COMMAND, ID_LOGIN, 0, 0, 0);
@@ -507,7 +727,7 @@ namespace {
       if (request.loginStep != LoginStep::Start) return std::nullopt;
       break;
     }
-    throw std::runtime_error("The client is not at a supported password login screen.");
+    throw std::runtime_error("The client is not at a supported login or character selection screen.");
   }
 
   // The last drawn frame through the renderer's own screenshot path (format 0, BMP); RendererDX12 with RenderThread
@@ -551,6 +771,57 @@ namespace {
     switch (request.tool) {
     case Tool::State:
       return State(game, login);
+    case Tool::Dialog: return Dialog(login, nullptr);
+    case Tool::DialogAnswer: return Dialog(login, &request.arguments);
+    case Tool::Windows:
+    case Tool::Form:
+    case Tool::FormSet:
+    case Tool::FormCheck:
+    case Tool::FormSelect:
+    case Tool::FormSubmit: return RunForm(request.tool, request.arguments);
+    case Tool::MoveCharacter:
+    case Tool::RenameCharacter:
+    case Tool::CreateCharacter:
+    case Tool::CancelCreation:
+    case Tool::BackToLogin:
+    case Tool::ScheduleDeletion:
+    case Tool::CancelDeletion:
+      return ManageCharacter(request, login);
+    case Tool::Characters: {
+      if (!login || login->cursorType != LOGIN_STATE_SELECT_CHARACTER || !g_windowMgr.newSelectCharWnd) {
+        throw std::runtime_error("Open character selection first.");
+      }
+      Json characters(jsoncons::json_array_arg);
+      for (int i = 0; i < login->characterCount; ++i) {
+        const auto& info = login->characters[i];
+        characters.push_back(Json(jsoncons::json_object_arg, {
+          {"character_slot", static_cast<int>(info.slot)}, {"gid", info.gid},
+          {"name", ToUtf8(std::string(info.name, strnlen(info.name, sizeof info.name)), g_textCodePage)},
+          {"map", ToUtf8(std::string(info.mapName, strnlen(info.mapName, sizeof info.mapName)), g_textCodePage)},
+          {"job", info.job}, {"base_level", info.level}, {"job_level", info.jobLevel}, {"delete_date", info.deleteDate},
+          {"renames", info.nameChangeCount}, {"slot_changes", info.slotChangeCount}}));
+      }
+      return Json(jsoncons::json_object_arg, {{"slots", g_windowMgr.newSelectCharWnd->m_totalSlots}, {"characters", std::move(characters)}});
+    }
+    case Tool::Servers:
+    case Tool::SelectServer: {
+      auto* window = static_cast<UISelectServerWnd*>(g_windowMgr.LookupWindow(WID_SELECTSERVERWND));
+      if (!login || !window || !window->m_serverList ||
+          (login->cursorType != LOGIN_STATE_SELECT_SERVER && login->cursorType != LOGIN_STATE_SELECT_MAP)) {
+        throw std::runtime_error("No server or map selection is open.");
+      }
+      const auto& lines = window->m_serverList->lines;
+      if (request.tool == Tool::Servers) {
+        Json entries(jsoncons::json_array_arg);
+        for (const auto& line : lines) entries.push_back(ToUtf8(line, g_textCodePage));
+        return Json(jsoncons::json_object_arg, {{"choices", std::move(entries)}});
+      }
+      if (g_frozen.load() || g_windowMgr.Top()) throw std::runtime_error("Resume the clock and close dialogs first.");
+      if (request.number >= lines.size()) throw std::invalid_argument("No such selection row.");
+      window->m_serverList->SendMsg(nullptr, UM_SETCURITEM, request.number, 0, 0, 0);
+      window->SendMsg(nullptr, UM_COMMAND, ID_OK, 0, 0, 0);
+      return Json(jsoncons::json_object_arg, {{"ok", true}});
+    }
     case Tool::FreezeClock:
       SetFrozen(request.number != 0);
       return Json(jsoncons::json_object_arg, {{"clock_frozen", request.number != 0}});
@@ -565,6 +836,8 @@ namespace {
       if (g_renderer->frame - request.initialFrame < request.number) return std::nullopt;
       return Json(jsoncons::json_object_arg, {{"frames", request.number}});
     case Tool::Login:
+    case Tool::Logout:
+    case Tool::SwitchCharacter:
       return Login(request, game, login);
     case Tool::Quit: {
       // The game's own quit (CMode::SendMsg MM_QUIT, ModeBaseEvents.cpp:16): saves user data, ends the mode loop, and
@@ -583,8 +856,16 @@ namespace {
       break;
     }
 
+    if (request.tool == Tool::CloseDialogs && login) {
+      if (!g_windowMgr.Top()) return Json(jsoncons::json_object_arg, {{"closed", request.closed}});
+      return CloseDialogs(request);
+    }
     if (!GameReady(game)) throw std::runtime_error("No game world is running; enter the game first.");
+    if ((request.tool == Tool::ReplayExit || request.tool == Tool::ReplayRestart || request.tool == Tool::ExitGame) && g_frozen.load()) {
+      throw std::runtime_error("Resume the clock before leaving the current mode.");
+    }
     if (request.tool == Tool::CloseDialogs) return CloseDialogs(request);
+    if (g_windowMgr.Top()) throw std::runtime_error("Resolve the open dialog first with game_dialog and game_dialog_answer.");
     if (request.tool == Tool::Chat) Chat(*game, request.text);
     else if (request.tool == Tool::Respawn) Respawn(*game);
     else return RunAction(request.tool, request.arguments, *game);
@@ -616,7 +897,21 @@ namespace {
     if (!TryAcquireSRWLockShared(&g_lock)) return;
     const auto request = g_pending && !g_pending->done ? g_pending : nullptr;
     ReleaseSRWLockShared(&g_lock);
-    if (!request || request->processing || RealTickCount64() >= request->deadline) return;
+    if (!request || RealTickCount64() >= request->deadline) return;
+    if (request->processing) {
+      if (request->tool == Tool::CloseDialogs || request->tool == Tool::DialogAnswer) return;
+      // WaitModal pumps Update recursively. Release the single HTTP worker so the caller
+      // can inspect and answer the prompt without timing out or repeating the action.
+      if (g_windowMgr.Top()) {
+        Json pending(jsoncons::json_object_arg, {{"pending_dialog", true}});
+        AcquireSRWLockExclusive(&g_lock);
+        request->result = std::move(pending);
+        request->done = true;
+        WakeConditionVariable(&g_completed);
+        ReleaseSRWLockExclusive(&g_lock);
+      }
+      return;
+    }
 
     request->processing = true;
     std::optional<Json> result;
@@ -627,7 +922,7 @@ namespace {
       error = std::current_exception();
     }
     request->processing = false;
-    if (!result && !error) return;
+    if (request->done || (!result && !error)) return;
 
     AcquireSRWLockExclusive(&g_lock);
     if (result) request->result = std::move(*result);
@@ -697,16 +992,25 @@ namespace {
 Json Call(Tool tool, const Json& arguments) {
   if (tool >= Tool::PluginList && tool <= Tool::Instances) return CallHost(tool, arguments);
   auto request = std::make_shared<Request>(tool);
-  request->arguments = arguments;
   switch (tool) {
+  case Tool::SelectServer:
+    request->number = NumberArgument(arguments, "index", INT_MAX);
+    break;
   case Tool::Chat:
     request->text = TextArgument(arguments, "text", 4 * 361);
     break;
   case Tool::Login:
+    if (arguments.contains("user") || arguments.contains("password")) {
+      request->text = TextArgument(arguments, "user", 4 * 24);
+      request->password = TextArgument(arguments, "password", 4 * 24);
+    }
+    [[fallthrough]];
+  case Tool::RenameCharacter:
+  case Tool::CreateCharacter:
+  case Tool::ScheduleDeletion:
+  case Tool::CancelDeletion:
+  case Tool::SwitchCharacter:
     request->number = NumberArgument(arguments, "character_slot", 255);
-    request->text = TextArgument(arguments, "user", 4 * 24);
-    request->password = TextArgument(arguments, "password", 4 * 24);
-    RememberLogin(request->text, request->password, request->number);
     break;
   case Tool::WaitFrames:
     request->number = NumberArgument(arguments, "count", UINT_MAX);
@@ -718,11 +1022,14 @@ Json Call(Tool tool, const Json& arguments) {
     if (arguments.contains("path")) request->text = TextArgument(arguments, "path", 4 * MAX_PATH);
     break;
   default:
+    request->arguments = arguments;
     break;
   }
 
+  // Switching spans both the return to character selection and the next world's initial load.
+  const DWORD timeout = tool == Tool::SwitchCharacter ? 2 * kTimeoutMs : kTimeoutMs;
   AcquireSRWLockExclusive(&g_lock);
-  request->deadline = RealTickCount64() + kTimeoutMs;
+  request->deadline = RealTickCount64() + timeout;
   g_pending = request;
   while (!request->done) {
     const ULONGLONG now = RealTickCount64();
@@ -734,7 +1041,7 @@ Json Call(Tool tool, const Json& arguments) {
   ReleaseSRWLockExclusive(&g_lock);
 
   if (!done) {
-    throw std::runtime_error("The client did not finish this request within 5 seconds. Check game_state before retrying.");
+    throw std::runtime_error("The client did not finish this request within " + std::to_string(timeout / 1000) + " seconds. Check game_state before retrying.");
   }
   if (request->error) std::rethrow_exception(request->error);
   return std::move(request->result);

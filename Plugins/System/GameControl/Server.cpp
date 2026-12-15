@@ -10,7 +10,7 @@ namespace gamecontrol {
 namespace {
   SOCKET g_listener = INVALID_SOCKET;
   int g_port;
-  constexpr char kVersion[] = "1.3.0";
+  constexpr char kVersion[] = "1.6.1";
 
   // type is a JSON Schema type: "string", "integer" (minimum 0), "signed" (any integer), "boolean", "array", or
   // nullptr for any JSON value.
@@ -34,10 +34,42 @@ namespace {
     {Tool::State, "game_state", "Report mode (string), instance (object: pid and port integers; character string or null), and clock_frozen (boolean). "
      "In game, also report map (string); x, y (cell integers); hp, max_hp, sp, max_sp, actors (integers); "
      "ap, max_ap (integers, or null when unavailable for this job); dead, modal_open, options_open (booleans).", {}},
-    {Tool::CloseDialogs, "game_close_dialogs", "Dismiss in-game modal dialogs, the death menu, and Game Options.", {}},
+    {Tool::CloseDialogs, "game_close_dialogs", "Dismiss a modal dialog using the negative answer, the death menu, or Game Options.", {}},
     {Tool::Respawn, "game_respawn", "When dead, send the game's request to return to the save point.", {}},
-    {Tool::Login, "game_login", "Sign in from the password screen, then enter the game. Only single-choice server or map lists are automated; no OTP or secondary password.",
-     {{"user", "string", "Login username."}, {"password", "string", "Login password."},
+    {Tool::Logout, "game_logout", "Leave the world and return to character selection without closing the client.", {}},
+    {Tool::SwitchCharacter, "game_switch_character", "Return to character selection and enter the world with another character.",
+     {{"character_slot", "integer", "Character slot, starting at 0."}}},
+    {Tool::RenameCharacter, "game_rename_character", "Start a rename for an eligible character. Review the native confirmation before answering.",
+     {{"character_slot", "integer", "Slot from game_characters."}, {"gid", "integer", "Character ID."}, {"name", "string", "New name, 4 to 23 client bytes."}}},
+    {Tool::Dialog, "game_dialog", "Read the current client message box, displayed text and available answers. Protected dialogs stay manual.", {}},
+    {Tool::DialogAnswer, "game_dialog_answer", "Answer an unprotected message box only if the displayed text still matches. Check the original action's state afterwards.",
+     {{"text", "string", "Exact current text from game_dialog."}, {"answer", "string", "An offered answer: yes, no, ok, cancel, agree or disagree."}}},
+    {Tool::MoveCharacter, "game_move_character", "Move an eligible character to an empty slot. Review the native confirmation before answering.",
+     {{"character_slot", "integer", "Source slot."}, {"gid", "integer", "Source character ID."}, {"destination", "integer", "Empty destination slot."}}},
+    {Tool::Characters, "game_characters", "List occupied slots at character selection, including pending deletions.", {}},
+    {Tool::CreateCharacter, "game_create_character", "Submit a character from an empty slot. Check game_characters for server approval.",
+     {{"character_slot", "integer", "Empty slot, starting at zero."}, {"name", "string", "Character name, 4 to 23 client bytes."},
+      {"race", "string", "human (default) or doram.", true}, {"sex", "string", "male or female; defaults to the client selection.", true},
+      {"hair", "integer", "Hair style, 1 to 23 (1 to 6 for Doram).", true}, {"color", "integer", "Hair color, 0 to 8.", true}}},
+    {Tool::CancelCreation, "game_cancel_character_creation", "Leave the character creator without submitting.", {}},
+    {Tool::ScheduleDeletion, "game_schedule_character_deletion", "Request the native deletion reservation, not final deletion. Requires matching slot, character ID and name.",
+     {{"character_slot", "integer", "Slot from game_characters."}, {"gid", "integer", "Character ID."}, {"confirm_name", "string", "Exact character name to confirm."}}},
+    {Tool::CancelDeletion, "game_cancel_character_deletion", "Cancel a pending character deletion.",
+     {{"character_slot", "integer", "Slot from game_characters."}, {"gid", "integer", "Character ID."}}},
+    {Tool::BackToLogin, "game_back_to_login", "Return from server or character selection to account login when the client supports it.", {}},
+    {Tool::Servers, "game_servers", "List server or map choices on the current selection screen in index order.", {}},
+    {Tool::SelectServer, "game_select_server", "Choose a server or map server on the open selection screen.", {{"index", "integer", "Zero-based row in the displayed server list."}}},
+    {Tool::PublicChat, "game_public_chat", "Send a literal local chat line independently of the whisper box.", {{"text", "string", "Line to send."}}},
+    {Tool::AllyChat, "game_alliance_chat", "Send a line to your guild alliance.", {{"text", "string", "Line to send."}}},
+    {Tool::ClanChat, "game_clan_chat", "Send a line to your clan.", {{"text", "string", "Line to send."}}},
+    {Tool::BattlefieldChat, "game_battlefield_chat", "Send a line to the battlefield channel.", {{"text", "string", "Line to send."}}},
+    {Tool::GuildChat, "game_guild_chat", "Send a line to your guild.", {{"text", "string", "Line to send."}}},
+    {Tool::PartyChat, "game_party_chat", "Send a line to your party.", {{"text", "string", "Line to send."}}},
+#define GC_ACTION(handler, ...) {Tool::handler, __VA_ARGS__},
+#include "Dedicated.inc"
+#undef GC_ACTION
+    {Tool::Login, "game_login", "Enter from character selection or sign in with user and password. For multiple choices use game_servers and game_select_server. No OTP or secondary password.",
+     {{"user", "string", "Login username; required at password screen.", true}, {"password", "string", "Login password; supply with user.", true},
       {"character_slot", "integer", "Character slot, starting at 0."}}},
     {Tool::WaitFrames, "game_wait_frames", "Wait for the client to draw this many frames, for up to five seconds.",
      {{"count", "integer", "Number of frames, or 0 to return immediately at the next update."}}},
@@ -70,6 +102,11 @@ namespace {
      "upgradable and available (booleans).", {}},
     {Tool::NpcDialog, "game_npc_dialog", "Report the open NPC dialog: npc id, text lines, menu choices, and what it waits for (next, close, choice, number, text).", {}},
     {Tool::Windows, "game_windows", "List the client's open windows with id, class and geometry.", {}},
+    {Tool::FormCheck, "game_form_check", "Set a native checkbox without toggling an already correct value.", {{"window", "signed", "Window ID."}, {"control", "string", "Checkbox path from game_form."}, {"checked", "boolean", "Desired state."}}},
+    {Tool::FormSelect, "game_form_select", "Select a row in a native list without activating it.", {{"window", "signed", "Window ID."}, {"control", "string", "List path from game_form."}, {"index", "integer", "Zero-based row."}}},
+    {Tool::Form, "game_form", "Inspect visible native controls in a window from game_windows. Masked fields stay private.", {{"window", "signed", "Window ID."}}},
+    {Tool::FormSet, "game_form_set", "Set a visible unmasked native edit field without focus or typing.", {{"window", "signed", "Window ID."}, {"control", "string", "Field path from game_form."}, {"text", "string", "Replacement text."}}},
+    {Tool::FormSubmit, "game_form_submit", "Activate a visible native command button by path and expected ID. Use game_dialog_answer for prompts.", {{"window", "signed", "Window ID."}, {"control", "string", "Button path from game_form."}, {"id", "signed", "Expected button ID."}}},
     {Tool::Social, "game_social", "Report the party (name, leader, members), the friend list and pending party or friend requests.", {}},
     {Tool::Trade, "game_trade", "Report the trade state: pending request, partner, both sides' items and zeny.", {}},
 
@@ -177,6 +214,20 @@ namespace {
             })) {
           throw std::invalid_argument("Unexpected tool argument.");
         }
+      }
+      for (const auto& parameter : tool->parameters) {
+        if (!parameter.name) break;
+        if (!arguments.contains(parameter.name)) {
+          if (!parameter.optional) throw std::invalid_argument(std::string("Missing argument: ") + parameter.name);
+          continue;
+        }
+        if (!parameter.type) continue;
+        const auto& value = arguments.at(parameter.name);
+        const std::string_view type = parameter.type;
+        if ((type == "integer" && !value.is_uint64()) || (type == "signed" && !value.is_int64()) ||
+            (type == "string" && (!value.is_string() || value.as_string_view().find('\0') != std::string_view::npos)) ||
+            (type == "boolean" && !value.is_bool()) || (type == "array" && !value.is_array()) ||
+            (type == "object" && !value.is_object())) throw std::invalid_argument(std::string("Invalid argument: ") + parameter.name);
       }
       Call(tool->tool, arguments).dump(text);
     } catch (const std::exception& error) {
