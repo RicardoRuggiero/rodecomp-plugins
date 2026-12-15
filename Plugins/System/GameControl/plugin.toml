@@ -1,8 +1,8 @@
 name = "GameControl"
 category = "System"
-version = "1.1.0"
+version = "1.2.0"
 description = "Development tool for automated testing. Lets local tools control the game without clicking or typing. Off by default."
-libs = ["ws2_32.lib"]
+libs = ["ws2_32.lib", "crypt32.lib", "winmm.lib"]
 
 [settings.Enabled]
 type = "bool"

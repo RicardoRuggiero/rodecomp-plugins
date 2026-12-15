@@ -1,5 +1,53 @@
 // Enabled: CGameMode::Update and CLoginMode::Update handle MCP commands before each mode's frame work.
 //
+// Game tools run on the game thread between frames and end in the call a player's click or key ends in
+// (evidence per action: GameActions-survey.md; rodecomp paths below):
+//   game_send_msg      any game message: CMode::SendMsg (MM_*), UIWindow::SendMsg on an open window (UM_*) or
+//                      CPlayer::SendMsg (AM_*), so every action stays reachable without a named tool.
+//   game_actors/_inventory/_character/_npc_dialog/_windows/_social/_trade
+//                      read CWorld actors/items/skills, CSession inventory/stats/skills/party/friends/trade lists, the
+//                      say/choose/input windows and UIWindowMgr::rendered; nothing is changed.
+//   game_move          CPlayer AM_REQ_MOVE, as a ground click (GameMode.cpp:9392), after CGameMode::IsValidCell.
+//   game_attack        MM_SETLOCKONMOUSE + CGameMode::RequestPlayerAction (attack mode 2 once, 0 repeat, as Ctrl).
+//   game_stop          AM_CANCELATTACK + MM_CANCEL_LOCKON, clears the follow target, AM_REQ_MOVE to the own cell.
+//   game_pick_up       CPlayer AM_PROCEEDPICKUPITEM, as an item click (GameModeActorPick.cpp:1021).
+//   game_talk          MM_CONTACTNPC: the NPC click builds the same CZ_CONTACTNPC packet inline, not in a function.
+//   game_npc_*         UISayDialogWnd/UIChooseWnd/UINpcEditDialogWnd/UINpcTextEditDialogWnd UM_COMMAND (ID_NEXT, ID_OK,
+//                      ID_CANCEL) with the list selection or edit text set first, as their buttons.
+//   game_use_item, game_equip, game_unequip, game_drop_item
+//                      MM_USEITEM, MM_WEAR_EQUIP(_ARROW), MM_TAKE_OFF_EQUIP, MM_ITEMTHROW: what the inventory/equip
+//                      double click and the drop count window send.
+//   game_item_info     WID_ITEMCOLLECTIONWND UM_ITEMEXPLANATION, as the inventory right click; returns its viewer lines.
+//   game_raise_stat    MM_STATUS_CHANGE(SP_STR + stat, 1), as the status window +.  game_raise_skill: MM_UPGRADE_SKILLLEVEL.
+//   game_use_skill     CPlayer AM_PROCEEDSKILL / AM_PROCEEDGROUNDSKILL + AM_SET_SKILL_USE_LEVEL (a click while the skill
+//                      hangs); self skills MM_USE_SKILL with the own id, as SKILLTYPE_TOME.
+//   game_trade_*       MM_REQ_EXCHANGE_ITEM, UIExchangeAcceptWnd ID_OK/ID_CANCEL, MM_ADD_EXCHANGE_ITEM,
+//                      MM_CONCLUDE/EXEC/CANCEL_EXCHANGE_ITEM (CUIExchangeUI's own functions are not exported).
+//   game_follow        g_hoverActorGid = the player's GID, as Shift+right click; CGameMode::Update then walks after it.
+//   game_party_*       MM_MAKE_GROUP + MM_CONFORM_MAKEGROUP (/organize and the settings window's OK), MM_REQ_JOIN_GROUP,
+//                      MM_REQ_LEAVE_GROUP, UIJoinPartyAcceptWnd ID_OK/ID_CANCEL.
+//   game_friend_*      UIWindowMgr::RequestAddFriend (the actor menu), UIJoinFriendAcceptWnd ID_OK/ID_CANCEL.
+//   game_sit           CPlayer AM_REQ_SIT, what Insert and /sit end in (a toggle: sent only when the state differs).
+//   game_emote         MM_REQ_EMOTION(id, base pack) as Alt+number, or MM_CASH_EMOTION(name).
+//   game_open_window   UIBasicInfoWnd UM_COMMAND (ID_STATUS, ID_ITEMS...), the hotkeys' path; messenger tab mode.
+//   game_whisper       MM_WHISPERMSG(name) with the line in the chat input, as the whisper name box.
+//   game_chat          unchanged: the chat box's parser covers slash commands, emotion words, %party, $guild.
+//
+// Off the game thread (Host.cpp): plugin_list/plugin_set/plugin_enable/plugin_disable read plugins\status.txt and the
+// installed plugins\<Name>.toml, and edit <Name>.toml (`value = ...` line only) and plugins\disabled.txt with the
+// plugin manager's rules (scripts/plugin_toml.py), each through a temp file replaced in one step. client_restart quits
+// through MM_QUIT on the game thread and relaunches with the same exe, arguments, folder and environment (beside this
+// client when AllowMultipleInstances is loaded, else from a waiting PowerShell after this one exits; under a debugger it
+// only quits). client_launch starts another client the same way (AllowMultipleInstances required).
+//
+// Instance registry, for routers that drive several clients: <client folder>\instances\<pid>.json, one JSON object
+//   {pid, exe, cwd, args, started, gamecontrol_port, perfmonitor_port, mode, account, character, map, updated}
+// (exe/cwd absolute UTF-8, args the command line after the exe, started/updated local ISO "YYYY-MM-DDTHH:MM:SS",
+// perfmonitor_port from PerfMonitor.dll's optional PerfMonitor_Port export or null, mode login|char_select|loading|
+// game, account/character/map null until known). Written through a temp file and replaced when one of the fields
+// changes (checked twice a second), deleted when the plugin unloads on a clean exit. An entry whose pid is not a
+// live process of that exe is stale: readers ignore it and game_instances deletes it.
+//
 // game_freeze_clock pins every clock the game and the graphics plugins animate with, through ro::HookSystem:
 //   winmm!timeGetTime          the game's clock: GetSkipFrameCount (frame steps for effects, actors, water, camera),
 //                              actor motion, SmoothSprites, RendererDX12's FPS counter;
@@ -223,6 +271,7 @@ namespace {
     std::string text;
     std::string password;
     unsigned number = 0;
+    Json arguments;  // the action tools read their own arguments on the game thread
 
     // Only the main thread touches progress; completion is protected by the mailbox lock.
     bool processing = false;
@@ -273,8 +322,16 @@ namespace {
     }
   }
 
+  // The logged-in character's name, once the game world exists.
+  std::string CharacterName(const CGameMode* game) {
+    return GameReady(game) ? ToUtf8(g_session.DecodePlayerName(), g_textCodePage) : std::string();
+  }
+
   Json State(CGameMode* game, const CLoginMode* login) {
     Json result(jsoncons::json_object_arg, {{"mode", ModeName(game, login)}});
+    const std::string character = CharacterName(game);
+    result.insert_or_assign("instance", Json(jsoncons::json_object_arg, {{"pid", GetCurrentProcessId()}, {"port", ServerPort()},
+                                                                         {"character", character.empty() ? Json::null() : Json(character)}}));
     result.insert_or_assign("clock_frozen", g_frozen.load(std::memory_order_relaxed));
     if (GameReady(game)) {
       int x, y;
@@ -506,6 +563,19 @@ namespace {
       return Json(jsoncons::json_object_arg, {{"frames", request.number}});
     case Tool::Login:
       return Login(request, game, login);
+    case Tool::Quit: {
+      // The game's own quit (CMode::SendMsg MM_QUIT, ModeBaseEvents.cpp:16): saves user data, ends the mode loop, and
+      // WinMain returns, so plugins and the registry entry are cleaned up as on a normal exit.
+      CMode* mode = game ? static_cast<CMode*>(game) : static_cast<CMode*>(login);
+      if (!mode) throw std::runtime_error("No mode is running.");
+      mode->SendMsg(MM_QUIT, 0, 0, 0, 0);
+      return Json(jsoncons::json_object_arg, {{"quitting", true}});
+    }
+    case Tool::SendMsg: {
+      CMode* mode = game ? static_cast<CMode*>(game) : static_cast<CMode*>(login);
+      if (!mode || !mode->running) throw std::runtime_error("No mode is running.");
+      return SendGameMessage(request.arguments, *mode, GameReady(game) ? game : nullptr);
+    }
     default:
       break;
     }
@@ -513,11 +583,33 @@ namespace {
     if (!GameReady(game)) throw std::runtime_error("No game world is running; enter the game first.");
     if (request.tool == Tool::CloseDialogs) return CloseDialogs(request);
     if (request.tool == Tool::Chat) Chat(*game, request.text);
-    else Respawn(*game);
+    else if (request.tool == Tool::Respawn) Respawn(*game);
+    else return RunAction(request.tool, request.arguments, *game);
     return Json(jsoncons::json_object_arg, {{"ok", true}});
   }
 
+  // Instance registry: rewritten when the mode, account, character, map or PerfMonitor's port changes. Compared
+  // twice a second, not every frame.
+  RegistryState g_registry;
+  ULONGLONG g_registryCheck;
+
+  void UpdateRegistry(CGameMode* game, const CLoginMode* login) {
+    const ULONGLONG now = RealTickCount64();
+    if (now < g_registryCheck) return;
+    g_registryCheck = now + 500;
+    RegistryState state;
+    state.mode = ModeName(game, login);
+    state.account = LoginUser();
+    state.character = CharacterName(game);
+    if (GameReady(game)) state.map = ToUtf8(game->MapName(), g_textCodePage);
+    state.perfMonitorPort = CurrentPerfMonitorPort();
+    if (state == g_registry) return;
+    g_registry = std::move(state);
+    WriteRegistry(g_registry);
+  }
+
   void RunPending(CGameMode* game, CLoginMode* login) {
+    UpdateRegistry(game, login);
     if (!TryAcquireSRWLockShared(&g_lock)) return;
     const auto request = g_pending && !g_pending->done ? g_pending : nullptr;
     ReleaseSRWLockShared(&g_lock);
@@ -584,7 +676,9 @@ namespace {
 }
 
 Json Call(Tool tool, const Json& arguments) {
+  if (tool >= Tool::PluginList && tool <= Tool::Instances) return CallHost(tool, arguments);
   auto request = std::make_shared<Request>(tool);
+  request->arguments = arguments;
   switch (tool) {
   case Tool::Chat:
     request->text = TextArgument(arguments, "text", 4 * 361);
@@ -593,6 +687,7 @@ Json Call(Tool tool, const Json& arguments) {
     request->number = NumberArgument(arguments, "character_slot", 255);
     request->text = TextArgument(arguments, "user", 4 * 24);
     request->password = TextArgument(arguments, "password", 4 * 24);
+    RememberLogin(request->text, request->password, request->number);
     break;
   case Tool::WaitFrames:
     request->number = NumberArgument(arguments, "count", UINT_MAX);
@@ -631,6 +726,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   using namespace gamecontrol;
   if (host->version < 6) return false;
   if (!host->SettingBool(kName, "Enabled")) return true;
+  InitHost();
   g_queryThread = reinterpret_cast<QueryThread>(GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryInformationThread"));
   return g_queryThread &&
          ro::HookSystem(host, "winmm.dll", "timeGetTime", &TimeGetTimeDetour, g_timeGetTime, kName) &&

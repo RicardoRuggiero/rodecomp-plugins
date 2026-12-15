@@ -10,9 +10,10 @@ namespace gamecontrol {
 namespace {
   SOCKET g_listener = INVALID_SOCKET;
   int g_port;
-  constexpr char kVersion[] = "1.1.0";
+  constexpr char kVersion[] = "1.2.0";
 
-  // type is a JSON Schema type: "string", "integer" (minimum 0) or "boolean".
+  // type is a JSON Schema type: "string", "integer" (minimum 0), "signed" (any integer), "boolean", "array", or
+  // nullptr for any JSON value.
   struct Parameter {
     const char* name;
     const char* type;
@@ -24,13 +25,13 @@ namespace {
     Tool tool;
     const char* name;
     const char* description;
-    Parameter parameters[3];
+    Parameter parameters[7];
   };
 
   constexpr ToolInfo kTools[] = {
-    {Tool::Chat, "game_chat", "Submit a chat line, slash command, or @ command to the client without typing.",
+    {Tool::Chat, "game_chat", "Submit a chat line, slash command, or @ command to the client without typing. Covers /organize, /invite, /leave, /expel, /deal, /sit, /stand, emotion words (/no1, /hmm...), %party and $guild chat, /gc, /ex, /in; whispers go to the name in the whisper box (see game_whisper).",
      {{"text", "string", "Text to submit using the client's chat settings."}}},
-    {Tool::State, "game_state", "Report the current mode. In game, include the map, cell, HP/SP, death, actors, and open dialogs.", {}},
+    {Tool::State, "game_state", "Report the current mode and this client's instance (pid, character). In game, include the map, cell, HP/SP, death, actors, and open dialogs.", {}},
     {Tool::CloseDialogs, "game_close_dialogs", "Dismiss in-game modal dialogs, the death menu, and Game Options.", {}},
     {Tool::Respawn, "game_respawn", "When dead, send the game's request to return to the save point.", {}},
     {Tool::Login, "game_login", "Sign in from the password screen, then enter the game. Only single-choice server or map lists are automated; no OTP or secondary password.",
@@ -42,6 +43,77 @@ namespace {
      {{"frozen", "boolean", "true to freeze from the next frame on, false to resume."}}},
     {Tool::Screenshot, "game_screenshot", "Save the last drawn frame losslessly as a BMP through the renderer, and report its size, frame counter and a 64-bit FNV-1a hash of the pixel bytes.",
      {{"path", "string", "File to write; default C:\\dumps\\gc_<frame>.bmp.", true}}},
+
+    {Tool::SendMsg, "game_send_msg", "Deliver any message the game itself uses and return the handler's result: a mode message (CGameMode/CLoginMode::SendMsg, MM_* ids), a window message (UIWindow::SendMsg on an open window, UM_* ids) or a player actor message (CPlayer::SendMsg, AM_* ids). Each a1..a4 is an integer, a string (passed as a pointer to text in the client's encoding) or an array of integers (pointer to int32s).",
+     {{"target", "string", "mode, window or player."}, {"message", "signed", "Numeric message id."},
+      {"window", "signed", "Window id (WID_*) for target window.", true},
+      {"a1", nullptr, "Argument 1.", true}, {"a2", nullptr, "Argument 2.", true}, {"a3", nullptr, "Argument 3.", true}, {"a4", nullptr, "Argument 4.", true}}},
+
+    {Tool::Actors, "game_actors", "List actors in sight: players, monsters, NPCs, ground items and skill units with id, name, kind, job, cell, distance and HP when the game shows it.",
+     {{"range", "integer", "Only actors within this many cells.", true}}},
+    {Tool::Inventory, "game_inventory", "List inventory and equipped items: index (the id other item tools take), item id, name, amount, type, equipped slot, identified, refine, cards; zeny and weight.", {}},
+    {Tool::Character, "game_character", "Report the character: name, job, levels, exp, HP/SP, zeny, weight, stats with bonus and raise cost, stat and skill points, skills with levels.", {}},
+    {Tool::NpcDialog, "game_npc_dialog", "Report the open NPC dialog: npc id, text lines, menu choices, and what it waits for (next, close, choice, number, text).", {}},
+    {Tool::Windows, "game_windows", "List the client's open windows with id, class and geometry.", {}},
+    {Tool::Social, "game_social", "Report the party (name, leader, members), the friend list and pending party or friend requests.", {}},
+    {Tool::Trade, "game_trade", "Report the trade state: pending request, partner, both sides' items and zeny.", {}},
+
+    {Tool::Move, "game_move", "Walk to a cell, as a ground click does.", {{"x", "integer", "Cell x."}, {"y", "integer", "Cell y."}}},
+    {Tool::Attack, "game_attack", "Attack an actor, as a click on it does.",
+     {{"target", "integer", "Actor id from game_actors."}, {"keep", "boolean", "Keep attacking (Ctrl+click) instead of once.", true}}},
+    {Tool::Stop, "game_stop", "Stop attacking, following, a pending skill target and walking.", {}},
+    {Tool::PickUp, "game_pick_up", "Walk to a ground item and pick it up, as a click on it does.", {{"item", "integer", "Ground item id from game_actors."}}},
+    {Tool::Talk, "game_talk", "Talk to an NPC, as a click on it does.", {{"npc", "integer", "NPC id from game_actors."}}},
+    {Tool::NpcNext, "game_npc_next", "Press Next in the NPC dialog.", {}},
+    {Tool::NpcChoose, "game_npc_choose", "Choose a menu entry of the NPC dialog.", {{"index", "integer", "Entry index from game_npc_dialog choices, from 0."}}},
+    {Tool::NpcInput, "game_npc_input", "Answer the NPC's number or text input box.", {{"value", nullptr, "Integer for a number box, string for a text box."}}},
+    {Tool::NpcClose, "game_npc_close", "Close the NPC dialog (Close button, or cancel a menu or input box).", {}},
+    {Tool::UseItem, "game_use_item", "Use an inventory item, as a double click does.", {{"index", "integer", "Inventory index from game_inventory."}}},
+    {Tool::Equip, "game_equip", "Equip an inventory item (ammunition too).", {{"index", "integer", "Inventory index from game_inventory."}}},
+    {Tool::Unequip, "game_unequip", "Take off an equipped item.", {{"index", "integer", "Index of the equipped item from game_inventory."}}},
+    {Tool::DropItem, "game_drop_item", "Drop an item on the ground.",
+     {{"index", "integer", "Inventory index from game_inventory."}, {"amount", "integer", "How many; default all.", true}}},
+    {Tool::ItemInfo, "game_item_info", "Open the game's item description window for an item and return its text.", {{"index", "integer", "Inventory index from game_inventory."}}},
+    {Tool::RaiseStat, "game_raise_stat", "Spend status points on one point of a stat, as the status window's + does.", {{"stat", "string", "str, agi, vit, int, dex or luk."}}},
+    {Tool::RaiseSkill, "game_raise_skill", "Spend a skill point on a skill, as the skill window does.", {{"skill", "integer", "Skill id from game_character."}}},
+    {Tool::UseSkill, "game_use_skill", "Use a skill on an actor (target), a cell (x, y) or the character itself (neither).",
+     {{"skill", "integer", "Skill id from game_character."}, {"level", "integer", "Level; default the learned level.", true},
+      {"target", "integer", "Actor id.", true}, {"x", "integer", "Cell x.", true}, {"y", "integer", "Cell y.", true}}},
+    {Tool::TradeRequest, "game_trade_request", "Ask a player to trade.", {{"target", "integer", "Player actor id."}}},
+    {Tool::TradeRespond, "game_trade_respond", "Accept or decline a trade request.", {{"accept", "boolean", "true to accept.", true}}},
+    {Tool::TradeAddItem, "game_trade_add_item", "Put an item into the open trade.",
+     {{"index", "integer", "Inventory index."}, {"amount", "integer", "How many; default all.", true}}},
+    {Tool::TradeAddZeny, "game_trade_add_zeny", "Add zeny to the open trade.", {{"amount", "integer", "Zeny to add."}}},
+    {Tool::TradeLock, "game_trade_ok", "Press OK (lock this side) in the open trade.", {}},
+    {Tool::TradeExecute, "game_trade_execute", "Press Trade once both sides pressed OK.", {}},
+    {Tool::TradeCancel, "game_trade_cancel", "Cancel the open trade.", {}},
+    {Tool::Follow, "game_follow", "Follow a player, as Shift+right click does; without target, stop following.", {{"target", "integer", "Player actor id.", true}}},
+    {Tool::PartyCreate, "game_party_create", "Create a party, as /organize and the party settings window do.",
+     {{"name", "string", "Party name, under 24 bytes, without #."}, {"shared_pickup", "boolean", "Party members share item pickup.", true},
+      {"even_share", "boolean", "Distribute items evenly.", true}}},
+    {Tool::PartyInvite, "game_party_invite", "Invite a character to the party.", {{"name", "string", "Character name."}}},
+    {Tool::PartyLeave, "game_party_leave", "Leave the party (a leader with online members far away gets a confirmation dialog).", {}},
+    {Tool::PartyRespond, "game_party_respond", "Accept or decline a party invitation.", {{"accept", "boolean", "true to accept.", true}}},
+    {Tool::FriendAdd, "game_friend_add", "Ask a character to become a friend.", {{"name", "string", "Character name."}}},
+    {Tool::FriendRespond, "game_friend_respond", "Accept or decline a friend request.", {{"accept", "boolean", "true to accept.", true}}},
+    {Tool::Sit, "game_sit", "Sit down or stand up, as Insert or /sit does.", {{"sit", "boolean", "true to sit, false to stand; default true.", true}}},
+    {Tool::Emote, "game_emote", "Show an emote, as Alt+number or the emotion window does.", {{"emotion", nullptr, "Emotion id (ET_* number) or name such as ET_SURPRISE."}}},
+    {Tool::OpenWindow, "game_open_window", "Open or close a game window, as its hotkey does.",
+     {{"window", "string", "status, options, inventory, equipment, skills, quests, map, friends, guild, party or emotions."},
+      {"open", "boolean", "true to open (default), false to close.", true}}},
+    {Tool::Whisper, "game_whisper", "Whisper a line to a character.", {{"name", "string", "Character name."}, {"text", "string", "Line to send."}}},
+
+    {Tool::PluginList, "plugin_list", "List every installed plugin from plugins\\status.txt with its manifest: version, category, state, reason, dependencies and each setting with type, label, current value, default and limits.", {}},
+    {Tool::PluginSet, "plugin_set", "Set a plugin setting in plugins\\<Name>.toml (validated like the plugin manager). Settings are read at start: restart the client to apply.",
+     {{"plugin", "string", "Plugin name."}, {"key", "string", "Setting key."}, {"value", nullptr, "New value of the setting's type."}}},
+    {Tool::PluginEnable, "plugin_enable", "Turn a plugin on (remove it from plugins\\disabled.txt). Takes effect at the next start.", {{"plugin", "string", "Plugin name."}}},
+    {Tool::PluginDisable, "plugin_disable", "Turn a plugin off (add it to plugins\\disabled.txt) and report the plugins that depend on it. Takes effect at the next start.", {{"plugin", "string", "Plugin name."}}},
+    {Tool::ClientRestart, "client_restart", "Quit this client cleanly and start it again with the same exe, arguments, folder and environment. Under a debugger it only quits.",
+     {{"login", "boolean", "Log the new client in with the last game_login credentials and return its game_state.", true}}},
+    {Tool::ClientLaunch, "client_launch", "Start an additional client (needs AllowMultipleInstances) and return once its GameControl answers.",
+     {{"login", "boolean", "Log it in and return its game_state.", true}, {"user", "string", "Login user; default the last game_login's.", true},
+      {"password", "string", "Login password; default the last game_login's.", true}, {"slot", "integer", "Character slot; default the last game_login's.", true}}},
+    {Tool::Instances, "game_instances", "List the running clients from the instances registry (<client>\\instances\\<pid>.json), marking this one with self.", {}},
   };
 
   Json ToolList() {
@@ -51,8 +123,12 @@ namespace {
       Json required(jsoncons::json_array_arg);
       for (const Parameter& parameter : tool.parameters) {
         if (!parameter.name) break;
-        Json property(jsoncons::json_object_arg, {{"type", parameter.type}, {"description", parameter.description}});
-        if (std::string_view(parameter.type) == "integer") property.insert_or_assign("minimum", 0);
+        Json property(jsoncons::json_object_arg, {{"description", parameter.description}});
+        if (parameter.type) {
+          const std::string_view type = parameter.type;
+          property.insert_or_assign("type", type == "signed" ? "integer" : type);
+          if (type == "integer") property.insert_or_assign("minimum", 0);
+        }
         properties.insert_or_assign(parameter.name, std::move(property));
         if (!parameter.optional) required.push_back(parameter.name);
       }
@@ -289,6 +365,52 @@ namespace {
       closesocket(socket);
     }
   }
+}
+
+int ServerPort() {
+  return g_port;
+}
+
+Json RemoteTool(int port, const char* tool, const Json& arguments, DWORD timeoutMs) {
+  const SOCKET socket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  if (socket == INVALID_SOCKET) throw std::runtime_error("Could not open a socket.");
+  setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+  setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  address.sin_port = htons(static_cast<u_short>(port));
+  std::string response;
+  try {
+    if (connect(socket, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0) {
+      throw std::runtime_error("GameControl on port " + std::to_string(port) + " does not answer.");
+    }
+    const Json request(jsoncons::json_object_arg, {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                                   {"params", Json(jsoncons::json_object_arg, {{"name", tool}, {"arguments", arguments}})}});
+    std::string body;
+    request.dump(body);
+    char header[160];
+    const int size = std::snprintf(header, sizeof(header),
+      "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+      port, body.size());
+    if (!SendAll(socket, {header, static_cast<std::size_t>(size)}) || !SendAll(socket, body)) {
+      throw std::runtime_error("Could not send the request to port " + std::to_string(port) + '.');
+    }
+    while (ReadMore(socket, response)) {
+    }
+  } catch (...) {
+    closesocket(socket);
+    throw;
+  }
+  closesocket(socket);
+  const auto bodyStart = response.find("\r\n\r\n");
+  if (bodyStart == response.npos) throw std::runtime_error("No answer from port " + std::to_string(port) + '.');
+  const Json reply = Json::parse(std::string_view(response).substr(bodyStart + 4));
+  if (reply.contains("error")) throw std::runtime_error(reply.at("error").get_value_or<std::string>("message", "error"));
+  const Json& result = reply.at("result");
+  const std::string text = result.at("content").at(0).at("text").as<std::string>();
+  if (result.get_value_or<bool>("isError", false)) throw std::runtime_error(text);
+  return Json::parse(text);
 }
 
 bool StartServer(int port, const RoHostApi* host) {

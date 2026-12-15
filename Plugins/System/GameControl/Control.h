@@ -4,15 +4,54 @@
 #include <jsoncons/json.hpp>
 
 struct RoHostApi;
+class CMode;
+class CGameMode;
 
 namespace gamecontrol {
   inline constexpr char kName[] = "GameControl";
   using Json = jsoncons::ojson;
 
-  enum class Tool { Chat, State, CloseDialogs, Respawn, Login, WaitFrames, FreezeClock, Screenshot };
+  enum class Tool {
+    Chat, State, CloseDialogs, Respawn, Login, WaitFrames, FreezeClock, Screenshot,
+    // Actions.cpp: generic message, state readers and named game actions.
+    SendMsg,
+    Actors, Inventory, Character, NpcDialog, Windows, Social, Trade,
+    Move, Attack, Stop, PickUp, Talk, NpcNext, NpcChoose, NpcInput, NpcClose,
+    UseItem, Equip, Unequip, DropItem, ItemInfo, RaiseStat, RaiseSkill, UseSkill,
+    TradeRequest, TradeRespond, TradeAddItem, TradeAddZeny, TradeLock, TradeExecute, TradeCancel,
+    Follow, PartyCreate, PartyInvite, PartyLeave, PartyRespond, FriendAdd, FriendRespond,
+    Sit, Emote, OpenWindow, Whisper,
+    // Host.cpp: off the game thread.
+    PluginList, PluginSet, PluginEnable, PluginDisable, ClientRestart, ClientLaunch, Instances,
+    // Internal: the game's own quit (MM_QUIT), used by client_restart.
+    Quit,
+  };
+
+  // What the instance registry records about the game (written by the game thread on change).
+  struct RegistryState {
+    std::string mode, account, character, map;
+    int perfMonitorPort = 0;
+    bool operator==(const RegistryState&) const = default;
+  };
 
   Json Call(Tool tool, const Json& arguments);
   bool StartServer(int port, const RoHostApi* host);
+  int ServerPort();
+  // A tool call on another client's GameControl (127.0.0.1:port); its result, or throws its error text.
+  Json RemoteTool(int port, const char* tool, const Json& arguments, DWORD timeoutMs);
+
+  // Host.cpp
+  void InitHost();
+  Json CallHost(Tool tool, const Json& arguments);
+  void RememberLogin(const std::string& user, const std::string& password, unsigned slot);
+  std::string LoginUser();
+  void WriteRegistry(const RegistryState& state);
+  int CurrentPerfMonitorPort();
+
+  // Game thread only. mode is the running mode; game is set once the world is ready.
+  Json SendGameMessage(const Json& arguments, CMode& mode, CGameMode* game);
+  // Game thread only, with the world ready: every tool after SendMsg in Tool.
+  Json RunAction(Tool tool, const Json& arguments, CGameMode& game);
 }
 
 #endif
