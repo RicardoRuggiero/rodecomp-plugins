@@ -1363,6 +1363,11 @@ EffectParticlePool.description=Mantém o jogo fluido quando muitas habilidades c
 # FastObsoleteCheck
 FastObsoleteCheck.description=Inicia o jogo vários segundos mais depressa: a verificação de imagens de minimapa obsoletas no data.grf, feita antes de a janela aparecer, só olha para as imagens de minimapa do arquivo em vez de todos os ficheiros. São removidos os mesmos ficheiros.
 
+# FixCameraShakeFps
+FixCameraShakeFps.description=Mantém o ritmo da vibração da câmara mesmo quando os FPS variam. Respeita a definição de vibração do jogo. Usa /optimize off para comparar.
+FixCameraShakeFps.ReferenceFps.label=Frequência de referência da vibração (FPS)
+FixCameraShakeFps.ReferenceFps.description=O jogo muda de direção a cada fotograma. Usa 60 para o ritmo de 60 FPS, menos para uma vibração mais lenta ou mais para a acelerar. Não limita os FPS.
+
 # FixMinimapWindowFps
 FixMinimapWindowFps.description=Impede que o minimapa se redesenhe em cada fotograma nos mapas que mostram botões de cidade sobre ele: só é redesenhado quando muda a sua posição ou um dos botões.
 

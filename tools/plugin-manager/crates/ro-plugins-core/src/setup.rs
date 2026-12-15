@@ -22,7 +22,8 @@ use crate::status::{Processes, Status};
 /// Plugins a fresh setup turns on, with their dependencies; every other new plugin starts off.
 pub const ESSENTIAL: &[&str] = &[
     "ActorLookup", "ActorPickPool", "AllowModifiedGrfs", "BatchedCastingCircles", "ChatFilters", "ClientInfo",
-    "EffectParticlePool", "FastObsoleteCheck", "FixMinimapWindowFps", "FixNameBalloonFps", "FixShortcutWindowFps",
+    "EffectParticlePool", "FastObsoleteCheck", "FixCameraShakeFps", "FixMinimapWindowFps", "FixNameBalloonFps",
+    "FixShortcutWindowFps",
     "FixSkillWindowFps", "Fonts", "GrfsEmbedded", "HideFeatures", "KoreanNotices", "OptimizeSwitch", "PacketPacing",
     "ProcessPriority", "ReadDataFolderFirst", "ServiceFixes", "SleepDelays", "SystemTweaks", "TerrainPickCache",
     "TextWidthCache", "UiTweaks", "VSync", "WindowFrame", "WindowIcon",

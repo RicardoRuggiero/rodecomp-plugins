@@ -1,0 +1,16 @@
+name = "FixCameraShakeFps"
+category = "Performance"
+version = "1.0.0"
+description = "Keeps camera shake at a consistent speed as your frame rate changes. Respects the game's screen shake setting. Use /optimize off to compare."
+libs = ["winmm.lib"]
+
+[dependencies]
+OptimizeSwitch = "^2.0.0"
+
+[settings.ReferenceFps]
+type = "int"
+label = "Shake reference rate (FPS)"
+description = "The game changes direction every frame. Use 60 for the rhythm of 60 FPS, lower for slower shaking or higher for faster shaking. This does not limit your frame rate."
+default = 60
+min = 15
+max = 240

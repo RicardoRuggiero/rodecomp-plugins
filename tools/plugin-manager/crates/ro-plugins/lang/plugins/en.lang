@@ -1363,6 +1363,11 @@ EffectParticlePool.description=Keeps the game smooth when many skills start at o
 # FastObsoleteCheck
 FastObsoleteCheck.description=Starts the game several seconds faster: the check for obsolete minimap images in data.grf, done before the window appears, only looks at the archive's minimap images instead of every file. The same files are removed.
 
+# FixCameraShakeFps
+FixCameraShakeFps.description=Keeps camera shake at a consistent speed as your frame rate changes. Respects the game's screen shake setting. Use /optimize off to compare.
+FixCameraShakeFps.ReferenceFps.label=Shake reference rate (FPS)
+FixCameraShakeFps.ReferenceFps.description=The game changes direction every frame. Use 60 for the rhythm of 60 FPS, lower for slower shaking or higher for faster shaking. This does not limit your frame rate.
+
 # FixMinimapWindowFps
 FixMinimapWindowFps.description=Stops the minimap from repainting itself on every frame on maps that show town buttons on it: it is redrawn only when your position or one of its buttons changes.
 
