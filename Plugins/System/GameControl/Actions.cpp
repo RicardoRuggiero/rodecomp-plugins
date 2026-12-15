@@ -552,7 +552,10 @@ namespace {
 
   Json Equip(CGameMode& game, const Json& arguments) {
     const ITEM_INFO item = InventoryItem(arguments);
-    if (item.wearLocation != 0) throw runtime_error("That item is already equipped.");
+    // Ammunition in the inventory keeps wearLocation EQP_AMMO, the slot it goes to, whether worn or not: it is worn
+    // only when it is equippedArrowIndex (CSession::GetEquippedItem). Other items have a wearLocation only when worn.
+    const bool worn = IsAmmo(item) ? item.itemIndex == g_session.equippedArrowIndex : item.wearLocation != 0;
+    if (worn) throw runtime_error("That item is already equipped.");
     Throttled(game.waitingWearEquipAck + 2000U > timeGetTime(), "equip request");
     if (IsAmmo(item)) {
       game.SendMsg(MM_WEAR_EQUIP_ARROW, static_cast<int>(item.itemIndex), static_cast<int>(item.location), 0, 0);
