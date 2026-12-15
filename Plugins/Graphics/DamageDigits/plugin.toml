@@ -1,6 +1,6 @@
 name = "DamageDigits"
 category = "Graphics"
-version = "1.1.1"
+version = "1.2.0"
 description = "Style damage digits, K and M. Optionally style healing in By hit type mode."
 
 [settings.Style]
@@ -83,7 +83,7 @@ Storm = { label = "Storm", description = "Angular digits with a metallic reflect
 
 [settings.HealStyle]
 type = "enum"
-label = "Healing"
+label = "HP and SP recovery"
 default = "Candy"
 values = ["Original", "Prism", "Inferno", "Candy", "Storm"]
 when = { Style = "Custom" }
@@ -227,9 +227,17 @@ when = { Style = ["Inferno", "Candy", "Storm", "Custom"] }
 type = "list"
 of = "string"
 default = []
-label = "Healing — gradient"
+label = "HP recovery — gradient"
 description = "Five RRGGBB colours from top to bottom. Empty uses the preset."
 when = { Style = ["Custom"] }
+
+[settings.SpGradient]
+type = "list"
+of = "string"
+default = []
+label = "SP recovery — gradient"
+description = "Five RRGGBB colours from top to bottom. Empty uses the preset."
+when = { Style = "Custom" }
 
 [settings.Highlight]
 type = "string"
@@ -269,6 +277,12 @@ when = { Style = ["Prism", "Custom"] }
 
 [settings.Heal]
 type = "string"
-default = "19DD92"
-label = "Prism — Healing"
+default = "00FF00"
+label = "Prism — HP recovery"
+when = { Style = ["Custom"] }
+
+[settings.Sp]
+type = "string"
+default = "0000FF"
+label = "Prism — SP recovery"
 when = { Style = ["Custom"] }

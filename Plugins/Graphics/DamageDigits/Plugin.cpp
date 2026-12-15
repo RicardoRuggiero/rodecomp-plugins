@@ -29,15 +29,16 @@ namespace {
   SpriteRleImage g_images[12];
   float g_scale, g_spacing, g_pop;
   bool g_gleam, g_burst;
-  enum Kind { Hit, Critical, Total, Red, Blue, Heal, Count };
-  constexpr const char* keys[] = {"Hit", "Critical", "Total", "Red", "Blue", "Heal"};
+  enum Kind { Hit, Critical, Total, Red, Blue, Heal, Sp, Count };
+  constexpr const char* keys[] = {"Hit", "Critical", "Total", "Red", "Blue", "Heal", "Sp"};
   constexpr unsigned gradients[][5] = {
     {0xFFFFFF,0xAEFBFF,0x39DBFF,0x1885ED,0x6F49FF},
     {0xFFFBD9,0xFFF483,0xFFB31B,0xFF8120,0xFF3A22},
     {0xFFFFEE,0xFFF7A1,0xFFDF22,0xFFB000,0xF57908},
     {0xFFF5CE,0xFFAF99,0xFF5040,0xFA2442,0xB70039},
     {0xFBFFFF,0xDACBFF,0xA97BFF,0x7550F4,0x4030BE},
-    {0xFFFFFF,0xC6FFDF,0x64FFAC,0x19DD92,0x009A83}
+    {0xDCFFCD,0x79FF68,0x38FF25,0x00EA12,0x00900C},
+    {0xE0F2FF,0x7ABEFF,0x3991FF,0x175AFF,0x0025CB}
   };
   constexpr unsigned candy[] = {0xFFFFFF,0xFFFAFF,0xFFC9F1,0xFF71B0,0xDF3697};
   struct Skin {
@@ -130,9 +131,19 @@ namespace {
     g_renderer->Submit(p,RSF_ALPHA | flags);
   }
 
+  // The client uses the same effect for both recoveries and several unrelated coloured messages.
+  constexpr Kind Recovery(unsigned color) {
+    switch (color & 0xFFFFFF) {
+      case 0x00FF00: return Heal;
+      case 0x0000FF: return Sp;
+      default: return Count;
+    }
+  }
+  static_assert(Recovery(0xFF00FF00) == Heal && Recovery(0x800000FF) == Sp && Recovery(0xFFFF00FF) == Count);
+
   struct EffectHook : CMsgEffect {
     Kind Category() const {
-      if (m_type == MET_NUMBER_HEAL) return Heal;
+      if (m_type == MET_NUMBER_HEAL) return Recovery(render.color);
       if (m_type != MET_NUMBER && m_type != MET_NUMBER_HALF && m_type != MET_NUMBER_CRITICAL && m_type != MET_NUMBER_TOTAL) return Count;
       const unsigned tint = render.color & 0xFFFFFF;
       if (tint == 0x1E90FF) return Blue;
@@ -223,7 +234,9 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   const bool mixed = !std::strcmp(mode,"Custom");
   bool prism = false, impactSkin = false;
   for (int i = 0; i < Count; ++i) {
-    const auto style = mixed ? Parse(host->SettingString(kName,(std::string(keys[i])+"Style").c_str())) : i == Heal ? Original : Parse(mode);
+    const int styleKey = i == Sp ? Heal : i;
+    const auto style = mixed ? Parse(host->SettingString(kName,(std::string(keys[styleKey])+"Style").c_str()))
+                             : (styleKey == Heal ? Original : Parse(mode));
     skins[i].style = style;
     prism |= style == Prism;
     impactSkin |= style >= Inferno;
@@ -253,7 +266,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
       g_images[i].runs = g_glyphs[i].runs;
     }
     const unsigned top = Color("Highlight",0xFFFFEF);
-    constexpr unsigned base[] = {0x23BCF8,0xFF511C,0xFFAB00,0xF01754,0x4343FF,0x19DD92};
+    constexpr unsigned base[] = {0x23BCF8,0xFF511C,0xFFAB00,0xF01754,0x4343FF,0x00FF00,0x0000FF};
     for (int i = 0; i < Count; ++i)
       if (skins[i].style == Prism) skins[i].palette.Bake(top,Color(keys[i],base[i]),finish.ink);
   }
