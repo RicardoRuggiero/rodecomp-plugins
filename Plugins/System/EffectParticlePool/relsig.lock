@@ -4,7 +4,7 @@
 ??0RagEffectFaceVertex@@QAE@XZ 580340342cb81ab8
 ??0RenderTriangleVertex@@QAE@XZ 580340342cb81ab8
 ??_H@YGXPAXIIP6EPAX0@Z@Z d73ec0f7fa80cd8f
-# source 16d87386426b0358
+# source 27898f22a6c15609
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$Address@P6GXPAXII0@Z@ro@@YAPAXP6GXPAXII0@Z@Z 93e56a5b52f24625
 @ ??$Address@P8CRagEffect@@AEPAU1@XZ@ro@@YAPAXP8CRagEffect@@AEPAU1@XZ@Z 93e56a5b52f24625
@@ -116,7 +116,7 @@
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init 06ee23bca3eb4b81
+@ _RoPlugin_Init bf54cd2908abd62c
 @ _wmemcpy 5bcc5c06d718b520
 @ static:??$HookNamed@P8CRagEffect@@AEPAU1@XZP8RagEffectHook@?A@@AEPAU1@XZ@ro@@YA_NPBURoHostApi@@PBDP8RagEffectHook@?A@@AEPAUCRagEffect@@XZAAP84@AEPAU4@XZ1@Z 8e91c3d762e32e15
 @ static:??0VertexTemplate@?A@@QAE@XZ c2d837c973127d37
@@ -124,19 +124,19 @@
 @ static:??__Eg_bound@?A@@YAXXZ ec61d4c9c9663221
 @ static:?CtorDetour@RagEffectHook@?A@@QAEPAUCRagEffect@@XZ 1fc52f75774f79b1
 @ static:?FillVertices@?A@@YAXPAEII@Z 2f26f37778cc80ce
-@ static:?FreeDetour@?A@@YAXPAX@Z dfeae2ccd8013658
-@ static:?Give@?A@@YAXPAXI@Z c201dc1a52c691bc
-@ static:?MallocDetour@?A@@YAPAXI@Z 106021eadda1a255
+@ static:?FreeDetour@?A@@YAXPAX@Z ebf1ffce6dfac419
+@ static:?Give@?A@@YAXPAXI@Z 5867cea3caadc89a
+@ static:?MallocDetour@?A@@YAPAXI@Z 9b8a1cffc35d12eb
 @ static:?MsizeDetour@?A@@YAIPAX@Z 7b9a93d3ace132ad
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?OwnerOf@?A@@YAIPBX@Z 7f68d656169d1fe3
 @ static:?PrepareChunk@?A@@YAPAEXZ 80e9b492c35b7a7a
 @ static:?PublishChunk@?A@@YA_NPAE@Z b792bb540c699550
-@ static:?ReallocDetour@?A@@YAPAXPAXI@Z f26d38bd72c8c262
+@ static:?ReallocDetour@?A@@YAPAXPAXI@Z 1972ffb8d2ca4761
 @ static:?ReleaseChunk@?A@@YAXI@Z ce8a2f5aec3bf150
 @ static:?Sweeper@?A@@YGKPAX@Z 3705cb5112de4eb4
-@ static:?Take@?A@@YAPAXXZ 1923ebde743ee284
-@ static:?VectorConstructDetour@?A@@YGXPAXII0@Z e646155923601d29
+@ static:?Take@?A@@YAPAXXZ 192c53600b595a84
+@ static:?VectorConstructDetour@?A@@YGXPAXII0@Z 23c31b0994a501d5
 @ static:__ehhandler$??$_Deallocate@$07$0A@@std@@YAXPAXI@Z 181c3af07ec6dfac
 @ static:__ehhandler$??0bad_alloc@std@@AAE@QBD@Z c224bd148281feab
 @ static:__ehhandler$??0bad_alloc@std@@QAE@ABV01@@Z 1e676d94890876ae

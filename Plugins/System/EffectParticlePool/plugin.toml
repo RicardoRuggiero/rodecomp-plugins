@@ -1,6 +1,6 @@
 name = "EffectParticlePool"
 category = "System"
-version = "1.2.0"
+version = "1.2.1"
 description = "Keeps the game smooth when many skills start at once (a crowd of monsters casting together): the memory of skill-effect particles is kept and reused instead of being given back to Windows and requested again for each one. Nothing changes on screen."
 
 [dependencies]

@@ -29,6 +29,14 @@
 // Also hooks CWorld::RemoveItem (vanish packets), which walks the list reading every actor's id to find the one to
 // erase: the index answers which actor, and the index and members drop it in place.
 //
+// Also hooks EffectLists::Update and CView::Render, which ask FindRenderObject for every effect's actor each frame:
+// in a spawn burst most of those ids (skill units, actors already gone) are in no actor, and each miss is a walk of
+// the whole list. Inside those two calls only, a miss is remembered by id in a small table tagged with an epoch; the
+// epoch moves (forgetting every remembered miss) on entering or leaving either call, and whenever the list changed,
+// the index was rebuilt or refreshed, an actor was found under an id it was not indexed under (an id set in place),
+// or a detour erased an actor. Neither call writes an actor's id (only constructors and packet init messages do),
+// so a remembered miss is the original's answer. With Verify, every remembered miss is also asked of the original.
+//
 // Verify (setting, off by default): every answer of the three lookups is also computed by the original and compared;
 // RoPluginHost.log gets a "verify:" line each second with the calls compared and the mismatches, and the first few
 // mismatches in full, plus a count of full rebuilds of the index per reason.
@@ -43,6 +51,8 @@
 #include "Contents/World/WorldSpatialTree.h"
 #include "Contents/Actors/Skill.h"
 #include "Contents/Movies/BinkMovies.h"
+#include "Contents/Camera/Camera.h"
+#include "Contents/Effects/Core/EffectLists.h"
 
 #include <algorithm>
 #include <atomic>
@@ -120,6 +130,18 @@ namespace {
   CGameActor* (CWorld::*g_original)(std::uint32_t) const;
   int (CGameActor::*g_effectiveJob)(int);
 
+  // Remembered misses (see the header): one entry per hash slot, valid while its epoch is the current one.
+  struct Miss {
+    std::uint32_t aid;
+    std::uint32_t epoch;  // 0: never valid (g_missEpoch starts at 1)
+  };
+  constexpr std::uint32_t kMissSlots = 1024;
+  Miss g_misses[kMissSlots];
+  std::uint32_t g_missEpoch = 1;
+  int g_missScope;  // depth of EffectLists::Update / CView::Render
+
+  void ForgetMisses() { ++g_missEpoch; }
+
   constexpr bool Bit(std::uint32_t flags, int bit) { return (flags >> bit) & 1; }
 
   struct Slot {
@@ -173,6 +195,7 @@ namespace {
   // The original's answer for an id the index missed: the first actor in list order with that id. Its slot under an
   // earlier id (a new actor is indexed under INVALID_AID until its init message sets the id) is dropped first.
   void Assign(std::uint32_t aid, CGameActor* actor) {
+    ForgetMisses();  // an id set in place: a miss remembered before may no longer be one
     ErasePointer(actor);
     for (std::uint32_t i = Index::Hash(aid) & g_index.mask;; i = (i + 1) & g_index.mask) {
       Slot& slot = g_index.slots[i];
@@ -247,6 +270,7 @@ namespace {
       auto before = it;
       --before;
       if (static_cast<const void*>(&*before) == g_index.last) {
+        ForgetMisses();
         for (; it != actors.end(); ++it) Insert((*it)->render.accountId, *it);
         g_index.size = actors.size();
         g_index.last = static_cast<const void*>(&actors.back());
@@ -263,6 +287,7 @@ namespace {
   // The table gets four slots per actor, so a crowd that keeps growing refills it rarely.
   void Rebuild(const CWorld& world, Reason reason) {
     CountRebuild(reason);
+    ForgetMisses();
     const auto& actors = world.actors;
     g_index.world = &world;
     g_index.size = actors.size();
@@ -433,6 +458,7 @@ namespace {
   // the list before the erase; otherwise the next use rebuilds them from the list as before.
   // `membersFresh`/`indexFresh`: each matched the list before the erase. `aid`: the actor's id (not read after delete).
   void ForgetActor(const CWorld& world, std::uint32_t aid, const CGameObject* actor, bool membersFresh, bool indexFresh) {
+    ForgetMisses();
     const auto& actors = world.actors;
     const void* first = actors.empty() ? nullptr : static_cast<const void*>(&actors.front());
     const void* last = actors.empty() ? nullptr : static_cast<const void*>(&actors.back());
@@ -542,6 +568,8 @@ namespace {
     } else if (!Fresh(world)) {
       Refresh(world);
     }
+    // INVALID_AID is shared by every actor not yet initialised: the index can't tell which comes first in the list.
+    if (aid == INVALID_AID) return (world.*g_original)(aid);
     if (CGameActor* found = g_index.Find(aid); found && found->render.accountId == aid) {
       if (g_verify) {
         Check("CWorld::GetGameActorByAID", aid, reinterpret_cast<std::uintptr_t>((world.*g_original)(aid)),
@@ -549,9 +577,25 @@ namespace {
       }
       return found;
     }
+    Miss& miss = g_misses[Index::Hash(aid) >> 22];
+    if (g_missScope > 0 && miss.epoch == g_missEpoch && miss.aid == aid) {
+      if (g_verify) {
+        static std::uint32_t checked, differing;
+        static DWORD lastReport;
+        ++checked;
+        if ((world.*g_original)(aid)) ++differing;
+        if (GetTickCount() - lastReport >= 1000) {
+          lastReport = GetTickCount();
+          g_host->Log("%s: verify: %u remembered misses compared, %u mismatches", kName, checked, differing);
+          checked = differing = 0;
+        }
+      }
+      return nullptr;
+    }
     // Not indexed under this id (absent, or an id set in place after the actor was indexed, as a new actor's is by
     // its init message): the original's answer, recorded under that id in place of the actor's old slot.
     CGameActor* actor = (world.*g_original)(aid);
+    if (!actor && g_missScope > 0) miss = {aid, g_missEpoch};
     if (actor) {
       if ((g_index.entries + 1) * 2 > g_index.slots.size()) {
         Rebuild(world, kFull);
@@ -563,6 +607,39 @@ namespace {
   }
 
   bool (CWorld::*g_removeItem)(std::uint32_t);
+
+  void (EffectLists::*g_effectListsUpdate)();
+  void (CView::*g_viewRender)();
+
+  struct MissScope {
+    const bool on = OptimizeSwitch_Enabled();
+    MissScope() {
+      if (on) {
+        ForgetMisses();
+        ++g_missScope;
+      }
+    }
+    ~MissScope() {
+      if (on) {
+        --g_missScope;
+        ForgetMisses();
+      }
+    }
+  };
+
+  struct EffectListsHook : EffectLists {
+    void UpdateDetour() {
+      MissScope scope;
+      (this->*g_effectListsUpdate)();
+    }
+  };
+
+  struct ViewHook : CView {
+    void RenderDetour() {
+      MissScope scope;
+      (this->*g_viewRender)();
+    }
+  };
 
   struct WorldHook : CWorld {
     CGameActor* GetGameActorByAIDDetour(std::uint32_t aid) const {
@@ -607,5 +684,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
          ro::Hook(host, &CWorld::GetGameActorByAID, &WorldHook::GetGameActorByAIDDetour, g_original, kName) &&
          ro::Hook(host, &CWorld::RemoveItem, &WorldHook::RemoveItemDetour, g_removeItem, kName) &&
          ro::Hook(host, &CWorld::OnProcess, &WorldProcessHook::OnProcessDetour, g_onProcess, kName) &&
-         ro::Hook(host, &CGameActor::GetEffectiveJob, &ActorHook::GetEffectiveJobDetour, g_effectiveJob, kName);
+         ro::Hook(host, &CGameActor::GetEffectiveJob, &ActorHook::GetEffectiveJobDetour, g_effectiveJob, kName) &&
+         ro::Hook(host, &EffectLists::Update, &EffectListsHook::UpdateDetour, g_effectListsUpdate, kName) &&
+         ro::HookVirtual<&CView::Render>(host, &ViewHook::RenderDetour, g_viewRender, kName);
 }

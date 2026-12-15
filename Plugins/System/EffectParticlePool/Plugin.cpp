@@ -19,7 +19,10 @@
 //   ??_H, the only call with that constructor in the exe), then memsets those same 0xD800 bytes to zero. The ??_H
 //   detour skips those constructors: the memset leaves the same bytes. Every other ??_H call runs the original.
 //   EFFECTPOOL_VERIFY=1 (environment) hooks CRagEffect's constructor and checks every new effect's scene.vertices
-//   against what the original leaves (all zero); logged once a second.
+//   against what the original leaves (all zero), and checks every pooled particle triangle whose constructors are
+//   skipped against what they write; both logged once a second.
+// - The sweeper is woken once per low-stock episode and once per batch of freed blocks, not per particle: a burst
+//   otherwise spent a kernel call (SetEvent) on each of its 20,000 launches and frees.
 // - Address space: a burst of 20,000 particles needs about 1.25 GB, as much as the heap would for the same particles
 //   at that moment (64 KB per block against 62.5 KB per heap allocation). While particles are freed, an idle chunk is
 //   released once kStock ready blocks remain without it; a second without any request (1 s) releases every idle chunk
@@ -191,10 +194,12 @@ namespace {
       --g_totalFree;
       if (--chunk.freeCount == 0) --g_availableCount;
     }
-    const bool low = g_totalFree < kStock;
-    if (low) g_demand = true;
+    // The sweeper is woken once per demand: it clears g_demand only when the stock is back, so a later Take that
+    // finds the stock low again wakes it again.
+    const bool wake = g_totalFree < kStock && !g_demand;
+    if (wake) g_demand = true;
     ReleaseSRWLockExclusive(&g_lock);
-    if (low) SetEvent(g_sweepWake);
+    if (wake) SetEvent(g_sweepWake);
     return block;
   }
 
@@ -206,9 +211,11 @@ namespace {
     Chunk& chunk = g_chunks[index];
     *reinterpret_cast<void**>(block) = chunk.dirty;
     chunk.dirty = block;
+    // The sweeper takes every dirty chunk at once: wake it only when the first one since its last take appears.
+    const bool wake = g_dirtyChunkCount == 0;
     if (chunk.dirtyCount++ == 0) g_dirtyChunks[g_dirtyChunkCount++] = static_cast<std::uint16_t>(index);
     ReleaseSRWLockExclusive(&g_lock);
-    SetEvent(g_sweepWake);
+    if (wake) SetEvent(g_sweepWake);
   }
 
   // The sweeper thread: takes the freed blocks of each dirty chunk, then, without the lock, asks the chunk's written
@@ -351,6 +358,8 @@ namespace {
   CRagEffect* (CRagEffect::*g_ragEffectCtor)();
   std::uint32_t g_checkedEffects, g_effectMismatches;
   DWORD g_lastReport;
+  std::uint32_t g_checkedTriangles, g_triangleMismatches;  // verify: skipped particle triangles
+  DWORD g_lastTriangleReport;
 
   // Verification: with the constructors skipped, the memset alone must leave scene.vertices all zero, which is what
   // the original leaves (constructors, then the same memset).
@@ -394,7 +403,19 @@ namespace {
       const std::size_t offset = reinterpret_cast<std::uintptr_t>(p) & (kBlock - 1);
       if (offset >= kTriangles && (offset - kTriangles) % kTriangleStride == 0 &&
           (offset - kTriangles) / kTriangleStride < kTriangleCount) {
-        return;  // a pooled particle's triangle: its vertices already hold what the constructor writes
+        // A pooled particle's triangle: its vertices already hold what the constructor writes.
+        if (g_verify) {
+          ++g_checkedTriangles;
+          if (std::memcmp(p, g_template.words, kVertexBytes) != 0) ++g_triangleMismatches;
+          const DWORD now = GetTickCount();
+          if (now - g_lastTriangleReport >= 1000) {
+            g_lastTriangleReport = now;
+            g_host->Log("%s: verify: %u particle triangles checked, %u differing from the constructor's", kName,
+                        g_checkedTriangles, g_triangleMismatches);
+            g_checkedTriangles = g_triangleMismatches = 0;
+          }
+        }
+        return;
       }
     }
     g_vectorConstruct(p, size, count, constructor);
