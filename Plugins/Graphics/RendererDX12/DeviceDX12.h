@@ -186,6 +186,14 @@ public:
   // OptimizeSwitch_Enabled, read once per frame by CRendererDX12::Draw: off records as before these optimizations
   // (state and pipeline derived for every draw, a frame's lists executed together at Submit).
   void SetOptimized(bool enabled) { m_optimized = enabled; }
+  // Each closed command list executed at once (the GPU starts on a frame while the rest is recorded) instead of a
+  // frame's lists together at Submit. Set per frame by CRendererDX12::Draw.
+  void SetEarlySubmit(bool enabled) { m_earlySubmit = enabled; }
+  // QueryPerformanceCounter ticks the game's thread has spent blocked on the render thread (SubmitPacket, WaitDrawn),
+  // in total: each reader keeps its own last value.
+  LONGLONG WaitTicks() const { return m_waitTicks; }
+  // RENDERERDX12_STATS=1 (or RENDERERDX12_GPUTIME=1): the averages of the last full second, false without.
+  bool Stats(RendererDX12Stats& out);
   bool Threaded() const { return m_renderThread != nullptr; }
   // Threaded and called off the render thread: requests must be deferred or synchronous.
   bool Deferring() const { return m_renderThread && GetCurrentThreadId() != m_renderThreadId; }
@@ -293,6 +301,22 @@ private:
   };
   std::unique_ptr<GpuTimer> m_gpuTimer;
   void CollectGpuTimes(UINT frame);
+  // Counters (RENDERERDX12_STATS=1 or RENDERERDX12_GPUTIME=1): ops by OpType on the recording thread, executes and
+  // signals by the worker; RollStats turns a second of them into m_stats at Present.
+  struct Counts {
+    UINT64 ops[24] = {};
+    UINT64 descriptorCopies = 0, tablesReused = 0;
+    double gpuMs = 0;
+    UINT gpuFrames = 0, frames = 0;
+    ULONGLONG start = 0;
+  };
+  std::unique_ptr<Counts> m_counts;
+  void RollStats();
+  volatile LONG m_executes = 0, m_signals = 0;
+  RendererDX12Stats m_stats = {};  // the last full window (under m_statsLock)
+  SRWLOCK m_statsLock = SRWLOCK_INIT;
+  ULONGLONG m_statsLogged = 0;
+  LONGLONG m_statsWaitTicks = 0;
 
 public:
   bool Timing() const { return m_gpuTimer != nullptr; }
@@ -407,6 +431,20 @@ private:
   void RenderLoop();
   void FlushPending();
   volatile bool m_optimized = true;
+  volatile bool m_earlySubmit = true;
+  volatile LONGLONG m_waitTicks = 0;  // QueryPerformanceCounter ticks the game's thread waited (TakeWaitMs)
+  // Per frame-slot cache of shader-visible descriptor tables by the source descriptors (srv indices) they hold: a
+  // table already written this frame is bound again instead of copied again. Valid until the slot is recorded again
+  // (BeginRecording): descriptors of released textures are freed only once the GPU finished their frame.
+  struct TableCache {
+    static constexpr UINT size = 4096;
+    std::uint32_t keys[size];
+    UINT bases[size];
+    std::uint32_t stamps[size];
+    std::uint32_t stamp = 1;
+  };
+  std::unique_ptr<TableCache> m_tableCache = std::make_unique<TableCache>();
+  bool m_tableReuse = true;  // RENDERERDX12_TABLES=0 turns it off (with /optimize on)
   std::vector<ID3D12CommandList*> m_pendingLists;  // closed, not executed yet (worker only; m_optimized off)
   static DWORD WINAPI WorkerMain(void* self);
   void WorkerLoop();

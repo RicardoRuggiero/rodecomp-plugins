@@ -156,6 +156,23 @@ private:
   void Snapshot(FrameQueuesDX12& queues);
   PoolIndexDX12 m_commandIndex, m_primitiveIndex;  // of the pools the game holds now
 
+  // Picks the render thread and early submit by measurement: each combination allowed runs for a short window and the
+  // one with the shortest frames is kept, measured again every so often (the scene changes). At idle the hand-off and
+  // the extra executes cost more than they save; with many actors the render thread wins.
+  struct Tuner {
+    static constexpr int kChoices = 4;      // bit 0: render thread, bit 1: early submit
+    int choice = 3;                          // in use
+    int trying = -1;                         // probing: the choice being measured, -1 when settled
+    double best[kChoices] = {};              // ms per frame each choice measured, this round
+    LONGLONG windowStart = 0;
+    unsigned windowFrames = 0;
+    LONGLONG settledAt = 0;
+    // RENDERERDX12_TUNE=0: no measuring, the choice of 2.0 (the render thread with its setting, early submit on);
+    // RENDERERDX12_MODE=0..3 fixes the choice instead (bit 0 render thread, bit 1 early submit).
+    int fixed = -2;  // -2 not read yet, -1 measure
+    void Frame(bool threadAllowed, int& out);
+  } m_tuner;
+
   FrameQueuesDX12* m_queues = nullptr;   // the frame DrawQueues draws
   FrameQueuesDX12 m_direct;              // RenderThread off: the game's queues, swapped in for the draw
   // RenderThread: copied frames the render thread has drawn, kept for their capacity (under m_freeLock).

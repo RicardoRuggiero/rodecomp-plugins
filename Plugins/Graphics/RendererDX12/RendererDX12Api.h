@@ -57,6 +57,26 @@ extern "C" RENDERERDX12_API unsigned RendererDX12_DrawingSequence();
 extern "C" RENDERERDX12_API const void* RendererDX12_OriginalCommand(const void* command);
 // (1.12.0) True while the RenderThread setting is in effect (callbacks run on the render thread).
 extern "C" RENDERERDX12_API bool RendererDX12_RenderThread();
+// (2.1.0) Per-frame averages over the last full second, with RENDERERDX12_STATS=1 (or RENDERERDX12_GPUTIME=1) in the
+// environment; false without (nothing is counted then). Also logged every 5 seconds.
+struct RendererDX12Stats {
+  float frames;           // frames in the window (per second)
+  float draws;            // DrawInstanced + DrawIndexedInstanced
+  float pipelines;        // SetPipelineState
+  float rootBinds;        // SetDescriptorHeaps + SetGraphicsRootSignature
+  float tables;           // SetGraphicsRootDescriptorTable
+  float tablesReused;     // of those, a table written earlier in the frame (no descriptor copy)
+  float descriptorCopies; // CopyDescriptorsSimple calls
+  float constants;        // SetGraphicsRoot32BitConstants
+  float vertexBinds;      // IASetVertexBuffers + IASetIndexBuffer
+  float barriers;         // ResourceBarrier
+  float copies;           // CopyTextureRegion + CopyResource (texture uploads, the present copy)
+  float executes;         // ExecuteCommandLists calls
+  float signals;          // fence signals
+  float gpuMs;            // GPU time of the frame (RENDERERDX12_GPUTIME=1 only; 0 otherwise)
+  float waitMs;           // the game's thread blocked on the render thread
+};
+extern "C" RENDERERDX12_API bool RendererDX12_GetStats(RendererDX12Stats* out);
 // (1.7.0) A GPU timestamp named `point` in the frame being recorded (RENDERERDX12_GPUTIME=1); nothing otherwise.
 extern "C" RENDERERDX12_API void RendererDX12_MarkGpu(const char* point);
 

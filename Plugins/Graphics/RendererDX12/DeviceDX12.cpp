@@ -602,6 +602,16 @@ HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetH
   queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
   hr = m_device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&m_queue));
   if (FAILED(hr)) return hr;
+  const bool stats = gpuTime || [] {
+    char flag[2] = {};
+    return GetEnvironmentVariableA("RENDERERDX12_STATS", flag, sizeof(flag)) && flag[0] == '1';
+  }();
+  if (stats) m_counts = std::make_unique<Counts>();
+  {
+    char flag[2] = {};
+    m_tableReuse = !(GetEnvironmentVariableA("RENDERERDX12_TABLES", flag, sizeof(flag)) && flag[0] == '0');
+    if (!m_tableReuse) LogDX12("RendererDX12: descriptor table reuse off (RENDERERDX12_TABLES=0)");
+  }
   if (gpuTime) {
     auto timer = std::make_unique<GpuTimer>();
     D3D12_QUERY_HEAP_DESC queryDesc = {D3D12_QUERY_HEAP_TYPE_TIMESTAMP, FrameCount * GpuTimer::maxMarks, 0};
@@ -1131,6 +1141,11 @@ bool DeviceDX12::BeginRecording() {
   }
   FillTextureReserve();
   m_gpuSrvUsed = 0;
+  // The tables written in this slot's part of the heap before are gone.
+  if (++m_tableCache->stamp == 0) {
+    std::fill(std::begin(m_tableCache->stamps), std::end(m_tableCache->stamps), 0u);
+    m_tableCache->stamp = 1;
+  }
   m_tableTextures[0] = m_tableTextures[1] = nullptr;
   m_targetBound = false;
   m_pipeline = nullptr;
@@ -1286,6 +1301,7 @@ void DeviceDX12::Record(const Op& op) {
   static_assert(std::is_trivially_copyable_v<Op> && alignof(Op) <= 8 && OpSize<Op> <= OpChunk::capacity);
   // After a loss the list is closed for good: nothing more goes into it.
   if (m_lost) return;
+  if (m_counts) ++m_counts->ops[std::size_t(op.type)];
   // Into a callback's list: barriers, copies and queries keep the callback's bindings, which the next callback may
   // still use (RendererDX12Draw::continued). The game's state-dependent commands go through Rebind first.
   if (m_direct || m_callbackOpen) {
@@ -1424,6 +1440,7 @@ void DeviceDX12::RunJob(const Job& job) {
   } else {
     FlushPending();
     hr = m_queue->Signal(m_fence.Get(), job.fence);
+    InterlockedIncrement(&m_signals);
     if (FAILED(hr)) {
       where = "signalling the GPU fence";
     } else {
@@ -1456,17 +1473,19 @@ void DeviceDX12::RunJob(const Job& job) {
 // Each list goes to the GPU as soon as it is closed, in recording order (resource states carry from one to the next):
 // the GPU starts on the frame while the rest of it is still recorded, instead of waiting for Submit.
 void DeviceDX12::ExecutePending(ID3D12CommandList* list) {
-  if (!m_optimized) {
+  if (!m_optimized || !m_earlySubmit) {
     m_pendingLists.push_back(list);
     return;
   }
   FlushPending();
   m_queue->ExecuteCommandLists(1, &list);
+  InterlockedIncrement(&m_executes);
 }
 
 void DeviceDX12::FlushPending() {
   if (m_pendingLists.empty()) return;
   m_queue->ExecuteCommandLists(UINT(m_pendingLists.size()), m_pendingLists.data());
+  InterlockedIncrement(&m_executes);
   m_pendingLists.clear();
 }
 
@@ -1523,6 +1542,10 @@ void DeviceDX12::CollectGpuTimes(UINT frame) {
       timer.sumNames[i] = timer.names[frame][i];
     }
     timer.sums[0] += double(t[count - 1] - t[0]) * 1000.0 / double(timer.frequency);
+    if (m_counts) {
+      m_counts->gpuMs += double(t[count - 1] - t[0]) * 1000.0 / double(timer.frequency);
+      ++m_counts->gpuFrames;
+    }
     const D3D12_RANGE none = {0, 0};
     timer.readback->Unmap(0, &none);
     ++timer.frames;
@@ -1599,8 +1622,64 @@ HRESULT DeviceDX12::Present() {
   if (!BeginRecording()) return DXGI_ERROR_DEVICE_REMOVED;
   // The slot's previous frame is finished (BeginRecording waited for it): its timestamps can be read.
   if (m_gpuTimer) CollectGpuTimes(m_frame);
+  if (m_counts) RollStats();
   return S_OK;
 }
+
+void DeviceDX12::RollStats() {
+  Counts& c = *m_counts;
+  ++c.frames;
+  const ULONGLONG now = GetTickCount64();
+  if (!c.start) c.start = now;
+  if (now - c.start < 1000) return;
+  const float n = float(c.frames);
+  const auto per = [&](UINT64 value) { return float(value) / n; };
+  const UINT64* o = c.ops;
+  RendererDX12Stats s = {};
+  s.frames = n * 1000.0f / float(now - c.start);
+  s.draws = per(o[std::size_t(OpType::Draw)] + o[std::size_t(OpType::DrawIndexed)]);
+  s.pipelines = per(o[std::size_t(OpType::Pipeline)]);
+  s.rootBinds = per(o[std::size_t(OpType::BindRoot)]);
+  s.tables = per(o[std::size_t(OpType::Table)]);
+  s.tablesReused = per(c.tablesReused);
+  s.descriptorCopies = per(o[std::size_t(OpType::CopyDescriptors)] * 2);
+  s.constants = per(o[std::size_t(OpType::Constants)]);
+  s.vertexBinds = per(o[std::size_t(OpType::VertexBuffer)] + o[std::size_t(OpType::IndexBuffer)]);
+  s.barriers = per(o[std::size_t(OpType::Barrier)]);
+  s.copies = per(o[std::size_t(OpType::CopyRegion)] + o[std::size_t(OpType::CopyResource)]);
+  s.executes = float(InterlockedExchange(&m_executes, 0)) / n;
+  s.signals = float(InterlockedExchange(&m_signals, 0)) / n;
+  s.gpuMs = c.gpuFrames ? float(c.gpuMs / c.gpuFrames) : 0.0f;
+  LARGE_INTEGER frequency;
+  QueryPerformanceFrequency(&frequency);
+  const LONGLONG waited = m_waitTicks;
+  s.waitMs = float(double(waited - m_statsWaitTicks) * 1000.0 / double(frequency.QuadPart)) / n;
+  m_statsWaitTicks = waited;
+  AcquireSRWLockExclusive(&m_statsLock);
+  const bool log = now - m_statsLogged >= 5000;
+  m_stats = s;
+  ReleaseSRWLockExclusive(&m_statsLock);
+  if (log) {
+    m_statsLogged = now;
+    LogDX12("RendererDX12: per frame at %.0f FPS: %.0f draws, %.0f pipelines, %.1f root binds, %.0f tables (%.0f reused), "
+            "%.0f descriptor copies, %.0f constants, %.0f vertex/index binds, %.0f barriers, %.1f copies, %.2f executes, "
+            "%.2f signals; GPU %.3f ms; game thread waited %.3f ms; optimized %d, early submit %d, render thread %d",
+            s.frames, s.draws, s.pipelines, s.rootBinds, s.tables, s.tablesReused, s.descriptorCopies, s.constants, s.vertexBinds,
+            s.barriers, s.copies, s.executes, s.signals, s.gpuMs, s.waitMs, m_optimized ? 1 : 0, m_earlySubmit ? 1 : 0,
+            m_renderThread ? 1 : 0);
+  }
+  c = Counts();
+  c.start = now;
+}
+
+bool DeviceDX12::Stats(RendererDX12Stats& out) {
+  if (!m_counts) return false;
+  AcquireSRWLockExclusive(&m_statsLock);
+  out = m_stats;
+  ReleaseSRWLockExclusive(&m_statsLock);
+  return true;
+}
+
 
 namespace {
   const char* DredOperation(D3D12_AUTO_BREADCRUMB_OP op) {
@@ -1857,10 +1936,31 @@ void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void
 
   // Descriptors first: running out flushes, which recycles this frame's upload memory.
   if (m_gpuSrvUsed < 2 || m_tableTextures[0] != texture0 || m_tableTextures[1] != texture1) {
+    // A pair of textures bound earlier in this frame: its table is still in this slot's part of the heap, unchanged
+    // (only appended to), so it is bound again without copying descriptors (a sprite atlas page alternating with the
+    // white texture, a model's few textures).
+    static_assert(cpuSrvCapacity <= 1u << 14, "two srv indices in the key");
+    const std::uint32_t key = texture0->srv << 14 | texture1->srv;
+    TableCache& cache = *m_tableCache;
+    const UINT slot = (key * 2654435761u) >> 20 & (TableCache::size - 1);
+    if (m_optimized && m_tableReuse && cache.stamps[slot] == cache.stamp && cache.keys[slot] == key && m_gpuSrvUsed >= 2) {
+      const UINT base = cache.bases[slot];
+      m_tableTextures[0] = texture0;
+      m_tableTextures[1] = texture1;
+      OpTable table;
+      table.table = m_gpuSrvHeap->GetGPUDescriptorHandleForHeapStart();
+      table.table.ptr += UINT64(base) * m_srvSize;
+      Record(table);
+      if (m_counts) ++m_counts->tablesReused;
+      goto tableBound;
+    }
     if (m_gpuSrvUsed + 2 > gpuSrvPerFrame) {
       if (!Flush()) return;
     }
     const UINT base = m_frame * gpuSrvPerFrame + m_gpuSrvUsed;
+    cache.keys[slot] = key;
+    cache.bases[slot] = base;
+    cache.stamps[slot] = cache.stamp;
     OpCopyDescriptors copy;
     copy.count = 2;
     copy.step = m_srvSize;
@@ -1878,6 +1978,7 @@ void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void
     table.table.ptr += UINT64(base) * m_srvSize;
     Record(table);
   }
+tableBound:
 
   Transition(*texture0, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
   Transition(*texture1, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -2334,16 +2435,26 @@ void DeviceDX12::WaitDrawn(unsigned frames) {
   if (!waiting) return;
   // The frame may still be in the packet being built (two draws before a Present): hand it over first.
   SubmitPacket();
+  LARGE_INTEGER start, end;
+  QueryPerformanceCounter(&start);
   AcquireSRWLockExclusive(&m_packetLock);
   while (m_drawnFrames < frames && !m_renderStop) SleepConditionVariableSRW(&m_packetDone, &m_packetLock, INFINITE, 0);
   ReleaseSRWLockExclusive(&m_packetLock);
+  QueryPerformanceCounter(&end);
+  InterlockedExchangeAdd64(&m_waitTicks, end.QuadPart - start.QuadPart);
 }
 
 void DeviceDX12::SubmitPacket() {
   if (!m_renderThread) return;
   // Packets are handed over in the order they were taken: both under m_packetLock.
   AcquireSRWLockExclusive(&m_packetLock);
-  while (m_inFlight >= 2 && !m_renderStop) SleepConditionVariableSRW(&m_packetDone, &m_packetLock, INFINITE, 0);
+  if (m_inFlight >= 2 && !m_renderStop) {
+    LARGE_INTEGER start, end;
+    QueryPerformanceCounter(&start);
+    while (m_inFlight >= 2 && !m_renderStop) SleepConditionVariableSRW(&m_packetDone, &m_packetLock, INFINITE, 0);
+    QueryPerformanceCounter(&end);
+    InterlockedExchangeAdd64(&m_waitTicks, end.QuadPart - start.QuadPart);
+  }
   AcquireSRWLockExclusive(&m_buildLock);
   Packet packet = std::move(m_building);
   m_building = Packet();

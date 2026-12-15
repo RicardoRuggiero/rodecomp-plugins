@@ -434,6 +434,80 @@ void CRendererDX12::Snapshot(FrameQueuesDX12& q) {
   std::swap(this->m_primitiveIndex, q.primitiveIndex);
 }
 
+void CRendererDX12::Tuner::Frame(bool threadAllowed, int& out) {
+  // Each choice is measured over this long, after this long to settle (the render thread's pipeline fills).
+  constexpr double kSettleMs = 150, kWindowMs = 600;
+  // A settled choice is measured against the others again after this long; and kept unless another is this much
+  // faster, so noise does not flip it.
+  constexpr double kReprobeMs = 20000, kMargin = 0.03;
+  if (this->fixed == -2) {
+    char value[4] = {};
+    this->fixed = -1;
+    if (GetEnvironmentVariableA("RENDERERDX12_MODE", value, sizeof(value)) && value[0] >= '0' && value[0] <= '3') {
+      this->fixed = value[0] - '0';
+      LogDX12("RendererDX12: render thread %d, early submit %d (RENDERERDX12_MODE)", this->fixed & 1, this->fixed >> 1);
+    } else if (GetEnvironmentVariableA("RENDERERDX12_TUNE", value, sizeof(value)) && value[0] == '0') {
+      this->fixed = 3;
+      LogDX12("RendererDX12: no measuring (RENDERERDX12_TUNE=0): render thread with its setting, early submit on");
+    }
+  }
+  if (this->fixed >= 0) {
+    out = threadAllowed ? this->fixed : (this->fixed & ~1);
+    return;
+  }
+  LARGE_INTEGER counter, frequency;
+  QueryPerformanceCounter(&counter);
+  QueryPerformanceFrequency(&frequency);
+  const auto ms = [&](LONGLONG from) { return double(counter.QuadPart - from) * 1000.0 / double(frequency.QuadPart); };
+  if (!threadAllowed && (this->choice & 1)) this->choice &= ~1;
+  const auto next = [&](int from) {
+    for (int c = from + 1; c < kChoices; ++c) {
+      if ((c & 1) && !threadAllowed) continue;
+      return c;
+    }
+    return -1;
+  };
+
+  if (this->trying < 0) {
+    if (this->settledAt == 0 || ms(this->settledAt) >= kReprobeMs) {
+      this->trying = next(-1);
+      this->windowStart = counter.QuadPart;
+      this->windowFrames = 0;
+    }
+  } else {
+    const double elapsed = ms(this->windowStart);
+    if (elapsed >= kSettleMs && this->windowFrames == 0) {
+      this->windowStart = counter.QuadPart;
+      this->windowFrames = 1;
+    } else if (this->windowFrames > 0) {
+      ++this->windowFrames;
+      if (elapsed >= kWindowMs) {
+        this->best[this->trying] = elapsed / double(this->windowFrames - 1);
+        const int following = next(this->trying);
+        if (following >= 0) {
+          this->trying = following;
+          this->windowStart = counter.QuadPart;
+          this->windowFrames = 0;
+        } else {
+          int winner = this->choice;
+          for (int c = 0; c < kChoices; ++c) {
+            if (((c & 1) && !threadAllowed) || this->best[c] <= 0) continue;
+            if (this->best[c] < this->best[winner] * (1.0 - kMargin) || this->best[winner] <= 0) winner = c;
+          }
+            LogDX12("RendererDX12: per frame %.3f ms single thread, %.3f render thread, %.3f single thread + early submit, "
+                    "%.3f render thread + early submit: using %s%s",
+                    this->best[0], this->best[1], this->best[2], this->best[3], (winner & 1) ? "the render thread" : "one thread",
+                    (winner & 2) ? " with early submit" : "");
+          this->choice = winner;
+          this->trying = -1;
+          this->settledAt = counter.QuadPart;
+        }
+      }
+    }
+  }
+  out = this->trying >= 0 ? this->trying : this->choice;
+}
+
 // RenderThread off: the game's own queues are drawn here, as before (swapped in and back for ClearFrame). On: they
 // are moved into a frame packet (Snapshot), which the render thread draws while the game builds the next.
 bool CRendererDX12::Draw() {
@@ -442,7 +516,10 @@ bool CRendererDX12::Draw() {
   // handed over first.
   const bool optimized = OptimizeSwitch_Enabled();
   device->SetOptimized(optimized);
-  const bool threaded = optimized && RenderThreadDX12();
+  int choice = 0;
+  if (optimized) this->m_tuner.Frame(RenderThreadDX12(), choice);
+  device->SetEarlySubmit((choice & 2) != 0);
+  const bool threaded = (choice & 1) != 0;
   if (threaded != device->Threaded()) {
     if (threaded) {
       device->StartRenderThread();

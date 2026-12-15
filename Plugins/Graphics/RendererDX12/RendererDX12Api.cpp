@@ -51,6 +51,10 @@ const void* RendererDX12_OriginalCommand(const void* command) {
   return drawing.originals[copy - drawing.begin];
 }
 
+bool RendererDX12_GetStats(RendererDX12Stats* out) {
+  return g_device && out && g_device->Stats(*out);
+}
+
 bool RendererDX12_RenderThread() {
   return g_device && g_device->Threaded();
 }
