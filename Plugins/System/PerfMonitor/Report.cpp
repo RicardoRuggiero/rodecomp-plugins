@@ -7,11 +7,13 @@
 #include "WindowStats.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <unordered_map>
 
 namespace perf {
@@ -98,24 +100,124 @@ namespace perf {
     }
 
     double Seconds(std::uint64_t ticks) {
-      return R(Uptime(ticks), 3);
+      return R(Uptime(ticks), 4);
     }
 
-    // The frames of the last `seconds`, oldest first, and the time they span.
+    // The ticks of a t_s (seconds on PerfMonitor's clock, as every report gives them).
+    std::uint64_t TicksAt(double seconds) {
+      return g_clock.startTicks + TicksOf(std::max(seconds, 0.0));
+    }
+
+    // The time a report covers: from_s .. to_s when given (to_s defaults to now), else the last `seconds`.
+    struct Span {
+      std::uint64_t from, to, now;
+      bool exact;  // from_s was given
+    };
+
+    Span ReadSpan(const Json& parameters, double fallback, double longest) {
+      Span span;
+      span.now = Now();
+      const double now = Uptime(span.now);
+      span.exact = parameters.is_object() && parameters.contains("from_s");
+      if (span.exact) {
+        const double from = Number(parameters, "from_s", 0, 0, now);
+        const double to = Number(parameters, "to_s", now, from, now);
+        span.from = TicksAt(from);
+        span.to = std::min(TicksAt(to), span.now);
+      } else {
+        const double seconds = Number(parameters, "seconds", fallback, 0.001, longest);
+        span.to = span.now;
+        span.from = span.now - std::min(TicksOf(seconds), span.now - g_clock.startTicks);
+      }
+      return span;
+    }
+
+    void WriteSpan(Json& out, const Span& span) {
+      out.insert_or_assign("now_s", Seconds(span.now));
+      out.insert_or_assign("from_s", Seconds(span.from));
+      out.insert_or_assign("to_s", Seconds(span.to));
+    }
+
+    // The frames that began in a span, oldest first, and the seconds they cover.
     struct Window {
       std::vector<FrameRecord> frames;
+      Span range;
       std::uint64_t now;
       double span;  // seconds
     };
 
-    void ReadWindow(double seconds, Window& window) {
-      window.now = Now();
-      const std::uint64_t cutoff = window.now - std::min(TicksOf(seconds), window.now - g_clock.startTicks);
-      g_recorder.frames.Read(FrameCapacity - 1, window.frames);
-      const auto first = std::find_if(window.frames.begin(), window.frames.end(), [&](const FrameRecord& frame) { return frame.begin >= cutoff; });
-      window.frames.erase(window.frames.begin(), first);
+    // One buffer for every report (they run one at a time): a span can hold the whole ring, 24 MB.
+    Window& SharedWindow() {
+      static Window window;
+      return window;
+    }
+
+    // The frames that began at or after `from` and at or before `to`, through the ring's index: no copy of the rest.
+    void ReadFrames(std::uint64_t from, std::uint64_t to, std::vector<FrameRecord>& out) {
+      const Ring<FrameRecord, FrameCapacity>& ring = g_recorder.frames;
+      const std::uint32_t first = ring.Find([from](const FrameRecord& frame) { return frame.begin < from; });
+      const std::uint32_t end = ring.Find([to](const FrameRecord& frame) { return frame.begin <= to; });
+      ring.ReadRange(first, end, out);
+      // A record overwritten while it was searched can put the bounds off by one: trim to the span.
+      while (!out.empty() && out.front().begin < from) {
+        out.erase(out.begin());
+      }
+      while (!out.empty() && out.back().begin > to) {
+        out.pop_back();
+      }
+    }
+
+    void ReadWindow(const Span& range, Window& window) {
+      window.range = range;
+      window.now = range.now;
+      ReadFrames(range.from, range.to, window.frames);
       // Frames older than the ring holds are gone: the span is what is left, never more than was asked for.
-      window.span = window.frames.empty() ? 0.0 : std::min(seconds, (Microseconds(window.now - window.frames.front().begin) + window.frames.front().gap) / 1e6);
+      if (window.frames.empty()) {
+        window.span = 0.0;
+      } else {
+        const FrameRecord& first = window.frames.front();
+        const std::uint64_t start = std::max(range.from, first.begin - std::min(first.begin, TicksOf(first.gap / 1e6)));
+        const FrameRecord& last = window.frames.back();
+        // An exact span ends at to_s; one that looks back ends now, after the last frame.
+        const std::uint64_t end = range.exact ? std::min(range.to, last.begin + TicksOf(last.work / 1e6)) : range.to;
+        window.span = std::max(Microseconds(end - start), 1.0) / 1e6;
+      }
+    }
+
+    // A window message by name, for the common ones; else its number.
+    std::string MessageName(std::uint32_t message) {
+      static const struct {
+        std::uint32_t id;
+        const char* name;
+      } names[] = {
+        {0x0001, "WM_CREATE"}, {0x0003, "WM_MOVE"}, {0x0005, "WM_SIZE"}, {0x0006, "WM_ACTIVATE"}, {0x0007, "WM_SETFOCUS"},
+        {0x0008, "WM_KILLFOCUS"}, {0x000F, "WM_PAINT"}, {0x0010, "WM_CLOSE"}, {0x0014, "WM_ERASEBKGND"}, {0x001C, "WM_ACTIVATEAPP"},
+        {0x0020, "WM_SETCURSOR"}, {0x0024, "WM_GETMINMAXINFO"}, {0x0046, "WM_WINDOWPOSCHANGING"}, {0x0047, "WM_WINDOWPOSCHANGED"},
+        {0x007F, "WM_GETICON"}, {0x0084, "WM_NCHITTEST"}, {0x0085, "WM_NCPAINT"}, {0x0086, "WM_NCACTIVATE"}, {0x00A0, "WM_NCMOUSEMOVE"},
+        {0x00FF, "WM_INPUT"}, {0x0100, "WM_KEYDOWN"}, {0x0101, "WM_KEYUP"}, {0x0102, "WM_CHAR"}, {0x0104, "WM_SYSKEYDOWN"},
+        {0x0105, "WM_SYSKEYUP"}, {0x0112, "WM_SYSCOMMAND"}, {0x0113, "WM_TIMER"}, {0x0200, "WM_MOUSEMOVE"}, {0x0201, "WM_LBUTTONDOWN"},
+        {0x0202, "WM_LBUTTONUP"}, {0x0204, "WM_RBUTTONDOWN"}, {0x0205, "WM_RBUTTONUP"}, {0x020A, "WM_MOUSEWHEEL"},
+        {0x0215, "WM_CAPTURECHANGED"}, {0x0231, "WM_ENTERSIZEMOVE"}, {0x0232, "WM_EXITSIZEMOVE"}, {0x0281, "WM_IME_SETCONTEXT"},
+        {0x0282, "WM_IME_NOTIFY"}, {0x02A3, "WM_MOUSELEAVE"}, {0x0400, "WM_USER"},
+      };
+      for (const auto& entry : names) {
+        if (entry.id == message) {
+          return entry.name;
+        }
+      }
+      char text[16];
+      std::snprintf(text, sizeof(text), "0x%04X", message);
+      return text;
+    }
+
+    Json SlowestMessage(const FrameRecord& frame) {
+      Json json = Object();
+      json.insert_or_assign("message", MessageName(frame.message));
+      json.insert_or_assign("wparam", frame.wParam);
+      json.insert_or_assign("lparam", frame.lParam);
+      json.insert_or_assign("ms", R(frame.messageTime / 1000.0, 3));
+      json.insert_or_assign("messages_in_frame", frame.messages);
+      return json;
     }
 
     float Period(const FrameRecord& frame) {
@@ -131,14 +233,13 @@ namespace perf {
     }
 
     Json Summary(const Json& parameters) {
-      static Window window;
-      const double seconds = Number(parameters, "seconds", 5, 1, 600);
-      ReadWindow(seconds, window);
+      Window& window = SharedWindow();
+      ReadWindow(ReadSpan(parameters, 5, 600), window);
       const std::size_t count = window.frames.size();
 
       Json out = Object();
-      out.insert_or_assign("now_s", Seconds(window.now));
-      out.insert_or_assign("window_s", R(window.span));
+      WriteSpan(out, window.range);
+      out.insert_or_assign("window_s", R(window.span, 3));
       out.insert_or_assign("mode", ModeName(window));
 
       std::vector<float> periods;
@@ -178,29 +279,36 @@ namespace perf {
       out.insert_or_assign("frame_ms", std::move(frameMs));
       out.insert_or_assign("work_ms", R(work / frames / 1000.0, 3));
 
-      // Every part of the average frame; the parts add up to frame_ms.avg.
+      // Every part of the average frame; the parts add up to frame_ms.avg. A zone's ms leaves out the zones inside it
+      // (`in` names the zone it is usually inside); with_children_ms includes them.
       struct Part {
         std::string name, function;
+        const char* parent;
         double ms, totalMs, calls;
       };
       std::vector<Part> parts;
-      double accounted = 0;
+      double accounted = 0, allCalls = 0;
       for (int zone = 0; zone < ZoneCount; ++zone) {
         accounted += self[zone];
+        allCalls += calls[zone];
         if (calls[zone] > 0) {
-          parts.push_back({kZones[zone].name, kZones[zone].function, self[zone] / frames / 1000.0, total[zone] / frames / 1000.0, calls[zone] / frames});
+          parts.push_back({kZones[zone].name, kZones[zone].function, kZones[zone].parent, self[zone] / frames / 1000.0, total[zone] / frames / 1000.0,
+                           calls[zone] / frames});
         }
       }
       std::sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) { return a.ms > b.ms; });
       if (count) {
-        parts.push_back({"Other game code", "the rest of the mode's Update", std::max(0.0, work - accounted) / frames / 1000.0, 0, 0});
-        parts.push_back({"Between frames", "the mode loop; CGameMode::Run sleeps 1 ms", gap / frames / 1000.0, 0, 0});
+        parts.push_back({"Other game code", "the rest of the mode's Update", nullptr, std::max(0.0, work - accounted) / frames / 1000.0, 0, 0});
+        parts.push_back({"Between frames", "the mode loop; CGameMode::Run sleeps 1 ms", nullptr, gap / frames / 1000.0, 0, 0});
       }
       Json zones = Array();
       for (const Part& part : parts) {
         Json zone = Object();
         zone.insert_or_assign("name", part.name);
         zone.insert_or_assign("function", part.function);
+        if (part.parent != nullptr) {
+          zone.insert_or_assign("in", part.parent);
+        }
         zone.insert_or_assign("ms", R(part.ms, 3));
         zone.insert_or_assign("pct", R(period > 0 ? 100.0 * part.ms / period : 0.0, 1));
         if (part.calls > 0) {
@@ -210,6 +318,14 @@ namespace perf {
         zones.push_back(std::move(zone));
       }
       out.insert_or_assign("zones", std::move(zones));
+      // What timing the zones costs the game per frame: calls times the cost of one, measured at start. Included in
+      // the zones' own times.
+      Json measuring = Object();
+      measuring.insert_or_assign("zone_call_ns", R(g_recorder.scopeTicks * UsPerTick() * 1000.0, 1));
+      measuring.insert_or_assign("zone_calls_per_frame", R(allCalls / frames, 0));
+      measuring.insert_or_assign("ms_per_frame", R(allCalls / frames * g_recorder.scopeTicks * UsPerTick() / 1000.0, 3));
+      measuring.insert_or_assign("zone_detail", g_fineZones.load(std::memory_order_relaxed) ? "fine" : "basic");
+      out.insert_or_assign("measuring_cost", std::move(measuring));
 
       if (count) {
         const FrameRecord& last = window.frames.back();
@@ -256,6 +372,56 @@ namespace perf {
       return out;
     }
 
+    Json SetZones(const Json& parameters) {
+      Now();
+      const std::string detail = Text(parameters, "detail");
+      if (detail != "basic" && detail != "fine") {
+        throw std::invalid_argument("detail must be \"basic\" or \"fine\"");
+      }
+      g_fineZones.store(detail == "fine", std::memory_order_relaxed);
+      Json out = Object();
+      out.insert_or_assign("detail", detail);
+      out.insert_or_assign("t_s", Seconds(__rdtsc()));
+      return out;
+    }
+
+    Json NowReport(const Json&) {
+      Json out = Object();
+      out.insert_or_assign("t_s", Seconds(Now()));
+      return out;
+    }
+
+    Json SampleRateJson() {
+      Json out = Object();
+      const std::uint64_t until = SampleRateUntil();
+      out.insert_or_assign("sample_rate_hz", SampleRate());
+      out.insert_or_assign("configured_hz", ConfiguredSampleRate());
+      out.insert_or_assign("until_s", until != 0 ? Json(Seconds(until)) : Json::null());
+      out.insert_or_assign("achieved_hz_last_second", AchievedSampleRate());
+      out.insert_or_assign("high_resolution_timer", HighResolutionTimer());
+      out.insert_or_assign("sample_buffer_mb", R(SampleBytes() / (1024.0 * 1024.0), 1));
+      return out;
+    }
+
+    Json SetRate(const Json& parameters) {
+      Now();
+      if (!parameters.is_object() || !parameters.contains("hz")) {
+        throw std::invalid_argument("hz is required");
+      }
+      SetSampleRate(static_cast<int>(Number(parameters, "hz", 0, 0, MaxSampleRate)), Number(parameters, "seconds", 0, 0, 3600));
+      Json out = SampleRateJson();
+      out.insert_or_assign("t_s", Seconds(__rdtsc()));
+      return out;
+    }
+
+    std::size_t CountSamples(const std::vector<std::uint32_t>& words) {
+      std::size_t count = 0;
+      for (std::size_t at = 0; at + SampleHeader <= words.size(); at += SampleHeader + words[at]) {
+        ++count;
+      }
+      return count;
+    }
+
     Json History(const Json& parameters) {
       static std::vector<SecondRecord> seconds;
       Now();
@@ -286,19 +452,37 @@ namespace perf {
       return out;
     }
 
+    // Without from_s, the latest `count` frames. With it, the first `count` frames from from_s to to_s, and
+    // next_from_s to ask for the rest.
     Json Frames(const Json& parameters) {
-      static std::vector<FrameRecord> frames;
-      Now();
-      g_recorder.frames.Read(static_cast<std::uint32_t>(Number(parameters, "count", 600, 1, 5000)), frames);
+      std::vector<FrameRecord>& frames = SharedWindow().frames;
+      const std::uint64_t now = Now();
+      const std::uint32_t count = static_cast<std::uint32_t>(Number(parameters, "count", 600, 1, FrameCapacity - 1));
+      const double messageMinimum = Number(parameters, "message_min_ms", 20, 0, 100000);
+      Json out = Object();
+      out.insert_or_assign("now_s", Seconds(now));
+      if (parameters.is_object() && parameters.contains("from_s")) {
+        const Span span = ReadSpan(parameters, 0, 0);
+        ReadFrames(span.from, span.to, frames);
+        out.insert_or_assign("from_s", Seconds(span.from));
+        out.insert_or_assign("to_s", Seconds(span.to));
+        if (frames.size() > count) {
+          out.insert_or_assign("next_from_s", Seconds(frames[count].begin));
+          frames.resize(count);
+        } else {
+          out.insert_or_assign("next_from_s", Json::null());
+        }
+      } else {
+        g_recorder.frames.Read(count, frames);
+      }
       bool used[ZoneCount] = {};
       for (const FrameRecord& frame : frames) {
         for (int zone = 0; zone < ZoneCount; ++zone) {
           used[zone] = used[zone] || frame.calls[zone] != 0;
         }
       }
-      Json out = Object();
       Json columns = Array();
-      for (const char* column : {"t_s", "frame_ms", "work_ms"}) {
+      for (const char* column : {"t_s", "frame_ms", "work_ms", "actors"}) {
         columns.push_back(column);
       }
       for (int zone = 0; zone < ZoneCount; ++zone) {
@@ -306,18 +490,22 @@ namespace perf {
           columns.push_back(kZones[zone].name);
         }
       }
+      columns.push_back("slowest_message");
       out.insert_or_assign("columns", std::move(columns));
+      out.insert_or_assign("count", frames.size());
       Json rows = Array();
       for (const FrameRecord& frame : frames) {
         Json row = Array();
         row.push_back(Seconds(frame.begin));
-        row.push_back(R(Period(frame)));
-        row.push_back(R(frame.work / 1000.0));
+        row.push_back(R(Period(frame), 3));
+        row.push_back(R(frame.work / 1000.0, 3));
+        row.push_back(frame.actors);
         for (int zone = 0; zone < ZoneCount; ++zone) {
           if (used[zone]) {
             row.push_back(R(frame.self[zone] / 1000.0, 3));
           }
         }
+        row.push_back(frame.messageTime > 0 && Period(frame) >= messageMinimum ? SlowestMessage(frame) : Json::null());
         rows.push_back(std::move(row));
       }
       out.insert_or_assign("rows", std::move(rows));
@@ -330,15 +518,13 @@ namespace perf {
       const std::uint32_t* frames;  // innermost first
     };
 
-    // The samples of `thread` taken since `cutoff`, oldest first.
-    void ParseSamples(const std::vector<std::uint32_t>& words, DWORD thread, std::uint64_t cutoff, std::vector<SampleView>& out) {
+    // Views of the samples CopySamples copied, oldest first.
+    void ParseSamples(const std::vector<std::uint32_t>& words, std::vector<SampleView>& out) {
       out.clear();
       for (std::size_t at = 0; at + SampleHeader <= words.size();) {
         const std::uint32_t count = words[at];
         const std::uint64_t time = words[at + 2] | static_cast<std::uint64_t>(words[at + 3]) << 32;
-        if (words[at + 1] == thread && time >= cutoff) {
-          out.push_back({time, count, words.data() + at + SampleHeader});
-        }
+        out.push_back({time, count, words.data() + at + SampleHeader});
         at += SampleHeader + count;
       }
     }
@@ -366,14 +552,13 @@ namespace perf {
     }
 
     Json Hitches(const Json& parameters) {
-      static Window window;
+      Window& window = SharedWindow();
       static std::vector<EventRecord> events;
       static std::vector<std::uint32_t> words;
       static std::vector<SampleView> samples;
-      const double seconds = Number(parameters, "seconds", 60, 1, 600);
       const double minimum = Number(parameters, "min_ms", 0, 0, 100000);
       const std::size_t limit = static_cast<std::size_t>(Number(parameters, "limit", 15, 1, 100));
-      ReadWindow(seconds, window);
+      ReadWindow(ReadSpan(parameters, 60, 600), window);
       g_recorder.events.Read(1023, events);
 
       std::vector<float> periods;
@@ -397,16 +582,16 @@ namespace perf {
       slow.resize(std::min(found, limit));
 
       Json out = Object();
-      out.insert_or_assign("now_s", Seconds(window.now));
-      out.insert_or_assign("window_s", R(window.span));
+      WriteSpan(out, window.range);
+      out.insert_or_assign("window_s", R(window.span, 3));
       out.insert_or_assign("median_ms", R(median));
       out.insert_or_assign("threshold_ms", R(threshold));
       out.insert_or_assign("count", found);
 
       std::lock_guard<std::mutex> symbols(SymbolsMutex());
-      if (SampleRate() > 0 && !slow.empty()) {
-        CopySamples(words);
-        ParseSamples(words, g_recorder.mainThread, window.now - TicksOf(seconds + 1), samples);
+      if (!slow.empty()) {
+        CopySamples(g_recorder.mainThread, window.range.from, window.range.to + TicksOf(1), words);
+        ParseSamples(words, samples);
       } else {
         samples.clear();
       }
@@ -419,6 +604,10 @@ namespace perf {
         hitch.insert_or_assign("frame_ms", R(Period(*frame)));
         hitch.insert_or_assign("work_ms", R(frame->work / 1000.0));
         hitch.insert_or_assign("between_frames_ms", R(frame->gap / 1000.0));
+        hitch.insert_or_assign("actors", frame->actors);
+        if (frame->messageTime > 0) {
+          hitch.insert_or_assign("slowest_message", SlowestMessage(*frame));
+        }
 
         int order[ZoneCount];
         for (int zone = 0; zone < ZoneCount; ++zone) {
@@ -426,10 +615,11 @@ namespace perf {
         }
         std::sort(order, order + ZoneCount, [&](int a, int b) { return frame->self[a] > frame->self[b]; });
         Json zones = Array();
-        for (int index = 0; index < 4 && frame->self[order[index]] >= 100.0f; ++index) {
+        for (int index = 0; index < 6 && frame->self[order[index]] >= 100.0f; ++index) {
           Json zone = Object();
           zone.insert_or_assign("name", kZones[order[index]].name);
           zone.insert_or_assign("ms", R(frame->self[order[index]] / 1000.0));
+          zone.insert_or_assign("calls", frame->calls[order[index]]);
           zones.push_back(std::move(zone));
         }
         hitch.insert_or_assign("zones", std::move(zones));
@@ -467,6 +657,11 @@ namespace perf {
           }
         }
         if (!leaves.empty()) {
+          std::uint32_t seen = 0;
+          for (const auto& leaf : leaves) {
+            seen += leaf.second;
+          }
+          hitch.insert_or_assign("samples", seen);
           hitch.insert_or_assign("sampled_in", TopCounts(leaves, 3));
           hitch.insert_or_assign("sampled_game_code", TopCounts(game, 3));
         }
@@ -476,7 +671,7 @@ namespace perf {
 
       Json loads = Array();
       for (const EventRecord& event : events) {
-        if (event.kind == EventMapLoad && Microseconds(window.now - event.time) <= seconds * 1e6) {
+        if (event.kind == EventMapLoad && event.time >= window.range.from && event.time <= window.range.to) {
           Json load = Object();
           load.insert_or_assign("t_s", Seconds(event.time));
           load.insert_or_assign("map", Utf8(event.text));
@@ -493,18 +688,21 @@ namespace perf {
     }
 
     // The samples a flame graph or a hotspot list is made of. Call with SymbolsMutex held.
+    // sample_rate_hz is what was achieved: the samples over the time from the first to the end of the span.
     void ReadSamples(const Json& parameters, DWORD thread, std::vector<SampleView>& samples, Json& out) {
       static std::vector<std::uint32_t> words;
-      if (SampleRate() == 0) {
-        throw std::runtime_error("the flame graph is off: set PerfMonitor's SampleRate above 0 and restart the client");
+      const Span span = ReadSpan(parameters, 30, 600);
+      CopySamples(thread, span.from, span.to, words);
+      ParseSamples(words, samples);
+      if (samples.empty() && SampleRate() == 0) {
+        throw std::runtime_error("the flame graph is off: call perf_set_sample_rate or perf_capture, or set PerfMonitor's SampleRate above 0");
       }
-      const double seconds = Number(parameters, "seconds", 30, 1, 600);
-      const std::uint64_t now = Now();
-      CopySamples(words);
-      ParseSamples(words, thread, now - std::min(TicksOf(seconds), now - g_clock.startTicks), samples);
       out.insert_or_assign("thread", thread);
-      out.insert_or_assign("window_s", R(samples.empty() ? 0.0 : std::min(seconds, Microseconds(now - samples.front().time) / 1e6)));
+      WriteSpan(out, span);
+      const double covered = samples.empty() ? 0.0 : Microseconds((span.exact ? span.to : span.now) - std::max(span.from, samples.front().time)) / 1e6;
+      out.insert_or_assign("window_s", R(covered, 3));
       out.insert_or_assign("samples", samples.size());
+      out.insert_or_assign("sample_rate_hz", R(covered > 0 ? samples.size() / covered : 0.0, 0));
     }
 
     Json Hotspots(const Json& parameters) {
@@ -637,7 +835,7 @@ namespace perf {
       for (const ThreadRow& thread : threads) {
         Json row = Object();
         row.insert_or_assign("id", thread.id);
-        row.insert_or_assign("name", thread.name);
+        row.insert_or_assign("name", Utf8Name(thread.name));
         row.insert_or_assign("entry", thread.start ? SymbolName(Resolve(thread.start)) : std::string());
         row.insert_or_assign("cpu_pct", R(thread.cpu, 1));
         row.insert_or_assign("cpu_s", R(thread.cpuSeconds));
@@ -664,22 +862,24 @@ namespace perf {
 
     Json Windows(const Json& parameters) {
       static std::vector<WindowStat> older, newer;
-      static std::vector<FrameRecord> frames;
-      const int seconds = static_cast<int>(Number(parameters, "seconds", 5, 1, WindowHistorySeconds));
+      std::vector<FrameRecord>& frames = SharedWindow().frames;
       const std::size_t limit = static_cast<std::size_t>(Number(parameters, "limit", 25, 1, 500));
-      Now();
+      // The counters are copied once a second: the span is widened to the copies around it.
+      const Span span = ReadSpan(parameters, 5, WindowHistorySeconds);
       std::uint64_t from = 0, to = 0;
-      if (!WindowHistory(seconds, older, from, newer, to)) {
+      if (!WindowHistory(span.from, span.to, older, from, newer, to)) {
         throw std::runtime_error("the monitor is still starting, ask again in a moment");
       }
-      g_recorder.frames.Read(FrameCapacity - 1, frames);
+      ReadFrames(from, to - 1, frames);
       std::size_t count = 0;
       for (const FrameRecord& frame : frames) {
-        count += frame.begin >= from && frame.begin < to && frame.rendered;
+        count += frame.rendered;
       }
 
       Json out = Object();
-      out.insert_or_assign("now_s", Seconds(to));
+      out.insert_or_assign("now_s", Seconds(span.now));
+      out.insert_or_assign("from_s", Seconds(from));
+      out.insert_or_assign("to_s", Seconds(to));
       out.insert_or_assign("window_s", R(Microseconds(to - from) / 1e6));
       out.insert_or_assign("frames", count);
       const double perFrame = count ? 1.0 / static_cast<double>(count) : 0.0;
@@ -749,11 +949,13 @@ namespace perf {
     }
 
     Json Network(const Json& parameters) {
-      static Window window;
+      Window& window = SharedWindow();
       static std::vector<PingRecord> pings;
       const double seconds = Number(parameters, "seconds", 120, 1, 3600);
       const std::size_t limit = static_cast<std::size_t>(Number(parameters, "limit", 20, 1, 500));
-      ReadWindow(5, window);
+      Json five = Object();
+      five.insert_or_assign("seconds", 5);
+      ReadWindow(ReadSpan(five, 5, 5), window);
       Json out = Object();
       out.insert_or_assign("now_s", Seconds(window.now));
 
@@ -867,6 +1069,32 @@ namespace perf {
   }
 
   jsoncons::ojson Report(const std::string& name, const jsoncons::ojson& parameters) {
+    // A capture waits on the server's thread, not under the reports' lock; the game and the sampler run on.
+    if (name == "capture") {
+      const double seconds = Number(parameters, "seconds", 1, 0.05, 30);
+      const int hz = static_cast<int>(Number(parameters, "hz", MaxSampleRate, 1, MaxSampleRate));
+      const std::uint64_t from = Now();
+      SetSampleRate(hz, seconds);
+      std::this_thread::sleep_for(std::chrono::microseconds(static_cast<long long>(seconds * 1e6)));
+      const std::uint64_t to = __rdtsc();
+      // The rate goes back by itself at the end; ask again so it is the setting even if the timer ran late.
+      if (SampleRateUntil() != 0 && SampleRate() == hz) {
+        SetSampleRate(ConfiguredSampleRate(), 0);
+      }
+      static std::mutex wordsMutex;
+      std::lock_guard<std::mutex> lock(wordsMutex);
+      static std::vector<std::uint32_t> words;
+      CopySamples(g_recorder.mainThread, from, to, words);
+      const std::size_t samples = CountSamples(words);
+      Json out = Object();
+      out.insert_or_assign("from_s", Seconds(from));
+      out.insert_or_assign("to_s", Seconds(to));
+      out.insert_or_assign("samples", samples);
+      out.insert_or_assign("requested_hz", hz);
+      out.insert_or_assign("sample_rate_hz", R(samples / std::max(Microseconds(to - from) / 1e6, 1e-3), 0));
+      out.insert_or_assign("high_resolution_timer", HighResolutionTimer());
+      return out;
+    }
     // One answer at a time: the reports keep their working buffers between calls.
     static std::mutex mutex;
     std::lock_guard<std::mutex> lock(mutex);
@@ -876,6 +1104,7 @@ namespace perf {
     } reports[] = {
       {"summary", &Summary},   {"history", &History},       {"frames", &Frames},      {"hitches", &Hitches}, {"hotspots", &Hotspots},
       {"flamegraph", &FlameGraph}, {"threads", &ThreadList}, {"network", &Network}, {"windows", &Windows},
+      {"now", &NowReport},     {"set_sample_rate", &SetRate}, {"set_zones", &SetZones},
     };
     for (const auto& report : reports) {
       if (name == report.name) {

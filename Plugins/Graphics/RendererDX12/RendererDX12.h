@@ -156,16 +156,17 @@ private:
   void Snapshot(FrameQueuesDX12& queues);
   PoolIndexDX12 m_commandIndex, m_primitiveIndex;  // of the pools the game holds now
 
-  // Picks the render thread and early submit by measurement: each combination allowed runs for a short window and the
-  // one with the shortest frames is kept, measured again every so often (the scene changes). At idle the hand-off and
-  // the extra executes cost more than they save; with many actors the render thread wins.
+  // Picks the render thread and early submit by measurement (Tuner::Frame): at idle the hand-off and the extra
+  // executes cost more than they save; with many actors the render thread wins.
   struct Tuner {
-    static constexpr int kChoices = 4;      // bit 0: render thread, bit 1: early submit
-    int choice = 3;                          // in use
-    int trying = -1;                         // probing: the choice being measured, -1 when settled
-    double best[kChoices] = {};              // ms per frame each choice measured, this round
-    LONGLONG windowStart = 0;
-    unsigned windowFrames = 0;
+    static constexpr int kChoices = 4;         // bit 0: render thread, bit 1: early submit
+    static constexpr int kSlicesPerChoice = 3;
+    int choice = 3;                             // in use
+    int candidate = -1;                         // won the last round by the margin; switched to if it wins this one
+    int slice = -1;                             // in a round: the slice being run, -1 between rounds
+    LONGLONG sliceStart = 0;
+    unsigned sliceFrames = 0;
+    std::vector<double> samples[kChoices];      // ms per frame of each slice this round
     LONGLONG settledAt = 0;
     // RENDERERDX12_TUNE=0: no measuring, the choice of 2.0 (the render thread with its setting, early submit on);
     // RENDERERDX12_MODE=0..3 fixes the choice instead (bit 0 render thread, bit 1 early submit).

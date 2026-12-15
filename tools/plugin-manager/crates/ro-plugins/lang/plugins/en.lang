@@ -581,6 +581,8 @@ RealTimeShadows.Shadows.label=Shadows
 RealTimeShadows.Shadows.description=The ground (hills and cliffs), buildings, trees, characters and monsters cast real shadows from the map's sun onto the ground, the buildings and the characters: sharp where they touch the ground, softer further away. They replace the game's own shadows: the round one under characters, and those painted on the ground (from the next map loaded). With the game's Shadow Display setting off, no shadows are drawn at all, not even the game's round ones. The value is how dark the shadows are; 0 keeps the game's own shadows.
 RealTimeShadows.ShadowSoftness.label=Shadow softness
 RealTimeShadows.ShadowSoftness.description=How quickly the edge of a shadow blurs with distance from what casts it: 0 is hard-edged, 1 is natural.
+RealTimeShadows.Verify.label=Check sprite shadows (diagnostics)
+RealTimeShadows.Verify.description=Also builds the characters' and monsters' shadows the slower way each frame and writes to RoPluginHost.log, every second, how many were compared and how many differed. For testing only: it makes the game slower.
 
 # RenderDocCapture
 RenderDocCapture.description=Launch the game through RenderDoc in DirectX 12, then press Ctrl+Shift+F11 to capture frames. Normal launches are unaffected.
@@ -1069,7 +1071,9 @@ ShortcutWindow.RepeatHeldKeys.description=Holding a shortcut key (F1-F9 and the 
 TextDrawHooks.description=Base plugin: owns the UIWindow::DrawTextAt and UIWindow::DrawRightAlignedText hooks and lets dependent plugins rewrite or skip the text (and position) a window draws.
 
 # TextWidthCache
-TextWidthCache.description=Remembers how wide each piece of interface text is, instead of asking Windows again every time it is measured. The name over the character under the mouse is measured on every frame; text looks exactly the same.
+TextWidthCache.description=Remembers how wide and how tall each piece of interface text is, instead of asking Windows again every time it is measured. The name over the character under the mouse is measured on every frame, and a crowd of monsters talking at once measures hundreds of lines in one frame; text looks exactly the same.
+TextWidthCache.Verify.label=Check against the game (diagnostics)
+TextWidthCache.Verify.description=Also measures every remembered text again the game's way and writes to RoPluginHost.log, every second, how many sizes were compared and how many differed. For testing only: it makes the game slower.
 
 # TranslateText
 TranslateText.description=Shows in English the few Korean words built into the game itself: some window titles and buttons, the illegal-program report window, the hourly play-time notice and the character deletion date.
@@ -1250,6 +1254,13 @@ WebServices.DefaultBrowser.description=Web pages the game opens (/web, cash shop
 
 # ActorLookup
 ActorLookup.description=Keeps the game fast in crowds: finding a character or monster by its id no longer searches through everyone around you, and working out which sprite a character shows (mount, costume) takes one check instead of many. The game does both for everyone around you each frame. Nothing changes on screen.
+ActorLookup.Verify.label=Check against the game (diagnostics)
+ActorLookup.Verify.description=Also asks the game's own slower lookups and writes to RoPluginHost.log, every second, how many answers were compared and how many differed. For testing only: it makes the game slower.
+
+# ActorPickPool
+ActorPickPool.description=Keeps the game fast in crowds: the clickable area of every character and monster on screen is worked out with one check instead of many and kept in reused memory, instead of being allocated and freed again for everyone each frame. Nothing changes on screen or in what you click.
+ActorPickPool.Verify.label=Check against the game (diagnostics)
+ActorPickPool.Verify.description=Also runs the game's own code for every clickable area and writes to RoPluginHost.log, every second, how many were compared and how many differed. For testing only: it makes the game slower.
 
 # AllowMultipleInstances
 AllowMultipleInstances.description=Allows several game clients to run at the same time by ignoring the single-instance "MutexInit" check at startup.
@@ -1307,7 +1318,7 @@ PerfMonitor.description=Measures how the game performs while you play: frames pe
 PerfMonitor.Port.label=Local port
 PerfMonitor.Port.description=The page is at http://127.0.0.1:<port>/ and AI tools connect to http://127.0.0.1:<port>/mcp. Only programs on this computer can reach it. When the port is taken, the first free one of the next nine is used.
 PerfMonitor.SampleRate.label=Flame graph samples per second
-PerfMonitor.SampleRate.description=How often the game's threads are looked at to build the flame graph. Higher is more detailed and slows the game slightly; 0 turns the flame graph off.
+PerfMonitor.SampleRate.description=How often the game's threads are looked at to build the flame graph. Higher is more detailed and slows the game slightly; 0 turns the flame graph off. An AI tool connected to the monitor can raise it for a few seconds while it measures something.
 
 # ProcessPriority
 ProcessPriority.description=Runs the client at the chosen process priority at startup and whenever the window becomes active, and optionally keeps normal priority while it is in the background.

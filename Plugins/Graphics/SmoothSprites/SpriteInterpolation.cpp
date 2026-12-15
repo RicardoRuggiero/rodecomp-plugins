@@ -26,6 +26,7 @@
 #include "SpriteInterpolation.h"
 
 #include "GraphicsCoreApi.h"
+#include "OptimizeSwitchApi.h"
 #include "SpriteMorph.h"
 
 #include "RoPlugin.h"
@@ -200,12 +201,21 @@ namespace enhanced {
     // objects of one class share its virtual table: the two dynamic_casts run once per class instead of per sprite.
     bool SpriteActor(const CRenderObject& object) {
       static std::unordered_map<const void*, bool> s_kinds;
+      // A crowd is drawn class after class: the last answer is kept in front of the table.
+      static const void* s_lastVtable;
+      static bool s_lastActor;
       const void* vtable = *reinterpret_cast<const void* const*>(&object);
+      const bool optimized = OptimizeSwitch_Enabled();
+      if (optimized && vtable == s_lastVtable) return s_lastActor;
       const auto found = s_kinds.find(vtable);
-      if (found != s_kinds.end()) return found->second;
+      if (found != s_kinds.end()) {
+        s_lastVtable = vtable, s_lastActor = found->second;
+        return found->second;
+      }
       const bool actor = dynamic_cast<const CGameActor*>(&object) && !dynamic_cast<const C3dGrannyGameActor*>(&object) &&
                          !dynamic_cast<const CGrannyPc*>(&object);
       s_kinds.emplace(vtable, actor);
+      s_lastVtable = vtable, s_lastActor = actor;
       return actor;
     }
 

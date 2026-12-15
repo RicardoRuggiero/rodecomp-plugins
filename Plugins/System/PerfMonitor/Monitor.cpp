@@ -14,9 +14,13 @@ namespace perf {
   namespace {
     constexpr int MaxFrames = 96;
     constexpr int MaxSampled = 8;
-    // Two generations of samples: the full one is kept while the other fills, so between one and two of them
-    // (about one to three minutes of the main thread at the default rate) are always there.
-    constexpr std::size_t GenerationWords = 1u << 20;
+    // Two generations of samples: the full one is kept while the other fills, so between one and two of them are
+    // always there. A generation holds at least 30 s of the main thread at the rate in use (about 40 words a sample
+    // on a usual stack, other threads included): 1 Mi words (4 MB, a few minutes at 250 Hz) up to 5 Mi words (20 MB)
+    // at 4000 Hz. It grows when the rate goes up and keeps its size after.
+    constexpr std::size_t MinGenerationWords = 1u << 20;
+    constexpr std::size_t WordsPerSecondPerHz = 30 * 44;
+    std::size_t g_generationWords = MinGenerationWords;
 
     struct Thread {
       DWORD id;
@@ -48,7 +52,12 @@ namespace perf {
     TcpStats g_tcp;
 
     std::vector<Range> g_code;  // the loaded modules, sorted; the monitor thread's own
-    int g_rate;
+    int g_configuredRate;
+    std::atomic<int> g_rate;
+    std::atomic<std::uint64_t> g_rateUntil;  // ticks; 0: the setting is in use
+    std::atomic<int> g_achieved;
+    bool g_highResolution;
+    HANDLE g_wake;  // set when the rate changes, so the monitor thread stops waiting at the old one
 
     SRWLOCK g_namesLock = SRWLOCK_INIT;
     Named g_names[128];
@@ -203,14 +212,16 @@ namespace perf {
 
     float g_ownCpu;  // the plugin's own threads over the last second; the monitor thread's
 
-    // The main thread always; another one while it does real work. Suspending a thread costs about 0.1 ms of this
-    // thread's time, so the others are looked at a quarter as often.
-    constexpr unsigned OtherThreadsEvery = 4;
+    // The main thread always; another one while it does real work. Suspending a thread costs tens of microseconds of
+    // this thread's time, so the others are looked at a quarter as often, and never more than 250 times a second:
+    // a burst on the main thread doesn't multiply the cost by the number of busy threads.
+    constexpr double OtherThreadsHz = 250.0 / 4;
     bool Sampled(const Thread& thread) {
       return !thread.own && thread.tib != nullptr && (thread.id == g_recorder.mainThread || thread.cpu >= 2.0f);
     }
 
-    void SampleThreads() {
+    // Returns the main-thread samples taken (0 or 1).
+    int SampleThreads(bool others) {
       struct Capture {
         DWORD id;
         int count;
@@ -218,9 +229,8 @@ namespace perf {
         std::uint32_t frames[MaxFrames];
       };
       static Capture captures[MaxSampled];
-      static unsigned tick;
-      const bool others = ++tick % OtherThreadsEvery == 0;
       int captured = 0;
+      int main = 0;
       for (const Thread& thread : g_threads) {
         if (captured == MaxSampled) {
           break;
@@ -233,15 +243,17 @@ namespace perf {
         capture.count = CaptureStack(thread.handle, thread.tib, capture.frames);
         if (capture.count > 0) {
           capture.id = thread.id;
+          main += thread.id == g_recorder.mainThread;
           ++captured;
         }
       }
       AcquireSRWLockExclusive(&g_lock);
       for (int index = 0; index < captured; ++index) {
         const Capture& capture = captures[index];
-        if (g_samples[g_generation].size() + SampleHeader + capture.count > GenerationWords) {
+        if (g_samples[g_generation].size() + SampleHeader + capture.count > g_generationWords) {
           g_generation ^= 1;
           g_samples[g_generation].clear();
+          g_samples[g_generation].reserve(g_generationWords);
         }
         std::vector<std::uint32_t>& words = g_samples[g_generation];
         words.push_back(static_cast<std::uint32_t>(capture.count));
@@ -250,6 +262,20 @@ namespace perf {
         words.push_back(static_cast<std::uint32_t>(capture.time >> 32));
         words.insert(words.end(), capture.frames, capture.frames + capture.count);
       }
+      ReleaseSRWLockExclusive(&g_lock);
+      return main;
+    }
+
+    // Grows the generations for `rate` before samples arrive at it; the monitor thread's.
+    void SizeGenerations(int rate) {
+      const std::size_t words = std::max(MinGenerationWords, static_cast<std::size_t>(rate) * WordsPerSecondPerHz);
+      if (words <= g_generationWords) {
+        return;
+      }
+      AcquireSRWLockExclusive(&g_lock);
+      g_generationWords = words;
+      g_samples[0].reserve(words);
+      g_samples[1].reserve(words);
       ReleaseSRWLockExclusive(&g_lock);
     }
 
@@ -461,19 +487,39 @@ namespace perf {
     DWORD WINAPI MonitorThread(void*) {
       AdoptThread("PerfMonitor sampler");
       // High-resolution timers are not aligned to the system tick, which the game's own Sleep(1) is: a sampler
-      // woken on the tick would always find the frame at the same point.
+      // woken on the tick would always find the frame at the same point. They also wake within tens of
+      // microseconds, which a rate of thousands a second needs; a standard timer wakes on the system tick.
       HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+      g_highResolution = timer != nullptr;
       if (timer == nullptr) {
         timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
       }
+      // Above normal: at thousands of samples a second a late wake-up is a lost sample. It only ever waits or samples.
+      SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
       Sleep(20);
       Calibrate();
       std::uint64_t lastSecond = __rdtsc();
       PollThreads(0);
       RefreshCode();
       std::uint32_t random = 0x9E3779B9u ^ GetCurrentThreadId();
+      int samplesThisSecond = 0;
+      int rate = -1;
+      std::uint64_t nextSample = 0, lastOthers = 0;
       for (;;) {
-        const std::uint64_t now = __rdtsc();
+        std::uint64_t now = __rdtsc();
+        const std::uint64_t until = g_rateUntil.load(std::memory_order_acquire);
+        if (until != 0 && now >= until) {
+          std::uint64_t expected = until;
+          if (g_rateUntil.compare_exchange_strong(expected, 0)) {
+            g_rate.store(g_configuredRate, std::memory_order_release);
+          }
+        }
+        const int wanted = g_rate.load(std::memory_order_acquire);
+        if (wanted != rate) {
+          rate = wanted;
+          SizeGenerations(rate);
+          nextSample = now;
+        }
         double untilSecond = 1e6 - Microseconds(now - lastSecond);
         if (untilSecond <= 0) {
           Calibrate();
@@ -481,33 +527,56 @@ namespace perf {
           PollProcess(PollThreads(now - lastSecond));
           CloseSecond(now, now - lastSecond);
           SnapshotWindows(now);
+          g_achieved.store(static_cast<int>(samplesThisSecond / (Microseconds(now - lastSecond) / 1e6) + 0.5), std::memory_order_relaxed);
+          samplesThisSecond = 0;
           lastSecond = now;
           untilSecond = 1e6;
+          now = __rdtsc();
         }
         double wait = untilSecond;
-        if (g_rate > 0) {
-          SampleThreads();
-          // Between half and one and a half periods, so that samples never lock onto anything periodic.
-          random ^= random << 13;
-          random ^= random >> 17;
-          random ^= random << 5;
-          wait = std::min(wait, 1e6 / g_rate * (0.5 + random / 4294967296.0));
+        if (rate > 0) {
+          if (now >= nextSample) {
+            const bool others = Microseconds(now - lastOthers) >= 1e6 / OtherThreadsHz;
+            if (others) {
+              lastOthers = now;
+            }
+            samplesThisSecond += SampleThreads(others);
+            // Between half and one and a half periods, so that samples never lock onto anything periodic. The next
+            // one is due from when this one was, not from now: the time a capture takes doesn't lower the rate. A
+            // sampler that fell behind (the machine was busy) starts again from now rather than catching up.
+            random ^= random << 13;
+            random ^= random >> 17;
+            random ^= random << 5;
+            nextSample += TicksOfMicroseconds(1e6 / rate * (0.5 + random / 4294967296.0));
+            now = __rdtsc();
+            if (nextSample < now) {
+              nextSample = now;
+            }
+          }
+          wait = std::min(wait, Microseconds(nextSample - now));
+        }
+        if (wait < 20) {
+          continue;  // closer than a timer can wake: sample now
         }
         LARGE_INTEGER due;
-        due.QuadPart = -static_cast<long long>(std::max(wait, 100.0) * 10.0);
+        due.QuadPart = -static_cast<long long>(wait * 10.0);
         if (timer != nullptr && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
-          WaitForSingleObject(timer, INFINITE);
+          const HANDLE handles[2] = {timer, g_wake};
+          WaitForMultipleObjects(2, handles, FALSE, INFINITE);
         } else {
-          Sleep(static_cast<DWORD>(std::max(wait / 1000.0, 1.0)));
+          WaitForSingleObject(g_wake, static_cast<DWORD>(std::max(wait / 1000.0, 1.0)));
         }
       }
     }
   }
 
   void StartMonitor(int samplesPerSecond) {
-    g_rate = samplesPerSecond;
-    g_samples[0].reserve(GenerationWords);
-    g_samples[1].reserve(GenerationWords);
+    g_configuredRate = samplesPerSecond;
+    g_rate.store(samplesPerSecond);
+    g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g_generationWords = std::max(MinGenerationWords, static_cast<std::size_t>(samplesPerSecond) * WordsPerSecondPerHz);
+    g_samples[0].reserve(g_generationWords);
+    g_samples[1].reserve(g_generationWords);
     g_code.reserve(1024);
     if (const HMODULE ntdll = GetModuleHandleA("ntdll.dll")) {
       g_queryThread = reinterpret_cast<QueryThread>(GetProcAddress(ntdll, "NtQueryInformationThread"));
@@ -524,7 +593,38 @@ namespace perf {
   }
 
   int SampleRate() {
-    return g_rate;
+    return g_rate.load(std::memory_order_relaxed);
+  }
+
+  int ConfiguredSampleRate() {
+    return g_configuredRate;
+  }
+
+  int AchievedSampleRate() {
+    return g_achieved.load(std::memory_order_relaxed);
+  }
+
+  bool HighResolutionTimer() {
+    return g_highResolution;
+  }
+
+  void SetSampleRate(int hz, double seconds) {
+    hz = std::clamp(hz, 0, MaxSampleRate);
+    // The end first: the monitor thread may read the new rate as soon as it is stored.
+    g_rateUntil.store(seconds > 0 ? __rdtsc() + TicksOfMicroseconds(seconds * 1e6) : 0, std::memory_order_release);
+    g_rate.store(hz, std::memory_order_release);
+    SetEvent(g_wake);
+  }
+
+  std::uint64_t SampleRateUntil() {
+    return g_rateUntil.load(std::memory_order_acquire);
+  }
+
+  std::size_t SampleBytes() {
+    AcquireSRWLockShared(&g_lock);
+    const std::size_t bytes = (g_samples[0].capacity() + g_samples[1].capacity()) * sizeof(std::uint32_t);
+    ReleaseSRWLockShared(&g_lock);
+    return bytes;
   }
 
   void AdoptThread(const char* name) {
@@ -546,7 +646,7 @@ namespace perf {
     for (const Thread& thread : g_threads) {
       rows.push_back({thread.id, thread.name, thread.start, thread.cpu,
                       static_cast<double>(static_cast<std::int64_t>(thread.cycles)) * scale / 1e6, thread.priority,
-                      g_rate > 0 && Sampled(thread)});
+                      SampleRate() > 0 && Sampled(thread)});
     }
     ReleaseSRWLockShared(&g_lock);
     return rows;
@@ -566,13 +666,20 @@ namespace perf {
     return stats;
   }
 
-  void CopySamples(std::vector<std::uint32_t>& out) {
+  void CopySamples(DWORD thread, std::uint64_t from, std::uint64_t to, std::vector<std::uint32_t>& out) {
+    out.clear();
     AcquireSRWLockShared(&g_lock);
-    const std::vector<std::uint32_t>& older = g_samples[g_generation ^ 1];
-    const std::vector<std::uint32_t>& newer = g_samples[g_generation];
-    out.reserve(older.size() + newer.size());
-    out.assign(older.begin(), older.end());
-    out.insert(out.end(), newer.begin(), newer.end());
+    for (const std::vector<std::uint32_t>* words : {&g_samples[g_generation ^ 1], &g_samples[g_generation]}) {
+      for (std::size_t at = 0; at + SampleHeader <= words->size();) {
+        const std::uint32_t* record = words->data() + at;
+        const std::uint64_t time = record[2] | static_cast<std::uint64_t>(record[3]) << 32;
+        const std::size_t size = SampleHeader + record[0];
+        if (record[1] == thread && time >= from && time <= to) {
+          out.insert(out.end(), record, record + size);
+        }
+        at += size;
+      }
+    }
     ReleaseSRWLockShared(&g_lock);
   }
 }

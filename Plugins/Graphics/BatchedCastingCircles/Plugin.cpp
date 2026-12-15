@@ -20,8 +20,17 @@
 // - Only circles bound for an unsorted queue (custom blend, not the depth-sorted no-depth one) are batched; any other,
 //   and a ring under 20 degrees (where the original loops forever), runs the original.
 //
-// RENDERCASTING_VERIFY=1 (environment) runs the original for every circle as well, takes its triangles at
-// SubmitTriangle instead of queueing them, and compares them bit for bit with the batched ones; logged once a second.
+// Ground auras (CEffectPrim::RenderGroundFog: freezing circles, frost; CEffectPrim::RenderSizedSquare: magic zones,
+// land protector, footprints, ground shake) go the same way. Both draw only through the 18-argument RenderTeiRect:
+// per quad, 6 projections and 2 SubmitTriangle calls. The detour computes the quads with the original's expressions
+// (RenderSizedSquare also stores its corners in the slots, as the original does), queues one empty command, and the
+// workers project and fill it: per quad A B C then D C A, each kept when every rhw is above zero, the 510-triangle
+// limit checked before each quad. A quad drawn twice by the original is emitted twice. The foreground squares
+// (`extra` 1: fixed depth) and any primitive bound for another queue run the original.
+//
+// RENDERCASTING_VERIFY=1 (environment) runs the original for every circle and ground aura as well, takes its
+// triangles at SubmitTriangle instead of queueing them, and compares them bit for bit with the batched ones (and, for
+// ground auras, the slots the original writes); logged once a second.
 #include "RoPlugin.h"
 #include "OptimizeSwitchApi.h"
 
@@ -233,6 +242,75 @@ namespace {
     command->vertexCount = triangles ? vertexCount : 0;
   }
 
+  // A ground aura: its quads (corners before the primitive's position, as RenderTeiRect receives them).
+  struct Quads {
+    Projector project;
+    struct Quad {
+      vector3d corners[4];
+      std::uint32_t color;
+    } quads[32];
+    int count;
+    RenderVertex* vertices;
+    std::uint16_t* indices;
+    RenderCommand* command;
+  };
+
+  // RenderTeiRect (18 arguments, f1 0, extra 0, tx 0, tx2 1, ty1 0, ty2 1) for each quad, in order.
+  int BuildQuads(const Quads& job, int& vertexCount) {
+    int rpCnt = 0, indexCount = 0;
+    vertexCount = 0;
+    for (int q = 0; q < job.count && rpCnt < 510; ++q) {
+      const Quads::Quad& quad = job.quads[q];
+      RenderVertex a = job.project(quad.corners[0]);
+      a.diffuse = quad.color;
+      a.u = 0.0f;
+      a.v = 1.0f;
+      RenderVertex b = job.project(quad.corners[1]);
+      b.diffuse = quad.color;
+      b.u = 1.0f;
+      b.v = 1.0f;
+      RenderVertex c = job.project(quad.corners[2]);
+      c.diffuse = quad.color;
+      c.u = 1.0f;
+      c.v = 0.0f;
+      RenderVertex d = job.project(quad.corners[3]);
+      d.diffuse = quad.color;
+      d.u = 0.0f;
+      d.v = 0.0f;
+      const bool first = Visible(a, b, c);
+      const bool second = Visible(d, c, a);
+      if (!first && !second) continue;
+      const int base = vertexCount;
+      job.vertices[vertexCount++] = a;
+      job.vertices[vertexCount++] = b;
+      job.vertices[vertexCount++] = c;
+      job.vertices[vertexCount++] = d;
+      if (first) {
+        job.indices[indexCount++] = static_cast<std::uint16_t>(base);
+        job.indices[indexCount++] = static_cast<std::uint16_t>(base + 1);
+        job.indices[indexCount++] = static_cast<std::uint16_t>(base + 2);
+        ++rpCnt;
+      }
+      if (second) {
+        job.indices[indexCount++] = static_cast<std::uint16_t>(base + 3);
+        job.indices[indexCount++] = static_cast<std::uint16_t>(base + 2);
+        job.indices[indexCount++] = static_cast<std::uint16_t>(base);
+        ++rpCnt;
+      }
+    }
+    return indexCount / 3;
+  }
+
+  void FillQuads(Quads& job) {
+    int vertexCount = 0;
+    const int triangles = BuildQuads(job, vertexCount);
+    if (g_renderer->fog.supported) {
+      for (int i = 0; i < vertexCount; ++i) job.vertices[i].specular = DepthAlpha(job.vertices[i].rhw);
+    }
+    job.command->indexCount = static_cast<std::uint32_t>(triangles) * 3;
+    job.command->vertexCount = triangles ? vertexCount : 0;
+  }
+
   // The frame's vertices and indices: the queued commands point here until the frame is drawn.
   struct Arena {
     std::vector<std::vector<RenderVertex>> vertexBlocks;
@@ -266,10 +344,11 @@ namespace {
   class Workers {
    public:
     // Starts filling `circles` on the worker threads and returns: Join waits for them, helping with what is left.
-    void Begin(std::vector<Circle>& circles) {
+    void Begin(std::vector<Circle>& circles, std::vector<Quads>& quads) {
       {
         const std::lock_guard<std::mutex> lock(m_mutex);
         m_circles = &circles;
+        m_quads = &quads;
         m_next.store(0);
         m_busy = m_threads.size();
         ++m_generation;
@@ -292,9 +371,17 @@ namespace {
    private:
     void Work() {
       std::vector<Circle>& circles = *m_circles;
-      for (std::size_t i = m_next.fetch_add(4); i < circles.size(); i = m_next.fetch_add(4)) {
-        const std::size_t end = std::min(i + 4, circles.size());
-        for (std::size_t k = i; k < end; ++k) Fill(circles[k]);
+      std::vector<Quads>& quads = *m_quads;
+      const std::size_t total = circles.size() + quads.size();
+      for (std::size_t i = m_next.fetch_add(4); i < total; i = m_next.fetch_add(4)) {
+        const std::size_t end = std::min(i + 4, total);
+        for (std::size_t k = i; k < end; ++k) {
+          if (k < circles.size()) {
+            Fill(circles[k]);
+          } else {
+            FillQuads(quads[k - circles.size()]);
+          }
+        }
       }
     }
     void Loop() {
@@ -317,6 +404,7 @@ namespace {
     std::mutex m_mutex;
     std::condition_variable m_start, m_done;
     std::vector<Circle>* m_circles = nullptr;
+    std::vector<Quads>* m_quads = nullptr;
     std::atomic<std::size_t> m_next{0};
     std::size_t m_busy = 0;
     unsigned m_generation = 0;
@@ -325,6 +413,7 @@ namespace {
 
   std::vector<Circle> g_pending;  // the frame's circles, queued empty
   std::vector<Circle> g_building;  // the frame's circles being filled by the workers, until the renderer draws
+  std::vector<Quads> g_pendingQuads, g_buildingQuads;  // the same, for ground auras
   bool g_inFlight;
   int g_viewDepth;
   void (CGameMode::*g_drawMiniMapNumber)();
@@ -335,6 +424,7 @@ namespace {
       g_workers->Join();
       g_inFlight = false;
       g_building.clear();
+      g_buildingQuads.clear();
     }
   }
 
@@ -348,6 +438,7 @@ namespace {
   std::vector<Captured> g_captured;
   bool g_capturing;
   std::uint32_t g_checkedCircles, g_checkedTriangles, g_mismatches, g_fallbacks;
+  std::uint32_t g_checkedAuras, g_auraTriangles, g_auraMismatches, g_auraFallbacks;
   DWORD g_lastReport;
 
   void Report() {
@@ -358,7 +449,12 @@ namespace {
       g_host->Log("%s: verify: %u circles, %u triangles compared, %u mismatches; %u circles ran the original", kName,
                   g_checkedCircles, g_checkedTriangles, g_mismatches, g_fallbacks);
     }
+    if (g_checkedAuras || g_auraFallbacks) {
+      g_host->Log("%s: verify: %u ground auras, %u triangles compared, %u mismatches; %u auras ran the original", kName,
+                  g_checkedAuras, g_auraTriangles, g_auraMismatches, g_auraFallbacks);
+    }
     g_checkedCircles = g_checkedTriangles = g_mismatches = g_fallbacks = 0;
+    g_checkedAuras = g_auraTriangles = g_auraMismatches = g_auraFallbacks = 0;
   }
 
   struct RendererHook : CRenderer {
@@ -382,21 +478,25 @@ namespace {
       if (!OptimizeSwitch_Enabled()) return (this->*g_viewRender)();
       ++g_viewDepth;
       (this->*g_viewRender)();
-      if (--g_viewDepth == 0 && !g_pending.empty()) {
+      if (--g_viewDepth == 0 && (!g_pending.empty() || !g_pendingQuads.empty())) {
         FinishCircles();  // a scene rendered twice before a draw: the earlier circles first
         if (!g_workers) {
           g_workers = new Workers;
           g_workers->Start();
         }
-        if (g_pending.size() < 32 || !g_workers->Ready()) {
+        if (g_pending.size() + g_pendingQuads.size() < 32 || !g_workers->Ready()) {
           for (Circle& circle : g_pending) Fill(circle);
+          for (Quads& job : g_pendingQuads) FillQuads(job);
           g_pending.clear();
+          g_pendingQuads.clear();
           return;
         }
         // The workers build while the game draws the minimap and the interface; CRenderer::Draw waits for them.
         g_building.swap(g_pending);
         g_pending.clear();
-        g_workers->Begin(g_building);
+        g_buildingQuads.swap(g_pendingQuads);
+        g_pendingQuads.clear();
+        g_workers->Begin(g_building, g_buildingQuads);
         g_inFlight = true;
       }
     }
@@ -409,6 +509,281 @@ namespace {
       (this->*g_drawMiniMapNumber)();
       FinishCircles();  // Finish already queued circles even if the switch changed since submission.
     }
+  };
+
+  void (CEffectPrim::*g_renderGroundFog)(matrix&);
+  void (CEffectPrim::*g_renderSizedSquare)(matrix&);
+
+  // RenderTeiRect's colour: alpha (a short, as passed) and the master's colour override, else r g b.
+  std::uint32_t TeiColor(const RagEffectScene& master, short alpha, unsigned char r, unsigned char g, unsigned char b) {
+    const int red = master.colorChannels[0] != -1 ? static_cast<unsigned char>(master.colorChannels[0]) : r;
+    const int green = master.colorChannels[1] != -1 ? static_cast<unsigned char>(master.colorChannels[1]) : g;
+    const int blue = master.colorChannels[2] != -1 ? static_cast<unsigned char>(master.colorChannels[2]) : b;
+    return static_cast<std::uint32_t>(((((alpha << 8) + static_cast<unsigned char>(red)) << 8) + static_cast<unsigned char>(green)) << 8) +
+           static_cast<unsigned char>(blue);
+  }
+
+  struct AuraHook : CEffectPrim {
+    Quads::Quad* AddQuad(Quads& job, std::uint32_t color, const vector3d& v1, const vector3d& v2, const vector3d& v3,
+                         const vector3d& v4) {
+      Quads::Quad& quad = job.quads[job.count++];
+      quad.corners[0] = v1;
+      quad.corners[1] = v2;
+      quad.corners[2] = v3;
+      quad.corners[3] = v4;
+      quad.color = color;
+      return &quad;
+    }
+
+    // RenderGroundFog's alpha for one of a slot's four positions (block 0: vecBPre, 1: vecBNow, 2: vecTPre, 3: vecTNow).
+    static int FogAlpha(const EffectPrimitiveSlot& slot, int block, float y) {
+      const char kind = slot.flag1[0];
+      int alpha;
+      const bool white250 = block == 0 ? kind <= GROUND_FOG_DOUBLE_BLUE
+                                       : (kind <= GROUND_FOG_DOUBLE_BLUE || kind == GROUND_FOG_GRAY_WANDERING_GHOST);
+      if (white250) {
+        alpha = 250;
+        if (y < -20.0f) alpha = static_cast<int>((y + 20.0f) * 25.0f + 250.0f);
+      } else if (kind == GROUND_FOG_RISING_WHITE || kind == GROUND_FOG_RISING_SCATTERED) {
+        alpha = 100;
+        if (y > -10.0f) {
+          alpha = static_cast<int>(150.0f - (y + 10.0f) * 15.0f);
+        } else if (y < -40.0f) {
+          alpha = 0;
+        }
+      } else if (block == 0 && kind == GROUND_FOG_GRAY_WANDERING_GHOST) {
+        alpha = 250;
+        if (y < -40.0f) alpha = static_cast<int>((y + 40.0f) * 25.0f + 250.0f);
+      } else if (kind == GROUND_FOG_HORIZONTAL_DRIFT) {
+        alpha = 255 - 2 * slot.flag1[1 + block];
+      } else {
+        alpha = 50;
+        if (y < g_effectHoverLowerY) {
+          alpha = static_cast<int>((y + g_effectIconRadius) * g_jupitelThunderStormHeightOffset + g_effectHoverBaseAlpha);
+        }
+        if (g_effectHoverUpperY < y) alpha = static_cast<int>(y * g_effectHoverAlphaScale);
+      }
+      return alpha < 0 ? 0 : alpha;
+    }
+
+    // RenderGroundFog's RenderTeiRect calls for one position, as quads.
+    void FogQuads(Quads& job, const EffectPrimitiveSlot& slot, int block, const vector3d& v1, const vector3d& v2,
+                  const vector3d& v3, const vector3d& v4) {
+      const RagEffectScene& master = this->state.master->scene;
+      const short alpha = static_cast<short>(FogAlpha(slot, block, v1.y));
+      const char kind = slot.flag1[0];
+      const auto add = [&](unsigned char r, unsigned char g, unsigned char b, int times) {
+        for (int i = 0; i < times; ++i) this->AddQuad(job, TeiColor(master, alpha, r, g, b), v1, v2, v3, v4);
+      };
+      if (kind == GROUND_FOG_HORIZONTAL_DRIFT) {
+        if (slot.flag1[5] == FACING_QUAD_PINK_RED) {
+          add(250, 70, 100, 1);
+        } else if (slot.flag1[5] == FACING_QUAD_YELLOW) {
+          add(250, 250, 10, 1);
+        } else {
+          add(70, 120, 100, 1);
+        }
+      } else if (v1.y <= 0.0f) {
+        if (kind == GROUND_FOG_DOUBLE_WHITE) {
+          add(255, 255, 255, 2);
+        } else if (kind == GROUND_FOG_DOUBLE_BLUE) {
+          add(80, 80, 255, 2);
+        } else if (kind == GROUND_FOG_YELLOW_GHOST) {
+          add(255, 255, 55, 1);
+        } else if (kind == GROUND_FOG_WHITE || kind == GROUND_FOG_RISING_WHITE) {
+          add(255, 255, 255, 1);
+        } else if (kind == GROUND_FOG_GRAY_WANDERING_GHOST) {
+          if (block == 0) add(155, 155, 155, 1);  // the later positions draw nothing for this kind
+        } else {
+          add(70, 120, 100, 1);
+        }
+      }
+    }
+
+    void GroundFogQuads(Quads& job) {
+      for (int ec = 0; ec < 4; ++ec) {
+        const EffectPrimitiveSlot& slot = this->state.slots[ec];
+        if (slot.life != 1) continue;
+        ZeroVector3d vec1, vec2, vec3, vec4;
+        vec1.x = slot.distance * g_cosTable[45];
+        vec1.y = 0.0f;
+        vec1.z = slot.distance * g_sinTable[45];
+        vec2.x = slot.distance * g_cosTable[135];
+        vec2.y = 0.0f;
+        vec2.z = slot.distance * g_sinTable[135];
+        vec3.x = slot.distance * g_cosTable[225];
+        vec3.y = 0.0f;
+        vec3.z = slot.distance * g_sinTable[225];
+        vec4.x = slot.distance * g_cosTable[315];
+        vec4.y = 0.0f;
+        vec4.z = slot.distance * g_sinTable[315];
+        this->Tei_TowardScreen(vec1, vec2, vec3, vec4, this->state.slots[0].alphaT, this->state.slots[1].alphaT);
+        const vector3d* const positions[4] = {&slot.vecBPre, &slot.vecBNow, &slot.vecTPre, &slot.vecTNow};
+        for (int block = 0; block < 4; ++block) {
+          const vector3d& at = *positions[block];
+          const vector3d v1{at.x + vec1.x, at.y + vec1.y, at.z + vec1.z};
+          const vector3d v2{at.x + vec2.x, at.y + vec2.y, at.z + vec2.z};
+          const vector3d v3{at.x + vec3.x, at.y + vec3.y, at.z + vec3.z};
+          const vector3d v4{at.x + vec4.x, at.y + vec4.y, at.z + vec4.z};
+          this->FogQuads(job, slot, block, v1, v2, v3, v4);
+        }
+      }
+    }
+
+    // RenderSizedSquare: stores each live slot's corners (as the original does) and returns false for the foreground
+    // squares (extra 1), which run the original.
+    bool SizedSquareQuads(Quads& job, std::uint32_t& destBlend) {
+      if (this->state.size == SIZED_SQUARE_FOREGROUND_BLUE || this->state.size == SIZED_SQUARE_FOREGROUND_RED) return false;
+      const RagEffectScene& master = this->state.master->scene;
+      const bool alphaBlend =
+          this->state.size == SIZED_SQUARE_WHITE_ALPHA_BLEND || this->state.size == SIZED_SQUARE_ROTATING_WHITE_ALPHA_BLEND;
+      destBlend = static_cast<std::uint32_t>(master.colorChannels[3] != -1 ? master.colorChannels[3] : (alphaBlend ? 6 : 2));
+      for (int ec = 0; ec < 4; ++ec) {
+        EffectPrimitiveSlot& slot = this->state.slots[ec];
+        if (slot.life != 1) continue;
+        int Angle;
+        if (this->state.size == SIZED_SQUARE_DOUBLE_WHITE || this->state.size >= SIZED_SQUARE_WHITE_ALPHA_BLEND)
+          Angle = slot.rotStart;
+        else if (this->state.size == SIZED_SQUARE_CONDITIONAL_ROTATION && slot.height[4] == LAND_PROTECTOR_FAST_SPIN)
+          Angle = slot.rotStart;
+        else if (this->state.size == SIZED_SQUARE_ROTATING_WHITE)
+          Angle = slot.rotStart;
+        else if (this->state.size != SIZED_SQUARE_ROTATING_WHITE_ALPHA_BLEND)
+          Angle = ec * 23;
+        else
+          Angle = slot.rotStart;
+        const float Rx = slot.distance * 0.1f * (g_sinTable[slot.riseAngle] + 1);
+        vector3d* const corners[4] = {&slot.vecBPre, &slot.vecBNow, &slot.vecTNow, &slot.vecTPre};
+        for (int i = 0; i < 4; ++i) {
+          if (i > 0) {
+            Angle += 90;
+            if (Angle >= 360) Angle -= 360;
+          }
+          const float cs1 = g_cosTable[Angle];
+          const float sn1 = g_sinTable[Angle];
+          corners[i]->x = cs1 * (slot.distance * 0.8 + Rx);
+          corners[i]->z = sn1 * (slot.distance * 0.8 + Rx);
+          corners[i]->y = slot.height[0];
+        }
+        unsigned char r = 255, g = 255, b = 255;
+        int times = 1;
+        if (this->state.size == SIZED_SQUARE_DOUBLE_RED) {
+          r = 255; g = 0; b = 0; times = 2;
+        } else if (this->state.size == SIZED_SQUARE_CYAN) {
+          r = 255; g = 255; b = 0;
+        } else if (this->state.size == SIZED_SQUARE_ROTATING_BLUE) {
+          r = 55; g = 55; b = 255;
+        } else if (this->state.size == SIZED_SQUARE_ROTATING_SOFT_GREEN) {
+          r = 105; g = 225; b = 105;
+        } else if (this->state.size == SIZED_SQUARE_DOUBLE_WHITE) {
+          times = 2;
+        } else if (this->state.size == SIZED_SQUARE_GREEN) {
+          r = 35; g = 255; b = 35;
+        } else if (this->state.size == SIZED_SQUARE_PALE_BLUE) {
+          r = 105; g = 105; b = 255;
+        } else if (this->state.size == SIZED_SQUARE_BLUE) {
+          r = 35; g = 35; b = 255;
+        }
+        for (int i = 0; i < times; ++i) {
+          this->AddQuad(job, TeiColor(master, slot.alphaB, r, g, b), slot.vecBPre, slot.vecBNow, slot.vecTNow, slot.vecTPre);
+        }
+      }
+      return true;
+    }
+
+    void VerifyAura(const Quads& job, int triangles, std::uint32_t destBlend, CTexture* texture, bool slotsSame) {
+      ++g_checkedAuras;
+      g_auraTriangles += static_cast<std::uint32_t>(g_captured.size());
+      bool same = slotsSame && static_cast<int>(g_captured.size()) == triangles;
+      for (int t = 0; same && t < triangles; ++t) {
+        const Captured& c = g_captured[t];
+        same = c.texture == texture && c.sourceBlend == 5 && c.destinationBlend == destBlend &&
+               c.flags == static_cast<int>(this->state.renderFlag);
+        for (int v = 0; same && v < 3; ++v) same = SameBits(c.vertices[v], job.vertices[job.indices[t * 3 + v]]);
+      }
+      if (!same && g_auraMismatches++ < 5) {
+        g_host->Log("%s: verify: ground aura mismatch, prim type %d size %g: original %u triangles, batched %d, slots %s",
+                    kName, this->state.count, this->state.size, static_cast<unsigned>(g_captured.size()), triangles,
+                    slotsSame ? "same" : "differ");
+      }
+    }
+
+    // Shared by both detours: `sized` picks RenderSizedSquare, else RenderGroundFog.
+    void RenderAura(matrix& wtm, bool sized) {
+      void (CEffectPrim::*const original)(matrix&) = sized ? g_renderSizedSquare : g_renderGroundFog;
+      if (!OptimizeSwitch_Enabled()) return (this->*original)(wtm);
+      if (g_verify) Report();
+      const std::uint32_t flags = this->state.renderFlag;
+      const bool unsortedQueue =
+          (flags & RSF_ALPHA) && (flags & RSF_CUSTOM_BLEND) && ((flags & RSF_TOPMOST) || !(flags & RSF_NO_DEPTH));
+      Quads job;
+      job.count = 0;
+      std::uint32_t destBlend = 0;
+      if (unsortedQueue) {
+        if (sized) {
+          if (!this->SizedSquareQuads(job, destBlend)) {
+            ++g_auraFallbacks;
+            return (this->*original)(wtm);
+          }
+        } else {
+          const std::int32_t override = this->state.master->scene.colorChannels[3];
+          destBlend = static_cast<std::uint32_t>(override != -1 ? override : 2);
+          this->GroundFogQuads(job);
+        }
+      } else {
+        ++g_auraFallbacks;
+        return (this->*original)(wtm);
+      }
+      if (job.count == 0) return;
+
+      Projector& p = job.project;
+      std::memcpy(p.m, wtm.values, sizeof(p.m));
+      p.numerator = g_projectionDepthNumerator;
+      p.offset = g_projectionDepthOffset;
+      p.scaleX = g_renderer->viewport.scaleX;
+      p.scaleY = g_renderer->viewport.scaleY;
+      p.centerX = static_cast<float>(g_renderer->viewport.centerX);
+      p.centerY = static_cast<float>(g_renderer->viewport.centerY);
+      p.position = this->placement.position;
+
+      g_arena.Begin(g_renderer->frame);
+      job.vertices = g_arena.Vertices(static_cast<std::size_t>(job.count) * 4);
+      job.indices = g_arena.Indices(static_cast<std::size_t>(job.count) * 6);
+      CTexture* const texture = this->state.textures[0];
+
+      RenderCommand* command = g_renderer->AcquireCommand();
+      command->vertices = job.vertices;
+      command->vertexCount = 0;  // filled after the scene is rendered (FillQuads)
+      command->indices = job.indices;
+      command->indexCount = 0;
+      command->texture = texture;
+      command->textureMode = TEXTURE_MODE_MODULATE_COLOR_AND_ALPHA;
+      command->sourceBlend = 5;
+      command->destinationBlend = destBlend;
+      job.command = command;
+
+      if (g_verify) {
+        unsigned char slots[sizeof(this->state.slots)];
+        std::memcpy(slots, this->state.slots, sizeof(slots));
+        g_captured.clear();
+        g_capturing = true;
+        (this->*original)(wtm);
+        g_capturing = false;
+        const bool slotsSame = std::memcmp(slots, this->state.slots, sizeof(slots)) == 0;
+        int vertexCount = 0;
+        const int triangles = BuildQuads(job, vertexCount);
+        this->VerifyAura(job, triangles, destBlend, texture, slotsSame);
+      }
+
+      g_renderer->Submit(command, static_cast<int>(flags));  // empty: Submit's depth fog runs in FillQuads
+      if (g_viewDepth > 0) {
+        g_pendingQuads.push_back(job);
+      } else {
+        FillQuads(job);
+      }
+    }
+    void RenderGroundFogDetour(matrix& wtm) { this->RenderAura(wtm, false); }
+    void RenderSizedSquareDetour(matrix& wtm) { this->RenderAura(wtm, true); }
   };
 
   struct PrimHook : CEffectPrim {
@@ -590,7 +965,9 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_verify = GetEnvironmentVariableA("RENDERCASTING_VERIFY", flag, sizeof(flag)) && flag[0] == '1';
   if (!ro::Hook(host, &CEffectPrim::Render3DCasting, &PrimHook::Render3DCastingDetour, g_render3DCasting, kName) ||
       !ro::HookVirtual<&CView::Render>(host, &ViewHook::RenderDetour, g_viewRender, kName) ||
-      !ro::Hook(host, &CGameMode::DrawMiniMapNumber, &GameModeHook::DrawMiniMapNumberDetour, g_drawMiniMapNumber, kName)) {
+      !ro::Hook(host, &CGameMode::DrawMiniMapNumber, &GameModeHook::DrawMiniMapNumberDetour, g_drawMiniMapNumber, kName) ||
+      !ro::Hook(host, &CEffectPrim::RenderGroundFog, &AuraHook::RenderGroundFogDetour, g_renderGroundFog, kName) ||
+      !ro::Hook(host, &CEffectPrim::RenderSizedSquare, &AuraHook::RenderSizedSquareDetour, g_renderSizedSquare, kName)) {
     return false;
   }
   if (g_verify &&

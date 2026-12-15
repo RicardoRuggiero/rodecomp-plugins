@@ -31,6 +31,7 @@
 #include "ShadowEffect.h"
 
 #include "RenderLayerApi.h"
+#include "OptimizeSwitchApi.h"
 
 #include "RoPlugin.h"
 
@@ -57,6 +58,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <chrono>
 
 namespace enhanced {
   namespace {
@@ -238,11 +240,13 @@ namespace enhanced {
     // own height comes from the walkability map, which can lie below the drawn ground (the game's round shadow asks
     // the terrain for the same reason), so a card whose actor is under the ground is lifted onto it, and its foot
     // follows the ground's slope across the card.
-    void BuildCards(const GroundGeometry& ground) {
+    // `cached`: the actor's projection is computed once per run of cards with the same pivot (the optimization);
+    // otherwise once per card, as before. Both give the same casters.
+    void BuildCards(const GroundGeometry& ground, ShadowCasters& casters, bool cached) {
       FrameInputs& s = g_building.frame;
       const ShadowView& view = s.view;
       const float* m = view.view;
-      std::vector<ShadowVertex>& out = s.casters.moving;
+      std::vector<ShadowVertex>& out = casters.moving;
       float rightX = m[0], rightZ = m[6];
       const float rightLength = std::sqrt(rightX * rightX + rightZ * rightZ);
       if (s.cards.empty() || rightLength < 1e-4f) return;
@@ -257,28 +261,37 @@ namespace enhanced {
         acrossX /= acrossLength;
         acrossZ /= acrossLength;
       }
-      std::vector<ShadowReceiverVertex>& receivers = s.casters.receivers;
+      std::vector<ShadowReceiverVertex>& receivers = casters.receivers;
       const bool usable = GroundUsable(ground);
       const auto height = [&](float x, float z, float fallback) { return usable ? GroundHeight(ground, x, z, fallback) : fallback; };
       // An actor's layers share its point, and a card's top and bottom corners its sides: the same lookup is reused.
+      // The projection and the ground lookup depend on the pivot only: computed once per actor (its cells and
+      // layers follow each other in the list), with the same arithmetic.
       float lastPivotX = 0.0f, lastPivotY = 0.0f, lastPivotZ = 0.0f, lastGroundY = 0.0f;
-      bool havePivot = false;
+      float unitX = 0.0f, unitY = 0.0f, screenX = 0.0f, screenY = 0.0f;
+      bool havePivot = false, pivotVisible = false;
+      const float riseSign = m[4] < 0.0f ? -1.0f : 1.0f;
+      out.reserve(s.cards.size() * 6);
+      receivers.reserve(s.cards.size() * 6);
       for (const Card& card : s.cards) {
-        // The actor's point on screen, as CRenderer::Project places it.
         const float* p = card.pivot;
-        const float depth = m[2] * p[0] + m[5] * p[1] + m[8] * p[2] + m[11];
-        if (!(depth > 0.0f)) continue;
-        const float rhw = view.numerator / depth;
-        const float unitX = rhw * view.scaleX, unitY = rhw * view.scaleY;  // pixels per world unit there
-        if (std::fabs(unitX) < 1e-6f || std::fabs(unitY) < 1e-6f) continue;
-        const float screenX = (m[0] * p[0] + m[3] * p[1] + m[6] * p[2] + m[9]) * unitX + view.centerX;
-        const float screenY = (m[1] * p[0] + m[4] * p[1] + m[7] * p[2] + m[10]) * unitY + view.centerY;
-        // World y grows downwards: a ground above the actor has the smaller y.
-        if (!havePivot || p[0] != lastPivotX || p[1] != lastPivotY || p[2] != lastPivotZ) {
+        if (!cached || !havePivot || p[0] != lastPivotX || p[1] != lastPivotY || p[2] != lastPivotZ) {
           lastPivotX = p[0], lastPivotY = p[1], lastPivotZ = p[2];
-          lastGroundY = height(p[0], p[2], p[1]);
           havePivot = true;
+          // The actor's point on screen, as CRenderer::Project places it.
+          const float depth = m[2] * p[0] + m[5] * p[1] + m[8] * p[2] + m[11];
+          pivotVisible = false;
+          if (!(depth > 0.0f)) continue;
+          const float rhw = view.numerator / depth;
+          unitX = rhw * view.scaleX, unitY = rhw * view.scaleY;  // pixels per world unit there
+          if (std::fabs(unitX) < 1e-6f || std::fabs(unitY) < 1e-6f) continue;
+          screenX = (m[0] * p[0] + m[3] * p[1] + m[6] * p[2] + m[9]) * unitX + view.centerX;
+          screenY = (m[1] * p[0] + m[4] * p[1] + m[7] * p[2] + m[10]) * unitY + view.centerY;
+          // World y grows downwards: a ground above the actor has the smaller y.
+          lastGroundY = height(p[0], p[2], p[1]);
+          pivotVisible = true;
         }
+        if (!pivotVisible) continue;
         const float groundY = lastGroundY;
         float lastLateral = 0.0f, lastSlope = 0.0f;
         bool haveLateral = false;
@@ -291,7 +304,7 @@ namespace enhanced {
           const float lateral = (c.x - screenX) / unitX;
           // The card stands upright with the sprite's full height: view y to world y by the sign alone (m[4] is how
           // world y shows in view y). World y grows downwards; what hangs below the actor's point stays on the ground.
-          const float rise = std::min((c.y - screenY) / unitY * (m[4] < 0.0f ? -1.0f : 1.0f), 0.0f);
+          const float rise = std::min((c.y - screenY) / unitY * riseSign, 0.0f);
           const float x = p[0] + acrossX * lateral, z = p[2] + acrossZ * lateral;
           // No steeper than 45 degrees: beside a cliff the card does not climb it.
           if (!haveLateral || lateral != lastLateral) {
@@ -311,7 +324,7 @@ namespace enhanced {
         const unsigned first = static_cast<unsigned>(out.size());
         static constexpr int order[6] = {0, 1, 2, 2, 1, 3};  // the quad is a strip: 0-1 top, 2-3 bottom
         for (int index : order) out.push_back(corner[index]);
-        std::vector<ShadowBatch>& batches = s.casters.movingBatches;
+        std::vector<ShadowBatch>& batches = casters.movingBatches;
         if (!batches.empty() && batches.back().texture == card.texture) {
           batches.back().count += 6;
         } else {
@@ -320,13 +333,58 @@ namespace enhanced {
         if (receives) {
           const unsigned firstReceiver = static_cast<unsigned>(receivers.size());
           for (int index : order) receivers.push_back(receiver[index]);
-          std::vector<ShadowBatch>& receiverBatches = s.casters.receiverBatches;
+          std::vector<ShadowBatch>& receiverBatches = casters.receiverBatches;
           if (!receiverBatches.empty() && receiverBatches.back().texture == card.texture) {
             receiverBatches.back().count += 6;
           } else {
             receiverBatches.push_back({card.texture, firstReceiver, 6});
           }
         }
+      }
+    }
+
+    template <class T>
+    bool SameBytes(const std::vector<T>& a, const std::vector<T>& b) {
+      return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(T)) == 0);
+    }
+
+    bool SameBatches(const std::vector<ShadowBatch>& a, const std::vector<ShadowBatch>& b) {
+      if (a.size() != b.size()) return false;
+      for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i].texture != b[i].texture || a[i].first != b[i].first || a[i].count != b[i].count) return false;
+      }
+      return true;
+    }
+
+    // Verify: builds the frame's casters again without the per-actor reuse and compares them bit for bit.
+    void VerifyCards(const GroundGeometry& ground) {
+      static ShadowCasters reference;
+      static std::uint64_t cards, vertices, mismatches;
+      static unsigned logged;
+      static std::chrono::steady_clock::time_point lastReport;
+      reference.moving.clear();
+      reference.movingBatches.clear();
+      reference.receivers.clear();
+      reference.receiverBatches.clear();
+      BuildCards(ground, reference, false);
+      const ShadowCasters& built = g_building.frame.casters;
+      cards += g_building.frame.cards.size();
+      vertices += built.moving.size() + built.receivers.size();
+      if (!SameBytes(reference.moving, built.moving) || !SameBytes(reference.receivers, built.receivers) ||
+          !SameBatches(reference.movingBatches, built.movingBatches) || !SameBatches(reference.receiverBatches, built.receiverBatches)) {
+        ++mismatches;
+        if (logged < 20) {
+          ++logged;
+          g_host->Log("%s: verify: mismatch: original %u casters / %u receivers, new %u / %u", kName,
+                      static_cast<unsigned>(reference.moving.size()), static_cast<unsigned>(reference.receivers.size()),
+                      static_cast<unsigned>(built.moving.size()), static_cast<unsigned>(built.receivers.size()));
+        }
+      }
+      const auto now = std::chrono::steady_clock::now();
+      if (now - lastReport >= std::chrono::seconds(1)) {
+        lastReport = now;
+        g_host->Log("%s: verify: %llu cards, %llu vertices compared, %llu frames mismatched", kName, cards, vertices, mismatches);
+        cards = vertices = mismatches = 0;
       }
     }
 
@@ -528,7 +586,9 @@ namespace enhanced {
       }
       fixed.resize(merged);
     }
-    BuildCards(ground);
+    const bool optimized = OptimizeSwitch_Enabled();
+    BuildCards(ground, s.frame.casters, optimized);
+    if (g_verify && optimized) VerifyCards(ground);
     s.frame.ready = true;
     RenderLayer_RequestDepth();
   }

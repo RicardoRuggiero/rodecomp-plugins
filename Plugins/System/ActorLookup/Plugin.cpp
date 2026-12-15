@@ -18,10 +18,25 @@
 // effect particles within a few frames, each one a walk of the whole actor list. Only that list's members can be
 // found there, so the detour first asks a sorted copy of the list's pointers (rebuilt when the list changed) and
 // walks the list only for an actor, exactly as the original does.
+//
+// Also hooks ServiceOptions::Get, the game's lookup of a /option switch (TT_MIN_EFFECT_ON_OFF, TT_LIGHTMAP_ON_OFF...)
+// in std::unordered_map<int, bool> g_serviceOptions.values: asked many times per actor and effect each frame. The
+// map's entries are only ever added or assigned (ReadOptionTable, Set, SetOption; nothing erases them) and a node
+// of std::unordered_map never moves, so the address of an option's bool, once found, holds its current value for
+// the life of the game: the detour remembers that address per id and reads it. An id not in the map is asked of the
+// map every time, so an option added later is found then.
+//
+// Also hooks CWorld::RemoveItem (vanish packets), which walks the list reading every actor's id to find the one to
+// erase: the index answers which actor, and the index and members drop it in place.
+//
+// Verify (setting, off by default): every answer of the three lookups is also computed by the original and compared;
+// RoPluginHost.log gets a "verify:" line each second with the calls compared and the mismatches, and the first few
+// mismatches in full, plus a count of full rebuilds of the index per reason.
 #include "RoPlugin.h"
 #include "OptimizeSwitchApi.h"
 
 #include "Contents/Actors/ActorEnums.h"
+#include "Contents/Configuration/ServiceOptions.h"
 #include "Contents/Actors/GameActor.h"
 #include "Contents/Jobs/JobId.h"
 #include "Contents/World/World.h"
@@ -30,13 +45,77 @@
 #include "Contents/Movies/BinkMovies.h"
 
 #include <algorithm>
+#include <atomic>
 #include <intrin.h>
+#include <windows.h>
 
 #include <cstdint>
 #include <vector>
 
 namespace {
   constexpr const char* kName = "ActorLookup";
+
+  const RoHostApi* g_host;
+  bool g_verify;
+  std::uint32_t g_verified, g_mismatches, g_logged;
+  DWORD g_lastReport;
+
+  // Verify mode: counts one compared answer; logs the first mismatches and a summary each second.
+  void Check(const char* what, std::uint32_t argument, std::uint32_t original, std::uint32_t ours) {
+    ++g_verified;
+    if (original != ours) {
+      ++g_mismatches;
+      if (g_logged < 20) {
+        ++g_logged;
+        g_host->Log("%s: verify: %s(%u) mismatch: original %u, new %u", kName, what, argument, original, ours);
+      }
+    }
+    const DWORD now = GetTickCount();
+    if (now - g_lastReport >= 1000) {
+      g_lastReport = now;
+      g_host->Log("%s: verify: %u answers compared, %u mismatches", kName, g_verified, g_mismatches);
+      g_verified = g_mismatches = 0;
+    }
+  }
+
+  // ServiceOptions::Get: the address of each found option's value, by id.
+  constexpr int kOptionSlots = 1024;
+  bool (*g_serviceOptionGet)(int);
+  std::atomic<const bool*> g_optionValues[kOptionSlots];
+
+  bool ServiceOptionGetDetour(int id) {
+    if (static_cast<unsigned>(id) >= kOptionSlots || !OptimizeSwitch_Enabled()) return g_serviceOptionGet(id);
+    const bool* value = g_optionValues[id].load(std::memory_order_acquire);
+    if (!value) {
+      const auto entry = g_serviceOptions.values.find(id);
+      if (entry == g_serviceOptions.values.end()) return false;
+      value = &entry->second;
+      g_optionValues[id].store(value, std::memory_order_release);
+    }
+    const bool result = *value;
+    if (g_verify) Check("ServiceOptions::Get", id, g_serviceOptionGet(id), result);
+    return result;
+  }
+
+  // Diagnostics (with Verify): why the index or the sorted members were rebuilt in full, per second.
+  enum Reason { kGeneration, kNotAppend, kFull, kMembers, kReasons };
+  constexpr const char* kReasonNames[kReasons] = {"optimize switch", "list changed other than by append", "table full",
+                                                  "members"};
+  std::uint32_t g_rebuilds[kReasons];
+  DWORD g_lastRebuildReport;
+
+  void CountRebuild(Reason reason) {
+    if (!g_verify) return;
+    ++g_rebuilds[reason];
+    const DWORD now = GetTickCount();
+    if (now - g_lastRebuildReport >= 1000) {
+      g_lastRebuildReport = now;
+      g_host->Log("%s: verify: full rebuilds this second: %u %s, %u %s, %u %s, %u %s", kName, g_rebuilds[0],
+                  kReasonNames[0], g_rebuilds[1], kReasonNames[1], g_rebuilds[2], kReasonNames[2], g_rebuilds[3],
+                  kReasonNames[3]);
+      for (auto& count : g_rebuilds) count = 0;
+    }
+  }
 
   CGameActor* (CWorld::*g_original)(std::uint32_t) const;
   int (CGameActor::*g_effectiveJob)(int);
@@ -54,8 +133,9 @@ namespace {
     std::size_t size = 0;
     const void* first = nullptr;
     const void* last = nullptr;
-    std::vector<Slot> slots;  // power of two, at least twice the actor count
+    std::vector<Slot> slots;  // power of two, at least twice the entry count
     std::uint32_t mask = 0;
+    std::size_t entries = 0;  // filled slots; each actor has at most one, under its id when it was indexed
 
     static std::uint32_t Hash(std::uint32_t aid) { return aid * 0x9E3779B1u; }
 
@@ -81,20 +161,86 @@ namespace {
       Slot& slot = g_index.slots[i];
       if (!slot.actor) {
         slot = {aid, actor};
+        ++g_index.entries;
         return;
       }
       if (slot.aid == aid) return;  // keeps the first in list order
     }
   }
 
-  void Rebuild(const CWorld& world);
+  void ErasePointer(const CGameObject* actor);
+
+  // The original's answer for an id the index missed: the first actor in list order with that id. Its slot under an
+  // earlier id (a new actor is indexed under INVALID_AID until its init message sets the id) is dropped first.
+  void Assign(std::uint32_t aid, CGameActor* actor) {
+    ErasePointer(actor);
+    for (std::uint32_t i = Index::Hash(aid) & g_index.mask;; i = (i + 1) & g_index.mask) {
+      Slot& slot = g_index.slots[i];
+      if (!slot.actor) {
+        slot = {aid, actor};
+        ++g_index.entries;
+        return;
+      }
+      if (slot.aid == aid) {
+        slot.actor = actor;
+        return;
+      }
+    }
+  }
+
+  // Linear probing deletion (backward shift): the slots after `hole` that hashed at or before it move back.
+  void EraseSlot(std::uint32_t hole) {
+    auto& slots = g_index.slots;
+    const std::uint32_t mask = g_index.mask;
+    for (std::uint32_t j = (hole + 1) & mask; slots[j].actor; j = (j + 1) & mask) {
+      const std::uint32_t home = Index::Hash(slots[j].aid) & mask;
+      const bool movable = hole <= j ? (home <= hole || home > j) : (home <= hole && home > j);
+      if (movable) {
+        slots[hole] = slots[j];
+        hole = j;
+      }
+    }
+    slots[hole] = Slot{};
+    --g_index.entries;
+  }
+
+  // Drops the slot that points to `actor`, whatever id it was indexed under: none may point to a deleted actor.
+  void ErasePointer(const CGameObject* actor) {
+    auto& slots = g_index.slots;
+    for (std::uint32_t i = 0; i < slots.size(); ++i) {
+      if (slots[i].actor == actor) {
+        EraseSlot(i);
+        return;
+      }
+    }
+  }
+
+  // The same for an actor whose id is `aid` now: its slot is normally under that id.
+  void EraseActor(std::uint32_t aid, const CGameObject* actor) {
+    if (g_index.slots.empty()) return;
+    for (std::uint32_t i = Index::Hash(aid) & g_index.mask;; i = (i + 1) & g_index.mask) {
+      const Slot& slot = g_index.slots[i];
+      if (!slot.actor) break;
+      if (slot.aid == aid) {
+        if (slot.actor == actor) {
+          EraseSlot(i);
+          return;
+        }
+        break;
+      }
+    }
+    ErasePointer(actor);
+  }
+
+  void Rebuild(const CWorld& world, Reason reason);
 
   // A spawn appends to the list: when the front is unchanged and the old back is still followed only by new nodes,
   // index just those. Anything else (an erase, an insert elsewhere) rebuilds.
   void Refresh(const CWorld& world) {
     const auto& actors = world.actors;
     if (g_index.world == &world && g_index.size != 0 && actors.size() > g_index.size && !actors.empty() &&
-        static_cast<const void*>(&actors.front()) == g_index.first && (actors.size() * 2) <= g_index.slots.size()) {
+        static_cast<const void*>(&actors.front()) == g_index.first &&
+        (g_index.entries + actors.size() - g_index.size) * 2 <= g_index.slots.size()) {
       std::size_t added = actors.size() - g_index.size;
       auto it = actors.end();
       for (std::size_t n = 0; n < added; ++n) --it;
@@ -106,32 +252,47 @@ namespace {
         g_index.last = static_cast<const void*>(&actors.back());
         return;
       }
+      Rebuild(world, kNotAppend);
+      return;
     }
-    Rebuild(world);
+    const bool full = g_index.world == &world && g_index.size != 0 && actors.size() > g_index.size &&
+                      (g_index.entries + actors.size() - g_index.size) * 2 > g_index.slots.size();
+    Rebuild(world, full ? kFull : kNotAppend);
   }
 
-  void Rebuild(const CWorld& world) {
+  // The table gets four slots per actor, so a crowd that keeps growing refills it rarely.
+  void Rebuild(const CWorld& world, Reason reason) {
+    CountRebuild(reason);
     const auto& actors = world.actors;
     g_index.world = &world;
     g_index.size = actors.size();
     g_index.first = actors.empty() ? nullptr : static_cast<const void*>(&actors.front());
     g_index.last = actors.empty() ? nullptr : static_cast<const void*>(&actors.back());
     std::size_t capacity = 64;
-    while (capacity < actors.size() * 2) capacity *= 2;
+    while (capacity < actors.size() * 4) capacity *= 2;
     if (g_index.slots.size() < capacity) g_index.slots.resize(capacity);
     std::fill(g_index.slots.begin(), g_index.slots.end(), Slot{});
+    g_index.entries = 0;
     g_index.mask = static_cast<std::uint32_t>(g_index.slots.size() - 1);
     for (CGameActor* actor : actors) Insert(actor->render.accountId, actor);
   }
 
   // CGameActor::GetEffectiveJob, called many times per actor each frame (SetRenderInfo alone calls it 18 times), asks
-  // the virtual GetStateFlags up to 14 times. Same tests in the same order, with the flags read once: GetStateFlags is
-  // CGameActor's plain getter (nothing overrides it below CGameActor) and has no side effect.
+  // the virtual GetStateFlags up to 14 times and GetMadogearType once. Same tests in the same order.
   struct ActorHook : CGameActor {
     int GetEffectiveJobDetour(int job) {
       if (!OptimizeSwitch_Enabled()) return (this->*g_effectiveJob)(job);
+      const int result = this->EffectiveJob(job);
+      if (g_verify) Check("CGameActor::GetEffectiveJob", job, (this->*g_effectiveJob)(job), result);
+      return result;
+    }
+
+    // CGameActor::GetStateFlags returns stateFlags and no class below CGameActor overrides it, so the field is read
+    // directly. GetMadogearType (CPc: madogearType, else none) is asked only for the four jobs it can change, where
+    // the original asks it every time: it has no side effect.
+    int EffectiveJob(int job) {
       if (job == -1) job = this->job;
-      const std::uint32_t flags = this->GetStateFlags();
+      const std::uint32_t flags = this->stateFlags;
       if (Bit(flags, 12)) return JT_MARRIED;
       if (!Bit(flags, 15)) {
         if (Bit(flags, 16)) return JT_SANTA;
@@ -190,13 +351,20 @@ namespace {
           case JT_WINDHAWK: return JT_WOLF_WINDHAWK;
         }
       }
-      if (this->GetMadogearType() != MADOGEAR_TYPE_NONE) {
-        switch (job) {
-          case JT_MECHANIC: return JT_MADOGEAR;
-          case JT_MECHANIC_H: return JT_MADOGEAR_H;
-          case JT_MECHANIC_B: return JT_MADOGEAR_B;
-          case JT_MEISTER: return JT_MEISTER_MADOGEAR;
-        }
+      switch (job) {
+        case JT_MECHANIC:
+        case JT_MECHANIC_H:
+        case JT_MECHANIC_B:
+        case JT_MEISTER:
+          if (this->GetMadogearType() != MADOGEAR_TYPE_NONE) {
+            switch (job) {
+              case JT_MECHANIC: return JT_MADOGEAR;
+              case JT_MECHANIC_H: return JT_MADOGEAR_H;
+              case JT_MECHANIC_B: return JT_MADOGEAR_B;
+              default: return JT_MEISTER_MADOGEAR;
+            }
+          }
+          break;
       }
       if (Bit(flags, 15)) {
         switch (job) {
@@ -227,6 +395,22 @@ namespace {
     const auto& actors = world.actors;
     const void* first = actors.empty() ? nullptr : static_cast<const void*>(&actors.front());
     const void* last = actors.empty() ? nullptr : static_cast<const void*>(&actors.back());
+    if (g_members.generation == generation && g_members.world == &world && g_members.size != 0 &&
+        actors.size() > g_members.size && first == g_members.first) {
+      // Appended since (a spawn): merge just the new pointers in, when the old back is followed only by them.
+      std::size_t added = actors.size() - g_members.size;
+      auto it = actors.end();
+      for (std::size_t n = 0; n < added; ++n) --it;
+      auto before = it;
+      --before;
+      if (static_cast<const void*>(&*before) == g_members.last) {
+        for (; it != actors.end(); ++it) {
+          g_members.sorted.insert(std::upper_bound(g_members.sorted.begin(), g_members.sorted.end(), *it), *it);
+        }
+        g_members.size = actors.size();
+        g_members.last = last;
+      }
+    }
     if (g_members.generation != generation || g_members.world != &world || g_members.size != actors.size() ||
         g_members.first != first || g_members.last != last) {
       g_members.generation = generation;
@@ -234,10 +418,37 @@ namespace {
       g_members.size = actors.size();
       g_members.first = first;
       g_members.last = last;
+      CountRebuild(kMembers);
       g_members.sorted.assign(actors.begin(), actors.end());
       std::sort(g_members.sorted.begin(), g_members.sorted.end());
     }
-    return std::binary_search(g_members.sorted.begin(), g_members.sorted.end(), object);
+    const bool listed = std::binary_search(g_members.sorted.begin(), g_members.sorted.end(), object);
+    if (g_verify) {
+      Check("IsListedActor", 0, std::find(actors.begin(), actors.end(), object) != actors.end(), listed);
+    }
+    return listed;
+  }
+
+  // A detour erased `actor` from the list: drop it from the index and the sorted members in place, when they matched
+  // the list before the erase; otherwise the next use rebuilds them from the list as before.
+  // `membersFresh`/`indexFresh`: each matched the list before the erase. `aid`: the actor's id (not read after delete).
+  void ForgetActor(const CWorld& world, std::uint32_t aid, const CGameObject* actor, bool membersFresh, bool indexFresh) {
+    const auto& actors = world.actors;
+    const void* first = actors.empty() ? nullptr : static_cast<const void*>(&actors.front());
+    const void* last = actors.empty() ? nullptr : static_cast<const void*>(&actors.back());
+    if (membersFresh) {
+      const auto position = std::lower_bound(g_members.sorted.begin(), g_members.sorted.end(), actor);
+      if (position != g_members.sorted.end() && *position == actor) g_members.sorted.erase(position);
+      g_members.size = actors.size();
+      g_members.first = first;
+      g_members.last = last;
+    }
+    if (indexFresh) {
+      EraseActor(aid, actor);
+      g_index.size = actors.size();
+      g_index.first = first;
+      g_index.last = last;
+    }
   }
 
   struct WorldProcessHook : CWorld {
@@ -269,7 +480,11 @@ namespace {
             if (it != this->actors.end()) {
               this->RemovePcPos((*it)->render.accountId, true);
               this->RemovePcPosForMove((*it)->render.accountId, true);
+              // RemovePcPos* don't touch the list; the members were fresh in IsListedActor just above.
+              const bool indexFresh = g_index.generation == generation && Fresh(*this);
+              const std::uint32_t aid = (*it)->render.accountId;
               this->actors.erase(it);
+              ForgetActor(*this, aid, object, true, indexFresh);
             }
           }
           delete object;
@@ -310,31 +525,87 @@ namespace {
     }
   };
 
+  bool MembersFresh(const CWorld& world, std::uint32_t generation) {
+    const auto& actors = world.actors;
+    const void* first = actors.empty() ? nullptr : static_cast<const void*>(&actors.front());
+    const void* last = actors.empty() ? nullptr : static_cast<const void*>(&actors.back());
+    return g_members.generation == generation && g_members.world == &world && g_members.size == actors.size() &&
+           g_members.first == first && g_members.last == last;
+  }
+
+  // CWorld::GetGameActorByAID's answer from the index (optimizations on).
+  CGameActor* Lookup(const CWorld& world, std::uint32_t aid) {
+    const auto generation = OptimizeSwitch_Generation();
+    if (g_index.generation != generation) {
+      g_index.generation = generation;
+      Rebuild(world, kGeneration);  // Changes while off may leave the list size and endpoints unchanged.
+    } else if (!Fresh(world)) {
+      Refresh(world);
+    }
+    if (CGameActor* found = g_index.Find(aid); found && found->render.accountId == aid) {
+      if (g_verify) {
+        Check("CWorld::GetGameActorByAID", aid, reinterpret_cast<std::uintptr_t>((world.*g_original)(aid)),
+              reinterpret_cast<std::uintptr_t>(found));
+      }
+      return found;
+    }
+    // Not indexed under this id (absent, or an id set in place after the actor was indexed, as a new actor's is by
+    // its init message): the original's answer, recorded under that id in place of the actor's old slot.
+    CGameActor* actor = (world.*g_original)(aid);
+    if (actor) {
+      if ((g_index.entries + 1) * 2 > g_index.slots.size()) {
+        Rebuild(world, kFull);
+      } else {
+        Assign(aid, actor);
+      }
+    }
+    return actor;
+  }
+
+  bool (CWorld::*g_removeItem)(std::uint32_t);
+
   struct WorldHook : CWorld {
     CGameActor* GetGameActorByAIDDetour(std::uint32_t aid) const {
       if (!OptimizeSwitch_Enabled()) return (this->*g_original)(aid);
+      return Lookup(*this, aid);
+    }
+
+    // CWorld::RemoveItem (vanish packets: ZC_NOTIFY_VANISH and others) finds the first actor with the id by walking
+    // the list and reading each actor's id, then erases it. The index gives that actor; the list is then searched for
+    // its pointer only (no actor is read), and the index and members are updated in place instead of rebuilt.
+    bool RemoveItemDetour(std::uint32_t aid) {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_removeItem)(aid);
+      CGameActor* actor = Lookup(*this, aid);
+      if (!actor) return false;
+      auto actorEntry = std::find(this->actors.begin(), this->actors.end(), actor);
       const auto generation = OptimizeSwitch_Generation();
-      if (g_index.generation != generation) {
-        g_index.generation = generation;
-        Rebuild(*this);  // Changes while off may leave the list size and endpoints unchanged.
-      } else if (!Fresh(*this)) {
-        Refresh(*this);
+      const bool membersFresh = MembersFresh(*this, generation);
+
+      this->RemovePcPos(aid, true);
+      this->RemovePcPosForMove((*actorEntry)->render.accountId, true);
+      for (auto objectEntry = this->objects.begin(); objectEntry != this->objects.end(); ++objectEntry) {
+        if (*objectEntry == actor) {
+          delete actor;
+          this->objects.erase(objectEntry);
+          break;
+        }
       }
-      if (CGameActor* found = g_index.Find(aid); found && found->render.accountId == aid) {
-        return found;
-      }
-      // Not indexed under this id (absent, or an id changed in place): the original's answer, and a fresh index.
-      CGameActor* actor = (this->*g_original)(aid);
-      if (actor) {
-        Rebuild(*this);
-      }
-      return actor;
+      // The index was fresh in Lookup; RemovePcPos* and the delete don't touch the list.
+      const bool indexFresh = Fresh(*this);
+      this->actors.erase(actorEntry);
+      ForgetActor(*this, aid, actor, membersFresh, indexFresh);
+      return true;
     }
   };
 }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
-  return ro::Hook(host, &CWorld::GetGameActorByAID, &WorldHook::GetGameActorByAIDDetour, g_original, kName) &&
+  g_host = host;
+  if (host->version >= 6) g_verify = host->SettingBool(kName, "Verify");
+  if (g_verify) host->Log("%s: verifying every answer against the original", kName);
+  return ro::Hook(host, &ServiceOptions::Get, &ServiceOptionGetDetour, g_serviceOptionGet, kName) &&
+         ro::Hook(host, &CWorld::GetGameActorByAID, &WorldHook::GetGameActorByAIDDetour, g_original, kName) &&
+         ro::Hook(host, &CWorld::RemoveItem, &WorldHook::RemoveItemDetour, g_removeItem, kName) &&
          ro::Hook(host, &CWorld::OnProcess, &WorldProcessHook::OnProcessDetour, g_onProcess, kName) &&
          ro::Hook(host, &CGameActor::GetEffectiveJob, &ActorHook::GetEffectiveJobDetour, g_effectiveJob, kName);
 }

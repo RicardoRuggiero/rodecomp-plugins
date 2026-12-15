@@ -4,23 +4,38 @@
 
 namespace perf {
   const ZoneInfo kZones[ZoneCount] = {
-    {"Window messages", "PumpApplicationMessages"},
-    {"Packets", "CGameMode::ProcessIncomingPackets, CLoginMode::PollNetworkStatus"},
-    {"Scheduler", "CTimeScheduler::Process"},
-    {"Input", "CGameMode::ProcessInput"},
-    {"Sound", "CSoundMgr::Update"},
-    {"Effects", "EffectLists::Update"},
-    {"Actors", "CWorld::OnProcess"},
-    {"Camera", "CView::Update"},
-    {"Scene", "CView::Render"},
-    {"Minimap", "CGameMode::DrawMiniMap"},
-    {"Interface", "UIWindowMgr::DrawWindows"},
-    {"Render (other)", "from CMode::DrawFadeIn to CMode::TakeScreenshot, outside Draw and Present"},
-    {"Draw", "CRendererDX9::Draw, CRendererDX7::Draw"},
-    {"Present", "CRendererDX9::Present, CRendererDX7::Present"},
-    {"Resource lookups", "ResourceMgr::Load"},
+    {"Window messages", "PumpApplicationMessages", nullptr},
+    {"Message handling", "DispatchMessageA (the game window's procedure)", "Window messages"},
+    {"Packets", "CGameMode::ProcessIncomingPackets, CLoginMode::PollNetworkStatus", nullptr},
+    {"Scheduler", "CTimeScheduler::Process", nullptr},
+    {"Input", "CGameMode::ProcessInput", nullptr},
+    {"Sound", "CSoundMgr::Update", nullptr},
+    {"Effects", "EffectLists::Update", nullptr},
+    {"Actors", "CWorld::OnProcess", nullptr},
+    {"Actor update", "CPc::OnProcess, CPlayer::OnProcess, CNpc::OnProcess, CSkill::OnProcess, CItem::OnProcess", "Actors"},
+    {"Actor state", "CGameActor::ProcessState, CPc::ProcessState", "Actor update"},
+    {"Effect update", "CRagEffect::OnProcess, CMsgEffect::OnProcess", "Actors"},
+    {"Particle update", "CEffectPrim::OnProcess", "Effect update"},
+    {"Effect creation", "EffectActor::LaunchEffect (both)", nullptr},
+    {"Particle creation", "CRagEffect::LaunchEffectPrim", "Effect update"},
+    {"Camera", "CView::Update", nullptr},
+    {"Scene", "CView::Render", nullptr},
+    {"Models", "C3dActorV1::Draw, C3dActorV2::Draw", "Scene"},
+    {"Ground", "GroundGeometry::DrawLit, GroundGeometry::RenderLod", "Scene"},
+    {"Actor drawing", "CPc::Render, CNpc::Render, CSkill::Render, CItem::Render", "Scene"},
+    {"Sprites", "CRenderObject::DrawSprite", "Actor drawing"},
+    {"Effect drawing", "CRagEffect::Render, CMsgEffect::Render", "Scene"},
+    {"Particle drawing", "CEffectPrim::Render", "Effect drawing"},
+    {"Minimap", "CGameMode::DrawMiniMap", nullptr},
+    {"Interface", "UIWindowMgr::DrawWindows", nullptr},
+    {"Text measuring", "TextContext::Measure", "Interface"},
+    {"Render (other)", "from CMode::DrawFadeIn to CMode::TakeScreenshot, outside Draw and Present", nullptr},
+    {"Draw", "CRendererDX9::Draw, CRendererDX7::Draw", nullptr},
+    {"Present", "CRendererDX9::Present, CRendererDX7::Present", nullptr},
+    {"Resource lookups", "ResourceMgr::Load", nullptr},
   };
 
+  std::atomic<bool> g_fineZones;
   Clock g_clock;
   Recorder g_recorder;
 
@@ -79,6 +94,8 @@ namespace perf {
     r.flushOpen = false;
     r.rendered = false;
     r.primitives = r.packetsIn = r.bytesIn = r.packetsOut = r.bytesOut = 0;
+    r.messages = r.message = r.wParam = r.lParam = 0;
+    r.messageTicks = 0;
     r.inFrame = true;
     r.frameBegin = __rdtsc();
     return true;
@@ -112,6 +129,11 @@ namespace perf {
       frame.bytesIn = r.bytesIn;
       frame.packetsOut = r.packetsOut;
       frame.bytesOut = r.bytesOut;
+      frame.message = r.message;
+      frame.wParam = r.wParam;
+      frame.lParam = r.lParam;
+      frame.messageTime = static_cast<float>(Microseconds(r.messageTicks));
+      frame.messages = static_cast<std::uint16_t>(std::min<std::uint32_t>(r.messages, 0xFFFF));
       frame.mode = counters.mode;
       frame.rendered = r.rendered;
       r.frames.Publish();
@@ -156,6 +178,37 @@ namespace perf {
     if (g_recorder.inFrame && Microseconds(elapsed) >= SlowMicroseconds) {
       AddEvent(EventSlowLoad, start, elapsed, 0, name);
     }
+  }
+
+  void MessageDispatched(std::uint32_t message, std::uint32_t wParam, std::uint32_t lParam, std::uint64_t ticks) {
+    Recorder& r = g_recorder;
+    ++r.messages;
+    if (ticks > r.messageTicks) {
+      r.messageTicks = ticks;
+      r.message = message;
+      r.wParam = wParam;
+      r.lParam = lParam;
+    }
+  }
+
+  // Times empty zones outside a frame, the way a detour does, and keeps the best of a few rounds: what one call costs
+  // the game. The recorder is left as before (a frame resets it anyway).
+  void MeasureScopeCost() {
+    Recorder& r = g_recorder;
+    constexpr int Calls = 1000;
+    std::uint64_t best = ~0ull;
+    for (int round = 0; round < 5; ++round) {
+      const std::uint64_t start = __rdtsc();
+      for (int call = 0; call < Calls; ++call) {
+        Scope scope(ZoneTextMeasure);
+        _ReadWriteBarrier();
+      }
+      best = std::min(best, __rdtsc() - start);
+    }
+    r.scopeTicks = static_cast<float>(best) / Calls;
+    std::memset(r.self, 0, sizeof(r.self));
+    std::memset(r.total, 0, sizeof(r.total));
+    std::memset(r.calls, 0, sizeof(r.calls));
   }
 
   void PacketBoundary() {

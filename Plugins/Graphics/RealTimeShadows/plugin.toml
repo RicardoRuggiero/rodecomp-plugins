@@ -1,11 +1,12 @@
 name = "RealTimeShadows"
 category = "Graphics"
-version = "2.0.4"
+version = "3.0.0"
 description = "Replaces the game's shadows with soft shadows from terrain, buildings, trees and characters on DirectX 9 and 12. Uses the map's light or follows the sun and moon with DayNightCycle. On by default when enabled."
 
 [dependencies]
 GraphicsCore = "^1.0.0"
 RenderLayer = "^0.5.0"
+OptimizeSwitch = "^2.0.0"
 
 [vendor]
 includes = ["ThirdParty/reshade/include"]
@@ -27,3 +28,9 @@ default = 0.3
 min = 0.0
 max = 2.0
 step = 0.1
+
+[settings.Verify]
+type = "bool"
+label = "Check sprite shadows (diagnostics)"
+description = "Also builds the characters' and monsters' shadows the slower way each frame and writes to RoPluginHost.log, every second, how many were compared and how many differed. For testing only: it makes the game slower."
+default = false

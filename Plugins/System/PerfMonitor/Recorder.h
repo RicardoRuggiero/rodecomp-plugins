@@ -17,19 +17,34 @@
 #include <vector>
 
 namespace perf {
-  // A part of a frame: one exe function, timed on every call.
+  // A part of a frame: one exe function (or a few of one kind), timed on every call. Zones nest: a zone's self time
+  // leaves out the zones called inside it, so the selves of all zones add up to the time spent in any of them.
   enum Zone : std::uint8_t {
     ZoneMessages,
+    ZoneDispatch,
     ZonePackets,
     ZoneScheduler,
     ZoneInput,
     ZoneSound,
     ZoneEffects,
     ZoneActors,
+    ZoneActorUpdate,
+    ZoneActorState,
+    ZoneEffectUpdate,
+    ZoneParticleUpdate,
+    ZoneEffectLaunch,
+    ZoneParticleLaunch,
     ZoneCamera,
     ZoneScene,
+    ZoneModels,
+    ZoneGround,
+    ZoneActorDraw,
+    ZoneSprites,
+    ZoneEffectDraw,
+    ZoneParticleDraw,
     ZoneMiniMap,
     ZoneInterface,
+    ZoneTextMeasure,
     ZoneFlush,
     ZoneDraw,
     ZonePresent,
@@ -37,9 +52,18 @@ namespace perf {
     ZoneCount
   };
 
+  // The zones inside the parts of the frame that a crowd multiplies (per actor, effect, particle, sprite, text): tens
+  // of thousands of calls a frame in a crowd, so they are timed only when asked for (perf_set_zones).
+  constexpr bool IsFine(Zone zone) {
+    return zone >= ZoneActorUpdate && zone <= ZoneParticleLaunch || zone >= ZoneModels && zone <= ZoneParticleDraw || zone == ZoneTextMeasure;
+  }
+  // Read by the main thread on every call of a fine zone; set by any thread.
+  extern std::atomic<bool> g_fineZones;
+
   struct ZoneInfo {
     const char* name;      // what the dashboard shows
     const char* function;  // the exe function it times
+    const char* parent;    // the zone it is usually called in; nullptr for a part of the frame itself or anywhere
   };
   extern const ZoneInfo kZones[ZoneCount];
 
@@ -56,6 +80,10 @@ namespace perf {
   }
   inline double Microseconds(std::uint64_t ticks) {
     return static_cast<double>(static_cast<std::int64_t>(ticks)) * UsPerTick();
+  }
+  inline std::uint64_t TicksOfMicroseconds(double microseconds) {
+    const double scale = UsPerTick();
+    return scale > 0 && microseconds > 0 ? static_cast<std::uint64_t>(microseconds / scale) : 0;
   }
   // Seconds since the plugin started.
   inline double Uptime(std::uint64_t ticks) {
@@ -79,11 +107,36 @@ namespace perf {
     std::uint32_t Head() const {
       return m_head.load(std::memory_order_acquire);
     }
+    // The number of the oldest kept record for which `before` is false, given that it is true of a prefix of the
+    // records (they are in time order): Head() when there is none. A record being overwritten may be read torn;
+    // Read drops it.
+    template <class Before>
+    std::uint32_t Find(Before before) const {
+      const std::uint32_t head = Head();
+      std::uint32_t low = head - std::min(head, Size - 1), high = head;
+      while (low < high) {
+        const std::uint32_t middle = low + (high - low) / 2;
+        if (before(m_items[middle & (Size - 1)])) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      return low;
+    }
     // Copies the latest `count` records into `out`, oldest first, and returns the number of the first one.
+    // `count` is clamped to what is kept.
     std::uint32_t Read(std::uint32_t count, std::vector<T>& out) const {
       const std::uint32_t before = Head();
       count = std::min({count, before, Size - 1});
-      std::uint32_t first = before - count;
+      return ReadRange(before - count, before, out);
+    }
+    // Copies records `first` .. `end` - 1 (numbers as Head counts them) that are still kept.
+    std::uint32_t ReadRange(std::uint32_t first, std::uint32_t end, std::vector<T>& out) const {
+      const std::uint32_t before = Head();
+      end = std::min(end, before);
+      first = std::max(first, before - std::min(before, Size - 1));
+      const std::uint32_t count = end > first ? end - first : 0;
       out.resize(count);
       for (std::uint32_t i = 0; i < count; ++i) {
         out[i] = m_items[(first + i) & (Size - 1)];
@@ -114,6 +167,9 @@ namespace perf {
     std::uint32_t primitives;   // render commands queued for the renderer's Draw
     std::uint32_t actors, objects, items, skills;  // CWorld list sizes (game mode)
     std::uint32_t packetsIn, bytesIn, packetsOut, bytesOut;
+    std::uint32_t message, wParam, lParam;  // the slowest window message the game dispatched in the frame
+    float messageTime;          // its microseconds; 0 when none was dispatched
+    std::uint16_t messages;     // window messages dispatched
     std::uint8_t mode;          // 0 login, 1 game
     std::uint8_t rendered;      // 0 when the frame skipped drawing (inactive window)
   };
@@ -148,7 +204,8 @@ namespace perf {
     std::uint32_t actors, objects, items, skills;
   };
 
-  constexpr std::uint32_t FrameCapacity = 8192;
+  // About 45 s at 1500 updates a second, 18 min at 60: 368 bytes a frame, 24 MB.
+  constexpr std::uint32_t FrameCapacity = 65536;
   constexpr std::uint32_t PacketSlots = 2048;
   constexpr int MaxDepth = 32;
   // A resource load or a packet handler this long, in microseconds, becomes an event.
@@ -176,6 +233,10 @@ namespace perf {
     bool packetOpen;
     std::uint32_t packetId;
     std::uint64_t packetStart;
+    std::uint32_t messages;
+    std::uint32_t message, wParam, lParam;
+    std::uint64_t messageTicks;
+    float scopeTicks;  // what timing one call of a zone costs (Enter and Leave), measured at start
 
     Ring<FrameRecord, FrameCapacity> frames;
     Ring<EventRecord, 1024> events;
@@ -189,8 +250,9 @@ namespace perf {
   // Call from RoPlugin_Init, on the game's main thread.
   void InitRecorder();
 
+  // The thread id from the TEB directly: the zones' detours ask on every call.
   inline bool OnMainThread() {
-    return GetCurrentThreadId() == g_recorder.mainThread;
+    return __readfsdword(0x24) == g_recorder.mainThread;
   }
 
   inline void Enter(Zone zone) {
@@ -246,7 +308,11 @@ namespace perf {
   void OpenFlush(std::uint32_t primitives);
   void CloseFlush();
 
+  // Main thread, from RoPlugin_Init: measures scopeTicks.
+  void MeasureScopeCost();
+
   // Main thread only.
+  void MessageDispatched(std::uint32_t message, std::uint32_t wParam, std::uint32_t lParam, std::uint64_t ticks);
   void PacketBoundary();
   void PacketRead(std::uint32_t id, std::uint32_t bytes, std::uintptr_t socket);
   void PacketSent(std::uint32_t id, std::uint32_t bytes, std::uintptr_t socket);

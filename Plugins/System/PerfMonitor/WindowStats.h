@@ -32,10 +32,11 @@ namespace perf {
 
   // Monitor thread, once a second: keeps a copy of the counters as they are at `now`.
   void SnapshotWindows(std::uint64_t now);
-  // The newest copy and the one about `seconds` older (the oldest kept, when there is none that old), with their
-  // times. False while fewer than two copies exist.
-  bool WindowHistory(int seconds, std::vector<WindowStat>& older, std::uint64_t& olderTime, std::vector<WindowStat>& newer,
-                     std::uint64_t& newerTime);
+  // The copies that bound the ticks `from` .. `to` as closely as kept copies allow: the newest taken at or before
+  // `to` (the oldest but one when none is) and the newest taken at or before `from` (the oldest kept when none is),
+  // with their times. False while fewer than two copies exist.
+  bool WindowHistory(std::uint64_t from, std::uint64_t to, std::vector<WindowStat>& older, std::uint64_t& olderTime,
+                     std::vector<WindowStat>& newer, std::uint64_t& newerTime);
   constexpr int WindowHistorySeconds = 30;
 }
 

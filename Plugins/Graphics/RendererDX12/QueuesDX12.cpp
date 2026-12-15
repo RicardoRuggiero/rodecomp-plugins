@@ -14,29 +14,59 @@
 
 namespace {
   // Ordered by depth, then by the game's command address for equal depths (its order; a copy in
-  // FrameQueuesDX12::commands counts as the command it copies). The depth's bits are made monotonic (-0 counts as +0,
-  // as the float comparison does) so most comparisons are one integer compare.
-  void SortByDepth(const FrameQueuesDX12& frame, std::vector<DepthPrimitive>& queue) {
-    if (queue.size() < 2) return;
-    thread_local std::vector<std::uint64_t> keys;
-    keys.resize(queue.size());
-    for (std::size_t i = 0; i < queue.size(); ++i) {
+  // FrameQueuesDX12::commands counts as the command it copies), the depth's bits made monotonic (-0 counts as +0, as
+  // the float comparison does). One 64-bit key per entry: the monotonic depth bits above the game's 32-bit command address. Entries with equal
+  // keys are the same command at the same depth, so their order does not show. Already in order (a static view):
+  // nothing moves. Otherwise an LSD radix sort on 11-bit digits, skipping the digits every key shares (most of the
+  // address bits).
+  void SortByDepth(const FrameQueuesDX12& frame, std::vector<DepthPrimitive>& queue, DeviceDX12& device) {
+    const std::size_t n = queue.size();
+    if (n < 2) return;
+    LARGE_INTEGER start;
+    if (device.Counting()) QueryPerformanceCounter(&start);
+    struct Item {
+      std::uint64_t key;
+      DepthPrimitive entry;
+    };
+    thread_local std::vector<Item> items, scratch;
+    items.resize(n);
+    bool ordered = true;
+    for (std::size_t i = 0; i < n; ++i) {
       const float depth = queue[i].depth == 0.0f ? 0.0f : queue[i].depth;
       std::uint32_t bits;
       std::memcpy(&bits, &depth, sizeof(bits));
       bits = (bits & 0x80000000u) ? ~bits : (bits | 0x80000000u);
-      keys[i] = (std::uint64_t(bits) << 32) | i;
+      static_assert(sizeof(void*) == 4, "the command address fits the key's low half");
+      const auto address = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(frame.OrderKey(queue[i].primitive)));
+      items[i] = {std::uint64_t(bits) << 32 | address, queue[i]};
+      ordered = ordered && (i == 0 || items[i - 1].key <= items[i].key);
     }
-    // The index stands in for the address: ties are broken by the game's address below, in a stable pass.
-    std::sort(keys.begin(), keys.end(), [&](std::uint64_t a, std::uint64_t b) {
-      if ((a >> 32) != (b >> 32)) return (a >> 32) < (b >> 32);
-      return std::less<const RenderCommand*>()(frame.OrderKey(queue[std::uint32_t(a)].primitive),
-                                               frame.OrderKey(queue[std::uint32_t(b)].primitive));
-    });
-    thread_local std::vector<DepthPrimitive> sorted;
-    sorted.resize(queue.size());
-    for (std::size_t i = 0; i < queue.size(); ++i) sorted[i] = queue[std::uint32_t(keys[i])];
-    queue.swap(sorted);
+    if (!ordered) {
+      std::uint64_t all = ~std::uint64_t(0), any = 0;
+      for (const Item& item : items) all &= item.key, any |= item.key;
+      const std::uint64_t varying = all ^ any;
+      scratch.resize(n);
+      std::size_t counts[2048];
+      for (unsigned shift = 0; shift < 64; shift += 11) {
+        if (!((varying >> shift) & 0x7FF)) continue;
+        std::memset(counts, 0, sizeof(counts));
+        for (const Item& item : items) ++counts[(item.key >> shift) & 0x7FF];
+        std::size_t total = 0;
+        for (std::size_t& count : counts) {
+          const std::size_t c = count;
+          count = total;
+          total += c;
+        }
+        for (const Item& item : items) scratch[counts[(item.key >> shift) & 0x7FF]++] = item;
+        items.swap(scratch);
+      }
+      for (std::size_t i = 0; i < n; ++i) queue[i] = items[i].entry;
+    }
+    if (device.Counting()) {
+      LARGE_INTEGER end;
+      QueryPerformanceCounter(&end);
+      device.CountSort(n, end.QuadPart - start.QuadPart);
+    }
   }
 
   bool WritesDepth(const RenderCommand& command) {
@@ -399,7 +429,7 @@ void CRendererDX12::DrawQueues(FrameQueuesDX12& queues) {
 
   {
     ScopedDeviceStateDX12 restore(this->device->state);
-    SortByDepth(*this->m_queues, this->m_queues->depthSortedAlpha);
+    SortByDepth(*this->m_queues, this->m_queues->depthSortedAlpha, *this->device);
     this->device->state.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
     this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 1);
     this->device->state.SetRenderState(D3DRS_ALPHAREF, 159);
@@ -585,8 +615,8 @@ void CRendererDX12::DrawGroundQueues() {
 
 void CRendererDX12::DrawAlphaQueues() {
   ScopedDeviceStateDX12 restore(this->device->state);
-  SortByDepth(*this->m_queues, this->m_queues->alphaTested);
-  SortByDepth(*this->m_queues, this->m_queues->secondaryAlpha);
+  SortByDepth(*this->m_queues, this->m_queues->alphaTested, *this->device);
+  SortByDepth(*this->m_queues, this->m_queues->secondaryAlpha, *this->device);
   this->device->state.SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
   this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
   this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);

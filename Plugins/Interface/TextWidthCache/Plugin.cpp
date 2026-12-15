@@ -8,6 +8,11 @@
 //   TextContext::Measure selects FontCache::Get(those values) and measures with GetTextExtentPoint32W (ABC widths
 //   when italic), the inline charset markers are part of the text, and nothing in the game changes a DC's mapping
 //   mode or character spacing. A width of 0 for a non-empty string (no DC) is not remembered.
+// - UIWindow::TextHeight: the same measure's height, remembered the same way. A balloon over a monster that talks
+//   (UIBalloonText::FitText, UITransBalloonText::Paint) asks it for every line; a hundred monsters spawning at once
+//   ask it hundreds of times in one frame.
+// Verify (setting, off by default): every remembered answer is measured again by the original and compared;
+// RoPluginHost.log gets a "verify:" line each second with the answers compared and the mismatches.
 #include "RoPlugin.h"
 #include "OptimizeSwitchApi.h"
 
@@ -16,6 +21,7 @@
 #include "Utility/Text/TextTokens.h"
 
 #include <cstring>
+#include <windows.h>
 #include <string>
 #include <unordered_map>
 
@@ -23,11 +29,38 @@ namespace {
   constexpr const char* kName = "TextWidthCache";
   constexpr std::size_t kMaxEntries = 8192;
 
-  int (UIWindow::*g_textWidth)(const char*, unsigned, int, int, unsigned char, unsigned char);
+  using Measure = int (UIWindow::*)(const char*, unsigned, int, int, unsigned char, unsigned char);
+  Measure g_textWidth;
+  Measure g_textHeight;
 
-  std::unordered_map<std::string, int> g_widths;
+  struct Cache {
+    std::unordered_map<std::string, int> values;
+    std::uint32_t generation = 0;
+  } g_widths, g_heights;
   std::string g_key;
-  std::uint32_t g_generation;
+
+  const RoHostApi* g_host;
+  bool g_verify;
+  std::uint32_t g_verified, g_mismatches, g_logged;
+  DWORD g_lastReport;
+
+  void Check(const char* what, const char* text, unsigned length, int original, int cached) {
+    ++g_verified;
+    if (original != cached) {
+      ++g_mismatches;
+      if (g_logged < 20) {
+        ++g_logged;
+        g_host->Log("%s: verify: %s(\"%.*s\") mismatch: original %d, cached %d", kName, what, static_cast<int>(length), text,
+                    original, cached);
+      }
+    }
+    const DWORD now = GetTickCount();
+    if (now - g_lastReport >= 1000) {
+      g_lastReport = now;
+      g_host->Log("%s: verify: %u answers compared, %u mismatches", kName, g_verified, g_mismatches);
+      g_verified = g_mismatches = 0;
+    }
+  }
 
   // TextContext::SetFont only writes the context's fields: a zeroed context receives the resolved font.
   union ScratchContext {
@@ -42,15 +75,16 @@ namespace {
   }
 
   struct WindowHook : UIWindow {
-    int TextWidthDetour(const char* text, unsigned bytes, int family, int height, unsigned char bold, unsigned char italic) {
-      if (!text || !OptimizeSwitch_Enabled()) return (this->*g_textWidth)(text, bytes, family, height, bold, italic);
+    int Cached(Cache& cache, Measure original, const char* what, const char* text, unsigned bytes, int family, int height,
+               unsigned char bold, unsigned char italic) {
+      if (!text || !OptimizeSwitch_Enabled()) return (this->*original)(text, bytes, family, height, bold, italic);
       const unsigned length = bytes ? bytes : static_cast<unsigned>(std::strlen(text));
       if (!length) return 0;
 
       const auto generation = OptimizeSwitch_Generation();
-      if (g_generation != generation) {
-        g_widths.clear();
-        g_generation = generation;
+      if (cache.generation != generation) {
+        cache.values.clear();
+        cache.generation = generation;
       }
 
       ScratchContext scratch;
@@ -64,19 +98,34 @@ namespace {
       AppendInt(g_key, g_inlineCharset);
       g_key.append(text, length);
 
-      const auto found = g_widths.find(g_key);
-      if (found != g_widths.end()) return found->second;
-
-      const int width = (this->*g_textWidth)(text, bytes, family, height, bold, italic);
-      if (width != 0) {
-        if (g_widths.size() >= kMaxEntries) g_widths.clear();
-        g_widths.emplace(g_key, width);
+      const auto found = cache.values.find(g_key);
+      if (found != cache.values.end()) {
+        if (g_verify) Check(what, text, length, (this->*original)(text, bytes, family, height, bold, italic), found->second);
+        return found->second;
       }
-      return width;
+
+      const int value = (this->*original)(text, bytes, family, height, bold, italic);
+      if (value != 0) {
+        if (cache.values.size() >= kMaxEntries) cache.values.clear();
+        cache.values.emplace(g_key, value);
+      }
+      return value;
+    }
+
+    int TextWidthDetour(const char* text, unsigned bytes, int family, int height, unsigned char bold, unsigned char italic) {
+      return this->Cached(g_widths, g_textWidth, "TextWidth", text, bytes, family, height, bold, italic);
+    }
+
+    int TextHeightDetour(const char* text, unsigned bytes, int family, int height, unsigned char bold, unsigned char italic) {
+      return this->Cached(g_heights, g_textHeight, "TextHeight", text, bytes, family, height, bold, italic);
     }
   };
 }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
-  return ro::Hook(host, &UIWindow::TextWidth, &WindowHook::TextWidthDetour, g_textWidth, kName);
+  g_host = host;
+  if (host->version >= 6) g_verify = host->SettingBool(kName, "Verify");
+  if (g_verify) host->Log("%s: verifying every remembered size against the original", kName);
+  return ro::Hook(host, &UIWindow::TextWidth, &WindowHook::TextWidthDetour, g_textWidth, kName) &&
+         ro::Hook(host, &UIWindow::TextHeight, &WindowHook::TextHeightDetour, g_textHeight, kName);
 }

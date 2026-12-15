@@ -9,7 +9,8 @@
 #include <string>
 
 namespace perf {
-  // `name`: summary, history, frames, hitches, hotspots, flamegraph, threads, network. `parameters` is an object;
+  // `name`: summary, history, frames, hitches, hotspots, flamegraph, threads, network, windows, now, set_sample_rate,
+  // capture (which waits for the capture, on the calling thread). `parameters` is an object;
   // numbers may come as text. Throws std::exception with a message for the caller.
   jsoncons::ojson Report(const std::string& name, const jsoncons::ojson& parameters);
 }

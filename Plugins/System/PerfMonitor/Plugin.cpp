@@ -9,6 +9,19 @@
 //   PumpApplicationMessages, CGameMode::ProcessIncomingPackets, CLoginMode::PollNetworkStatus,
 //   CTimeScheduler::Process, CGameMode::ProcessInput, CSoundMgr::Update, EffectLists::Update, CWorld::OnProcess,
 //   CView::Update, CView::Render, CGameMode::DrawMiniMap, UIWindowMgr::DrawWindows, ResourceMgr::Load (both).
+// Inside them, the functions a crowd of actors and effects multiplies, so a frame that grows with the scene says why:
+//   in CWorld::OnProcess, the actors' OnProcess (CPc, CPlayer, CNpc, CSkill, CItem) and their ProcessState
+//   (CGameActor, CPc), the effects' (CRagEffect, CMsgEffect) and their particles' (CEffectPrim) and the particles'
+//   creation (CRagEffect::LaunchEffectPrim); anywhere, a new effect (EffectActor::LaunchEffect, both);
+//   in CView::Render, the models (C3dActorV1/V2::Draw), the ground (GroundGeometry::DrawLit, ::RenderLod), the
+//   actors' Render (CPc, CNpc, CSkill, CItem) and their sprites (CRenderObject::DrawSprite), the effects' and the
+//   particles' Render (CRagEffect, CMsgEffect, CEffectPrim); in UIWindowMgr::DrawWindows, TextContext::Measure.
+// They are called up to tens of thousands of times a frame in a crowd, so they are timed only after perf_set_zones
+// {detail: "fine"} (until then each call costs one flag test); a timed call costs two TSC reads and a few stores,
+// measured at start and reported by perf_summary (measuring_cost). Zones nest, each counts its own time without the
+// zones inside it.
+// In PumpApplicationMessages, user32's DispatchMessageA (hooked for the game's own pump only) times each message the
+// game window handles, and each frame keeps the slowest one.
 // The renderer's Draw and Present are virtual calls on g_renderer, which a plugin may replace with its own class
 // (RendererDX12): the time from the end of CMode::DrawFadeIn to CMode::TakeScreenshot, the calls right before and
 // after them in every Update, is the render part for any backend, and CRendererDX9/DX7::Draw and ::Present are
@@ -34,8 +47,20 @@
 #include "Client/Mode/CGameMode.h"
 #include "Client/Mode/CLoginMode.h"
 #include "Client/Session/Session.h"
+#include "Contents/Actors/GameActor.h"
+#include "Contents/Actors/Item.h"
+#include "Contents/Actors/Npc.h"
+#include "Contents/Actors/Pc.h"
+#include "Contents/Actors/RenderObject.h"
+#include "Contents/Actors/Skill.h"
 #include "Contents/Camera/Camera.h"
+#include "Contents/Effects/Core/EffectActor.h"
 #include "Contents/Effects/Core/EffectLists.h"
+#include "Contents/Effects/Core/MsgEffect.h"
+#include "Contents/Effects/Core/RagEffect.h"
+#include "Contents/Effects/Primitives/EffectPrim.h"
+#include "Contents/Ground/GroundGeometry.h"
+#include "Contents/Models/ModelActor.h"
 #include "Contents/Schedule/TimeScheduler.h"
 #include "Contents/Sound/SoundMgr.h"
 #include "Contents/World/World.h"
@@ -44,6 +69,7 @@
 #include "Render/DX9/RendererDX9.h"
 #include "Render/DeviceContext/DCBitmap.h"
 #include "Render/Renderer.h"
+#include "Render/Text/TextContext.h"
 #include "Resource/ResourceMgr.h"
 #include "UI/Lists/UIScrollWnd.h"
 #include "UI/Window/UIWindow.h"
@@ -58,7 +84,7 @@ namespace {
 
   constexpr const char* kName = "PerfMonitor";
   // What the MCP server reports; the host only knows a plugin's version once its RoPlugin_Init has returned.
-  constexpr const char* kVersion = "1.1.0";
+  constexpr const char* kVersion = "1.4.0";
 
   // A detour that times `Member`, any member function of the exe, as zone Z and changes nothing else.
   template <auto Member, Zone Z>
@@ -67,6 +93,11 @@ namespace {
   struct Timed<Member, Z> : Class {
     static inline Result (Class::*original)(Arguments...);
     Result Detour(Arguments... arguments) {
+      if constexpr (IsFine(Z)) {
+        if (!g_fineZones.load(std::memory_order_relaxed)) {
+          return (this->*original)(arguments...);
+        }
+      }
       Scope scope(Z);
       return (this->*original)(arguments...);
     }
@@ -87,6 +118,27 @@ namespace {
     g_pumpMessages();
   }
 
+  // Every thread's DispatchMessageA comes here; only the game's pump (the main thread inside
+  // PumpApplicationMessages) is timed, the rest passes straight through.
+  decltype(&::DispatchMessageA) g_dispatchMessage;
+  LRESULT WINAPI DispatchMessageDetour(const MSG* message) {
+    Recorder& r = g_recorder;
+    if (message == nullptr || !OnMainThread() || r.depth == 0 || r.stack[r.depth - 1].zone != ZoneMessages || r.depth >= MaxDepth) {
+      return g_dispatchMessage(message);
+    }
+    const std::uint32_t id = message->message;
+    const std::uint32_t wParam = static_cast<std::uint32_t>(message->wParam);
+    const std::uint32_t lParam = static_cast<std::uint32_t>(message->lParam);
+    const std::uint64_t start = __rdtsc();
+    LRESULT result;
+    {
+      Scope scope(ZoneDispatch);
+      result = g_dispatchMessage(message);
+    }
+    MessageDispatched(id, wParam, lParam, __rdtsc() - start);
+    return result;
+  }
+
   void (CGameMode::*g_gameUpdate)();
   void (CGameMode::*g_gameInitialize)(const char*);
   void (CGameMode::*g_processIncomingPackets)();
@@ -104,6 +156,37 @@ namespace {
   bool (UIScrollWnd::*g_scrollUpdate)(int);
   void (CDCBitmap::*g_updateCache)();
   void (CDCBitmap::*g_uploadTexture)(CTexture*&);
+
+  bool HookSubZones(const RoHostApi* host) {
+    using LaunchAt = CRagEffect* (EffectActor::*)(int, vector3d, float);
+    using LaunchFor = CRagEffect* (EffectActor::*)(int, int);
+    return HookVirtualZone<&CPc::OnProcess, ZoneActorUpdate>(host) &&
+           HookVirtualZone<&CPlayer::OnProcess, ZoneActorUpdate>(host) &&
+           HookVirtualZone<&CNpc::OnProcess, ZoneActorUpdate>(host) &&
+           HookVirtualZone<&CSkill::OnProcess, ZoneActorUpdate>(host) &&
+           HookVirtualZone<&CItem::OnProcess, ZoneActorUpdate>(host) &&
+           HookVirtualZone<&CGameActor::ProcessState, ZoneActorState>(host) &&
+           HookVirtualZone<&CPc::ProcessState, ZoneActorState>(host) &&
+           HookVirtualZone<&CRagEffect::OnProcess, ZoneEffectUpdate>(host) &&
+           HookVirtualZone<&CMsgEffect::OnProcess, ZoneEffectUpdate>(host) &&
+           HookVirtualZone<&CEffectPrim::OnProcess, ZoneParticleUpdate>(host) &&
+           HookZone<static_cast<LaunchAt>(&EffectActor::LaunchEffect), ZoneEffectLaunch>(host) &&
+           HookZone<static_cast<LaunchFor>(&EffectActor::LaunchEffect), ZoneEffectLaunch>(host) &&
+           HookZone<&CRagEffect::LaunchEffectPrim, ZoneParticleLaunch>(host) &&
+           HookVirtualZone<&C3dActorV1::Draw, ZoneModels>(host) &&
+           HookVirtualZone<&C3dActorV2::Draw, ZoneModels>(host) &&
+           HookVirtualZone<&GroundGeometry::DrawLit, ZoneGround>(host) &&
+           HookVirtualZone<&GroundGeometry::RenderLod, ZoneGround>(host) &&
+           HookVirtualZone<&CPc::Render, ZoneActorDraw>(host) &&
+           HookVirtualZone<&CNpc::Render, ZoneActorDraw>(host) &&
+           HookVirtualZone<&CSkill::Render, ZoneActorDraw>(host) &&
+           HookVirtualZone<&CItem::Render, ZoneActorDraw>(host) &&
+           HookZone<&CRenderObject::DrawSprite, ZoneSprites>(host) &&
+           HookVirtualZone<&CRagEffect::Render, ZoneEffectDraw>(host) &&
+           HookVirtualZone<&CMsgEffect::Render, ZoneEffectDraw>(host) &&
+           HookVirtualZone<&CEffectPrim::Render, ZoneParticleDraw>(host) &&
+           HookZone<&TextContext::Measure, ZoneTextMeasure>(host);
+  }
 
   struct GameModeHook : CGameMode {
     void UpdateDetour() {
@@ -363,14 +446,17 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     ro::HookVirtual<&UIWindow::Update>(host, &WindowHook::UpdateDetour, g_windowUpdate, kName) &&
     ro::HookVirtual<&UIScrollWnd::Update>(host, &ScrollWindowHook::UpdateDetour, g_scrollUpdate, kName) &&
     ro::Hook(host, &CDCBitmap::UpdateCache, &BitmapHook::UpdateCacheDetour, g_updateCache, kName) &&
-    ro::Hook(host, &CDCBitmap::UploadTexture, &BitmapHook::UploadTextureDetour, g_uploadTexture, kName);
+    ro::Hook(host, &CDCBitmap::UploadTexture, &BitmapHook::UploadTextureDetour, g_uploadTexture, kName) &&
+    HookSubZones(host) &&
+    ro::HookSystem(host, "user32.dll", "DispatchMessageA", &DispatchMessageDetour, g_dispatchMessage, kName);
   if (!hooked) {
     return false;
   }
 
-  host->Log("%s: flame graph %s", kName, sampleRate > 0 ? "on" : "off (SampleRate is 0)");
+  MeasureScopeCost();
+  host->Log("%s: flame graph %s", kName, sampleRate > 0 ? "on" : "off (SampleRate is 0; perf_set_sample_rate turns it on)");
   if (sampleRate > 0) {
-    host->Log("%s: sampling the main thread %d times a second, other busy threads a quarter as often", kName, sampleRate);
+    host->Log("%s: sampling the main thread %d times a second, other busy threads up to 62 times", kName, sampleRate);
   }
   StartMonitor(sampleRate);
   StartServer(port, host, kName, kVersion);

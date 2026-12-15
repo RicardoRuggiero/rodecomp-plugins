@@ -581,6 +581,8 @@ RealTimeShadows.Shadows.label=Sombras
 RealTimeShadows.Shadows.description=O chão (morros e penhascos), construções, árvores, personagens e monstros projetam sombras reais a partir do sol do mapa sobre o chão, as construções e os personagens: nítidas onde tocam o chão, mais suaves quanto mais longe. Elas substituem as sombras do próprio jogo: a redonda sob os personagens e as pintadas no chão (a partir do próximo mapa carregado). Com a opção de exibir sombras do jogo desligada, nenhuma sombra é desenhada, nem mesmo as redondas do jogo. O valor é o quão escuras são as sombras; 0 mantém as sombras do próprio jogo.
 RealTimeShadows.ShadowSoftness.label=Suavidade das sombras
 RealTimeShadows.ShadowSoftness.description=A rapidez com que a borda de uma sombra se desfoca com a distância do que a projeta: 0 é de bordas duras, 1 é natural.
+RealTimeShadows.Verify.label=Verificar sombras dos sprites (diagnóstico)
+RealTimeShadows.Verify.description=Também constrói a cada quadro as sombras de personagens e monstros do jeito mais lento e escreve no RoPluginHost.log, a cada segundo, quantas foram comparadas e quantas diferiram. Apenas para testes: deixa o jogo mais lento.
 
 # RenderDocCapture
 RenderDocCapture.description=Inicie o jogo pelo RenderDoc em DirectX 12 e pressione Ctrl+Shift+F11 para capturar quadros. Não afeta a inicialização normal.
@@ -1069,7 +1071,9 @@ ShortcutWindow.RepeatHeldKeys.description=Segurar uma tecla de atalho (F1-F9 e a
 TextDrawHooks.description=Plugin base: cuida dos hooks de UIWindow::DrawTextAt e UIWindow::DrawRightAlignedText e permite que os plugins dependentes reescrevam ou pulem o texto (e a posição) que uma janela desenha.
 
 # TextWidthCache
-TextWidthCache.description=Lembra a largura de cada texto da interface, em vez de perguntar ao Windows de novo toda vez que ele é medido. O nome acima do personagem sob o mouse é medido a cada quadro; o texto fica exatamente igual.
+TextWidthCache.description=Lembra a largura e a altura de cada texto da interface, em vez de perguntar ao Windows de novo toda vez que ele é medido. O nome sobre o personagem sob o mouse é medido a cada quadro, e uma multidão de monstros falando ao mesmo tempo mede centenas de linhas em um quadro; o texto fica exatamente igual.
+TextWidthCache.Verify.label=Conferir com o jogo (diagnóstico)
+TextWidthCache.Verify.description=Também mede de novo, do jeito do jogo, cada texto lembrado e escreve no RoPluginHost.log, a cada segundo, quantos tamanhos foram comparados e quantos diferiram. Apenas para testes: deixa o jogo mais lento.
 
 # TranslateText
 TranslateText.description=Mostra em inglês as poucas palavras em coreano que vêm no próprio jogo: alguns títulos de janela e botões, a janela de denúncia de programas ilegais, o aviso de tempo de jogo de hora em hora e a data de exclusão do personagem.
@@ -1250,6 +1254,13 @@ WebServices.DefaultBrowser.description=As páginas web que o jogo abre (/web, Lo
 
 # ActorLookup
 ActorLookup.description=Mantém o jogo rápido em multidões: encontrar um personagem ou monstro pelo id não percorre mais todos ao seu redor, e descobrir qual sprite um personagem mostra (montaria, fantasia) leva uma verificação em vez de várias. O jogo faz as duas coisas para todos ao seu redor a cada quadro. Nada muda na tela.
+ActorLookup.Verify.label=Conferir com o jogo (diagnóstico)
+ActorLookup.Verify.description=Também consulta as buscas mais lentas do próprio jogo e escreve no RoPluginHost.log, a cada segundo, quantas respostas foram comparadas e quantas diferiram. Apenas para testes: deixa o jogo mais lento.
+
+# ActorPickPool
+ActorPickPool.description=Mantém o jogo rápido em multidões: a área clicável de cada personagem e monstro na tela é calculada com uma verificação em vez de várias e guardada em memória reutilizada, em vez de ser alocada e liberada de novo para todos a cada quadro. Nada muda na tela nem no que você clica.
+ActorPickPool.Verify.label=Verificar com o jogo (diagnóstico)
+ActorPickPool.Verify.description=Também executa o código do próprio jogo para cada área clicável e escreve no RoPluginHost.log, a cada segundo, quantas foram comparadas e quantas diferiram. Apenas para testes: deixa o jogo mais lento.
 
 # AllowMultipleInstances
 AllowMultipleInstances.description=Permite rodar vários clientes do jogo ao mesmo tempo, ignorando a verificação de instância única "MutexInit" ao iniciar.
@@ -1307,7 +1318,7 @@ PerfMonitor.description=Mede o desempenho do jogo enquanto você joga: quadros p
 PerfMonitor.Port.label=Porta local
 PerfMonitor.Port.description=A página fica em http://127.0.0.1:<port>/ e as ferramentas de IA se conectam a http://127.0.0.1:<port>/mcp. Só programas neste computador conseguem acessar. Se a porta estiver ocupada, é usada a primeira livre das nove seguintes.
 PerfMonitor.SampleRate.label=Amostras por segundo do gráfico de chamas
-PerfMonitor.SampleRate.description=Com que frequência as threads do jogo são observadas para montar o gráfico de chamas. Um valor maior dá mais detalhe e deixa o jogo um pouco mais lento; 0 desliga o gráfico de chamas.
+PerfMonitor.SampleRate.description=Com que frequência as threads do jogo são observadas para montar o gráfico de chamas. Um valor maior dá mais detalhes e deixa o jogo um pouco mais lento; 0 desativa o gráfico de chamas. Uma ferramenta de IA conectada ao monitor pode aumentá-lo por alguns segundos enquanto mede algo.
 
 # ProcessPriority
 ProcessPriority.description=Roda o cliente com a prioridade de processo escolhida ao iniciar e sempre que a janela fica ativa e, se quiser, mantém a prioridade normal enquanto ele está em segundo plano.

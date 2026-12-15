@@ -14,6 +14,8 @@ namespace perf {
   // known function is "module![unnamed]".
   std::uint32_t Resolve(std::uint32_t address);
   std::uint32_t Intern(const std::string& name);
+  // `text` when it is valid UTF-8, else `text` read in the ANSI code page and converted. Needs no lock.
+  std::string Utf8Name(const std::string& text);
   const std::string& SymbolName(std::uint32_t id);
 }
 

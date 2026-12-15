@@ -114,8 +114,22 @@ namespace perf {
     return mutex;
   }
 
+  std::string Utf8Name(const std::string& text) {
+    if (text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0) > 0) {
+      return text;
+    }
+    // Not UTF-8: DbgHelp's A functions and the game's thread names give the ANSI code page.
+    const int wide = MultiByteToWideChar(CP_ACP, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring buffer(static_cast<std::size_t>(std::max(wide, 0)), L'\0');
+    MultiByteToWideChar(CP_ACP, 0, text.data(), static_cast<int>(text.size()), buffer.data(), wide);
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, buffer.data(), wide, nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(std::max(bytes, 0)), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, buffer.data(), wide, out.data(), bytes, nullptr, nullptr);
+    return out;
+  }
+
   std::uint32_t Intern(const std::string& name) {
-    const auto [entry, added] = g_ids.try_emplace(name, static_cast<std::uint32_t>(g_names.size()));
+    const auto [entry, added] = g_ids.try_emplace(Utf8Name(name), static_cast<std::uint32_t>(g_names.size()));
     if (added) {
       g_names.push_back(&entry->first);
     }

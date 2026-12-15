@@ -435,11 +435,6 @@ void CRendererDX12::Snapshot(FrameQueuesDX12& q) {
 }
 
 void CRendererDX12::Tuner::Frame(bool threadAllowed, int& out) {
-  // Each choice is measured over this long, after this long to settle (the render thread's pipeline fills).
-  constexpr double kSettleMs = 150, kWindowMs = 600;
-  // A settled choice is measured against the others again after this long; and kept unless another is this much
-  // faster, so noise does not flip it.
-  constexpr double kReprobeMs = 20000, kMargin = 0.03;
   if (this->fixed == -2) {
     char value[4] = {};
     this->fixed = -1;
@@ -455,57 +450,77 @@ void CRendererDX12::Tuner::Frame(bool threadAllowed, int& out) {
     out = threadAllowed ? this->fixed : (this->fixed & ~1);
     return;
   }
+  // A round runs the choices in short slices, interleaved (A B C D A B C D ...), so a load that changes during the
+  // round (a burst of monsters arriving) weighs on every choice alike; each choice's slices are compared by their
+  // median ms per frame. A slice's first frames are not counted (the render thread's pipeline fills or drains). A
+  // choice replaces the one in use only after winning two rounds in a row by kMargin; rounds repeat every kPeriodMs.
+  constexpr double kSliceMs = 100, kSettleMs = 20, kPeriodMs = 10000, kMargin = 0.03;
   LARGE_INTEGER counter, frequency;
   QueryPerformanceCounter(&counter);
   QueryPerformanceFrequency(&frequency);
   const auto ms = [&](LONGLONG from) { return double(counter.QuadPart - from) * 1000.0 / double(frequency.QuadPart); };
-  if (!threadAllowed && (this->choice & 1)) this->choice &= ~1;
-  const auto next = [&](int from) {
-    for (int c = from + 1; c < kChoices; ++c) {
-      if ((c & 1) && !threadAllowed) continue;
-      return c;
-    }
-    return -1;
-  };
+  if (!threadAllowed) this->choice &= ~1;
+  int choices[kChoices];
+  int count = 0;
+  for (int c = 0; c < kChoices; ++c) {
+    if (!(c & 1) || threadAllowed) choices[count++] = c;
+  }
 
-  if (this->trying < 0) {
-    if (this->settledAt == 0 || ms(this->settledAt) >= kReprobeMs) {
-      this->trying = next(-1);
-      this->windowStart = counter.QuadPart;
-      this->windowFrames = 0;
+  if (this->slice < 0) {
+    if (this->settledAt != 0 && ms(this->settledAt) < kPeriodMs) {
+      out = this->choice;
+      return;
     }
+    this->slice = 0;
+    this->sliceStart = counter.QuadPart;
+    this->sliceFrames = 0;
+    for (auto& list : this->samples) list.clear();
   } else {
-    const double elapsed = ms(this->windowStart);
-    if (elapsed >= kSettleMs && this->windowFrames == 0) {
-      this->windowStart = counter.QuadPart;
-      this->windowFrames = 1;
-    } else if (this->windowFrames > 0) {
-      ++this->windowFrames;
-      if (elapsed >= kWindowMs) {
-        this->best[this->trying] = elapsed / double(this->windowFrames - 1);
-        const int following = next(this->trying);
-        if (following >= 0) {
-          this->trying = following;
-          this->windowStart = counter.QuadPart;
-          this->windowFrames = 0;
-        } else {
-          int winner = this->choice;
-          for (int c = 0; c < kChoices; ++c) {
-            if (((c & 1) && !threadAllowed) || this->best[c] <= 0) continue;
-            if (this->best[c] < this->best[winner] * (1.0 - kMargin) || this->best[winner] <= 0) winner = c;
+    const double elapsed = ms(this->sliceStart);
+    if (this->sliceFrames == 0 && elapsed >= kSettleMs) {
+      this->sliceStart = counter.QuadPart;
+      this->sliceFrames = 1;
+    } else if (this->sliceFrames > 0) {
+      ++this->sliceFrames;
+      if (elapsed >= kSliceMs) {
+        this->samples[choices[this->slice % count]].push_back(elapsed / double(this->sliceFrames - 1));
+        ++this->slice;
+        this->sliceStart = counter.QuadPart;
+        this->sliceFrames = 0;
+        if (this->slice == count * kSlicesPerChoice) {
+          double median[kChoices] = {};
+          for (int i = 0; i < count; ++i) {
+            auto& list = this->samples[choices[i]];
+            std::sort(list.begin(), list.end());
+            median[choices[i]] = list.empty() ? 1e9 : list[list.size() / 2];
           }
-            LogDX12("RendererDX12: per frame %.3f ms single thread, %.3f render thread, %.3f single thread + early submit, "
-                    "%.3f render thread + early submit: using %s%s",
-                    this->best[0], this->best[1], this->best[2], this->best[3], (winner & 1) ? "the render thread" : "one thread",
-                    (winner & 2) ? " with early submit" : "");
-          this->choice = winner;
-          this->trying = -1;
-          this->settledAt = counter.QuadPart;
+          int winner = choices[0];
+          for (int i = 1; i < count; ++i) {
+            if (median[choices[i]] < median[winner]) winner = choices[i];
+          }
+          const bool better = winner != this->choice && median[winner] < median[this->choice] * (1.0 - kMargin);
+          const int previous = this->choice;
+          if (better && winner == this->candidate) {
+            this->choice = winner;
+            this->candidate = -1;
+          } else {
+            this->candidate = better ? winner : -1;
+          }
+          LogDX12("RendererDX12: median ms per frame: %.3f one thread, %.3f render thread, %.3f one thread + early submit, "
+                  "%.3f render thread + early submit; %s %s%s",
+                  median[0], median[1], median[2], median[3],
+                  this->choice != previous ? "now using" : this->candidate >= 0 ? "still using (one more win to switch)" : "keeping",
+                  (this->choice & 1) ? "the render thread" : "one thread", (this->choice & 2) ? " with early submit" : "");
+          this->slice = -1;
+          // A pending switch is confirmed right away rather than after a full period.
+          this->settledAt = this->candidate >= 0 ? 0 : counter.QuadPart;
+          out = this->choice;
+          return;
         }
       }
     }
   }
-  out = this->trying >= 0 ? this->trying : this->choice;
+  out = choices[this->slice % count];
 }
 
 // RenderThread off: the game's own queues are drawn here, as before (swapped in and back for ClearFrame). On: they

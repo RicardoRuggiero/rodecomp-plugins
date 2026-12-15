@@ -194,6 +194,12 @@ public:
   LONGLONG WaitTicks() const { return m_waitTicks; }
   // RENDERERDX12_STATS=1 (or RENDERERDX12_GPUTIME=1): the averages of the last full second, false without.
   bool Stats(RendererDX12Stats& out);
+  bool Counting() const { return m_counts != nullptr; }
+  // A depth sort of `entries` that took `ticks` (QueryPerformanceCounter), for the statistics.
+  void CountSort(std::size_t entries, LONGLONG ticks) {
+    m_counts->sorted += entries;
+    m_counts->sortTicks += ticks;
+  }
   bool Threaded() const { return m_renderThread != nullptr; }
   // Threaded and called off the render thread: requests must be deferred or synchronous.
   bool Deferring() const { return m_renderThread && GetCurrentThreadId() != m_renderThreadId; }
@@ -306,6 +312,8 @@ private:
   struct Counts {
     UINT64 ops[24] = {};
     UINT64 descriptorCopies = 0, tablesReused = 0;
+    UINT64 sorted = 0;
+    LONGLONG sortTicks = 0;
     double gpuMs = 0;
     UINT gpuFrames = 0, frames = 0;
     ULONGLONG start = 0;

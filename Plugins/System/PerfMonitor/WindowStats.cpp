@@ -123,18 +123,24 @@ namespace perf {
     ReleaseSRWLockExclusive(&g_lock);
   }
 
-  bool WindowHistory(int seconds, std::vector<WindowStat>& older, std::uint64_t& olderTime, std::vector<WindowStat>& newer,
-                     std::uint64_t& newerTime) {
+  bool WindowHistory(std::uint64_t from, std::uint64_t to, std::vector<WindowStat>& older, std::uint64_t& olderTime,
+                     std::vector<WindowStat>& newer, std::uint64_t& newerTime) {
     bool found = false;
     AcquireSRWLockShared(&g_lock);
     if (g_taken >= 2) {
-      const std::uint32_t back = std::min<std::uint32_t>({static_cast<std::uint32_t>(std::max(seconds, 1)), g_taken - 1, Kept - 1});
-      const Snapshot& last = g_snapshots[(g_taken - 1) % Kept];
-      const Snapshot& first = g_snapshots[(g_taken - 1 - back) % Kept];
-      newer = last.stats;
-      newerTime = last.time;
-      older = first.stats;
-      olderTime = first.time;
+      const std::uint32_t oldest = g_taken - std::min<std::uint32_t>(g_taken, Kept);
+      std::uint32_t last = g_taken - 1;
+      while (last > oldest + 1 && g_snapshots[last % Kept].time > to) {
+        --last;
+      }
+      std::uint32_t first = last - 1;
+      while (first > oldest && g_snapshots[first % Kept].time > from) {
+        --first;
+      }
+      newer = g_snapshots[last % Kept].stats;
+      newerTime = g_snapshots[last % Kept].time;
+      older = g_snapshots[first % Kept].stats;
+      olderTime = g_snapshots[first % Kept].time;
       found = true;
     }
     ReleaseSRWLockShared(&g_lock);

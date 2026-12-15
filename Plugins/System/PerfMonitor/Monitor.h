@@ -44,17 +44,35 @@ namespace perf {
     std::uint32_t retransmittedBytes, timeouts;
   };
 
+  constexpr int MaxSampleRate = 4000;
+
   void StartMonitor(int samplesPerSecond);
+  // The rate the main thread is sampled at now: the setting, or what SetSampleRate asked for.
   int SampleRate();
+  // The SampleRate setting.
+  int ConfiguredSampleRate();
+  // Main-thread samples taken over the last whole second.
+  int AchievedSampleRate();
+  // Whether the sampler waits on a high-resolution timer; without one it can't go much above the system tick (64 Hz
+  // unless something raised it).
+  bool HighResolutionTimer();
+  // Samples the main thread `hz` times a second (0 stops) from now on; after `seconds` (> 0), back to the setting.
+  // The monitor thread applies it at once. Any thread.
+  void SetSampleRate(int hz, double seconds);
+  // The tick at which the rate returns to the setting; 0 when it is the setting.
+  std::uint64_t SampleRateUntil();
   // Names the calling thread and keeps it out of the samples (the plugin's own threads).
   void AdoptThread(const char* name);
 
   std::vector<ThreadRow> Threads();
   ProcessStats Process();
   TcpStats Tcp();
-  // Every stack still kept, oldest first, as records of SampleHeader words {frame count, thread id, ticks low,
-  // ticks high} followed by the frames' addresses, innermost first. Callers' frames are return addresses.
-  void CopySamples(std::vector<std::uint32_t>& out);
+  // The stacks of `thread` still kept that were taken in the ticks `from` .. `to`, oldest first, as records of
+  // SampleHeader words {frame count, thread id, ticks low, ticks high} followed by the frames' addresses, innermost
+  // first. Callers' frames are return addresses.
+  void CopySamples(DWORD thread, std::uint64_t from, std::uint64_t to, std::vector<std::uint32_t>& out);
+  // Words kept per generation now (grows with the rate) and the bytes reserved for both.
+  std::size_t SampleBytes();
   constexpr std::uint32_t SampleHeader = 4;
 }
 

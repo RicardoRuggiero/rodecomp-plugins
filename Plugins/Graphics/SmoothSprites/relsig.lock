@@ -10,7 +10,7 @@
 ?IsSpecialMonsterJob@CSession@@QBE_NH@Z a64898d543ebdffe
 ?Render@SpriteLayerRenderer@@QAEXPBMHD@Z ccc925918d047ba0
 ?Unload@CSprRes@@UAEXXZ 31b26f792073871c
-# source b29b38c858b43f43
+# source 7f6e2383b5688ef6
 @ ??$?0$$QAH$$Z$$V@?$pair@$$CBHH@std@@QAE@Upiecewise_construct_t@1@V?$tuple@$$QAH@1@V?$tuple@$$V@1@@Z d5d9a958c60b9a03
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -791,14 +791,14 @@
 @ static:?FromIndices@?A@enhanced@@YA?AUPlane@12@ABV?$vector@EV?$allocator@E@std@@@std@@HHPBI@Z 6a53b8344c167ee9
 @ static:?Half@?A@enhanced@@YA?AUPlane@12@ABU312@@Z a20cf848f9616dff
 @ static:?Match@?A@enhanced@@YAXABUPlane@12@0PBUField@12@HAAU412@@Z 1944b123191133b4
-@ static:?NextFrame@?A@enhanced@@YAHABVCRenderObject@@ABVCActRes@@AAM@Z c696a2909528fc56
+@ static:?NextFrame@?A@enhanced@@YAHABVCRenderObject@@ABVCActRes@@AAM@Z 9e3c6c020067b22b
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?Place@?A@enhanced@@YAXPBEHHHHPBIHAAV?$vector@EV?$allocator@E@std@@@std@@@Z a08e7b90f81d4372
 @ static:?PlainCell@?A@enhanced@@YAPBUSpriteFrameCell@@ABVCSprRes@@ABUActionFrame@@I@Z b511575472ecd745
 @ static:?RenderDetour@LayerHook@?A@enhanced@@QAEXPBMHD@Z fda1889db0447d72
 @ static:?Sample@Field@?A@enhanced@@QBEXMMAAM0@Z 711ca4aa1243faf4
 @ static:?Smooth@?A@enhanced@@YAXAAUField@12@@Z 2fb1336676a77d65
-@ static:?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z 51a043f7b7554f84
+@ static:?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z df90c7adf2e9fd0a
 @ static:?StepFor@?A@enhanced@@YAHHM@Z 0c8322952ede871a
 @ static:?UnloadDetour@SpriteHook@?A@enhanced@@QAEXXZ 7840a9d6a75e7b51
 @ static:?Warp@?A@enhanced@@YAXABV?$vector@EV?$allocator@E@std@@@std@@HHABV?$vector@MV?$allocator@M@std@@@4@1MAAV34@@Z afa5ca02dbb44126
@@ -1002,7 +1002,7 @@
 @ static:__ehhandler$?FromIndices@?A@enhanced@@YA?AUPlane@12@ABV?$vector@EV?$allocator@E@std@@@std@@HHPBI@Z 1459b7fe58a1be7e
 @ static:__ehhandler$?Half@?A@enhanced@@YA?AUPlane@12@ABU312@@Z 2f869901b5976761
 @ static:__ehhandler$?Smooth@?A@enhanced@@YAXAAUField@12@@Z fe0087f4a429e966
-@ static:__ehhandler$?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z 73d9f8589b29a948
+@ static:__ehhandler$?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z 8502fb2945dfa65f
 @ static:__ehhandler$?UnloadDetour@SpriteHook@?A@enhanced@@QAEXXZ b8dd4bc68cebdcf2
 @ static:__ehhandler$?_Bump_erased@_Range_eraser@?$_Hash@V?$_Umap_traits@PBX_NV?$_Uhash_compare@PBXU?$hash@PBX@std@@U?$equal_to@PBX@2@@std@@V?$allocator@U?$pair@QBX_N@std@@@2@$0A@@std@@@std@@QAEXXZ 2a69b55f23d4da86
 @ static:__ehhandler$?_Change_array@?$vector@UPlane@?A@enhanced@@V?$allocator@UPlane@?A@enhanced@@@std@@@std@@AAEXQAUPlane@?A@enhanced@@II@Z a47a0f698270edd1
@@ -1232,10 +1232,10 @@
 @ static:__unwindfunclet$?Smooth@?A@enhanced@@YAXAAUField@12@@Z$2 fe0087f4a429e966
 @ static:__unwindfunclet$?Smooth@?A@enhanced@@YAXAAUField@12@@Z$3 fe0087f4a429e966
 @ static:__unwindfunclet$?Smooth@?A@enhanced@@YAXAAUField@12@@Z$4 fe0087f4a429e966
-@ static:__unwindfunclet$?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z$0 73d9f8589b29a948
-@ static:__unwindfunclet$?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z$1 73d9f8589b29a948
-@ static:__unwindfunclet$?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z$2 73d9f8589b29a948
-@ static:__unwindfunclet$?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z$3 73d9f8589b29a948
+@ static:__unwindfunclet$?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z$0 8502fb2945dfa65f
+@ static:__unwindfunclet$?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z$1 8502fb2945dfa65f
+@ static:__unwindfunclet$?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z$2 8502fb2945dfa65f
+@ static:__unwindfunclet$?SpriteActor@?A@enhanced@@YA_NABVCRenderObject@@@Z$3 8502fb2945dfa65f
 @ static:__unwindfunclet$?UnloadDetour@SpriteHook@?A@enhanced@@QAEXXZ$0 b8dd4bc68cebdcf2
 @ static:__unwindfunclet$?UnloadDetour@SpriteHook@?A@enhanced@@QAEXXZ$1 b8dd4bc68cebdcf2
 @ static:__unwindfunclet$?_Change_array@?$vector@UPlane@?A@enhanced@@V?$allocator@UPlane@?A@enhanced@@@std@@@std@@AAEXQAUPlane@?A@enhanced@@II@Z$0 a47a0f698270edd1

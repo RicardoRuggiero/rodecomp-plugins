@@ -14,12 +14,23 @@
 //   a background thread (Sweeper) then asks, per chunk, the pages written since its last query (MEM_WRITE_WATCH,
 //   reset on read) into a per-block bitmap, and fills each freed block's written pages again. The
 //   ??_H detour then skips constructing RenderTriangleVertex arrays at a pooled block's triangles, since they already
-//   hold exactly those values. Every other ??_H call (RagEffectFaceVertex in CRagEffect, any other type) runs the
-//   original.
-// - Idle chunks are kept for the next burst; beyond kKeptChunks an empty one is released, at most one per second.
+//   hold exactly those values.
+// - Effects: CRagEffect's constructor builds scene.vertices (512 faces, 1536 RagEffectFaceVertex constructors through
+//   ??_H, the only call with that constructor in the exe), then memsets those same 0xD800 bytes to zero. The ??_H
+//   detour skips those constructors: the memset leaves the same bytes. Every other ??_H call runs the original.
+//   EFFECTPOOL_VERIFY=1 (environment) hooks CRagEffect's constructor and checks every new effect's scene.vertices
+//   against what the original leaves (all zero); logged once a second.
+// - Address space: a burst of 20,000 particles needs about 1.25 GB, as much as the heap would for the same particles
+//   at that moment (64 KB per block against 62.5 KB per heap allocation). While particles are freed, an idle chunk is
+//   released once kStock ready blocks remain without it; a second without any request (1 s) releases every idle chunk
+//   beyond kKeptChunks (16 MB), spares included, so the pool shrinks with the burst, as the heap would.
+// - Chunks are only ever prepared (VirtualAlloc, fill, ResetWriteWatch) by the sweeper, kStock blocks ahead of
+//   demand. When the game outruns it, malloc hands that particle to the heap, as without the pool.
 #include "RoPlugin.h"
 #include "OptimizeSwitchApi.h"
 
+#include "Contents/Effects/Core/RagEffect.h"
+#include "Contents/Effects/Core/RagEffectState.h"
 #include "Contents/Effects/Primitives/EffectPrim.h"
 #include "Render/Primitives/RenderPrimitive.h"
 
@@ -39,7 +50,7 @@ namespace {
   constexpr std::size_t kChunkBytes = 4u << 20;
   constexpr std::uint32_t kPerChunk = static_cast<std::uint32_t>(kChunkBytes / kBlock);
   constexpr std::uint32_t kMaxChunks = 320;   // 1.25 GB of particles at most; beyond that the heap serves them
-  constexpr std::uint32_t kKeptChunks = 16;   // idle chunks kept indefinitely; more are released one per second
+  constexpr std::uint32_t kKeptChunks = 4;    // idle chunks kept for the next burst (16 MB); more are released at once
   constexpr std::uint32_t kUnitShift = 16;
   constexpr std::size_t kPage = 0x1000;
 
@@ -85,7 +96,7 @@ namespace {
   std::uint32_t g_availableCount, g_totalFree, g_chunkCount, g_peakChunks;
   std::uint16_t g_dirtyChunks[kMaxChunks];  // chunks with dirty blocks
   std::uint32_t g_dirtyChunkCount;
-  ULONGLONG g_lastRelease;
+  bool g_shrinkLogged = true;  // logs once when the pool is back to its kept chunks after a burst
 
   std::uint32_t OwnerOf(const void* p) { return g_owner[reinterpret_cast<std::uintptr_t>(p) >> kUnitShift]; }
 
@@ -136,15 +147,12 @@ namespace {
     if (++g_chunkCount > g_peakChunks) {
       g_peakChunks = g_chunkCount;
       if (g_peakChunks % 32 == 0) {
-        g_host->Log("%s: %u particles in use at once", kName, g_peakChunks * kPerChunk);
+        g_host->Log("%s: %u particles in use at once, %u MB reserved", kName, g_peakChunks * kPerChunk,
+                    static_cast<unsigned>(g_chunkCount * (kChunkBytes >> 20)));
       }
     }
+    if (g_chunkCount > kKeptChunks) g_shrinkLogged = false;
     return true;
-  }
-
-  bool AddChunk() {
-    std::uint8_t* base = PrepareChunk();
-    return base && PublishChunk(base);
   }
 
   void ReleaseChunk(std::uint32_t index) {
@@ -161,15 +169,22 @@ namespace {
     g_totalFree -= kPerChunk;
     --g_chunkCount;
     chunk = {};
+    if (g_chunkCount <= kKeptChunks && !g_shrinkLogged) {
+      g_shrinkLogged = true;
+      g_host->Log("%s: burst over, %u MB reserved (peak %u MB)", kName,
+                  static_cast<unsigned>(g_chunkCount * (kChunkBytes >> 20)),
+                  static_cast<unsigned>(g_peakChunks * (kChunkBytes >> 20)));
+    }
   }
 
   HANDLE g_sweepWake;  // set when blocks are freed or the stock runs low: the sweeper works off the game's thread
-  constexpr std::uint32_t kStock = kKeptChunks * kPerChunk / 2;  // ready blocks the sweeper keeps ahead of a burst
+  constexpr std::uint32_t kStock = 8 * kPerChunk;  // ready blocks the sweeper keeps ahead of a growing burst
+  bool g_demand;  // Take found the stock low: the sweeper prepares chunks until kStock blocks are ready
 
   void* Take() {
     AcquireSRWLockExclusive(&g_lock);
     void* block = nullptr;
-    if (g_availableCount != 0 || AddChunk()) {
+    if (g_availableCount != 0) {
       Chunk& chunk = g_chunks[g_available[g_availableCount - 1]];
       block = chunk.free;
       chunk.free = *static_cast<void**>(block);
@@ -177,6 +192,7 @@ namespace {
       if (--chunk.freeCount == 0) --g_availableCount;
     }
     const bool low = g_totalFree < kStock;
+    if (low) g_demand = true;
     ReleaseSRWLockExclusive(&g_lock);
     if (low) SetEvent(g_sweepWake);
     return block;
@@ -207,12 +223,23 @@ namespace {
     };
     static Taken taken[kMaxChunks];
     for (;;) {
-      WaitForSingleObject(g_sweepWake, INFINITE);
-      // Replenish stock only while enabled; restore blocks already owned by the pool either way.
+      if (WaitForSingleObject(g_sweepWake, 1000) == WAIT_TIMEOUT) {
+        // A second without a request or a free: release every idle chunk beyond the kept ones, spares included.
+        AcquireSRWLockExclusive(&g_lock);
+        for (std::uint32_t i = 0; i < kMaxChunks && g_chunkCount > kKeptChunks; ++i) {
+          const Chunk& chunk = g_chunks[i];
+          if (chunk.base && chunk.freeCount == kPerChunk && chunk.dirtyCount == 0) ReleaseChunk(i);
+        }
+        g_demand = false;
+        ReleaseSRWLockExclusive(&g_lock);
+        continue;
+      }
+      // Replenish stock only on demand and while enabled; restore blocks already owned by the pool either way.
       while (OptimizeSwitch_Enabled()) {
-        AcquireSRWLockShared(&g_lock);
-        const bool low = g_totalFree < kStock && g_chunkCount < kMaxChunks;
-        ReleaseSRWLockShared(&g_lock);
+        AcquireSRWLockExclusive(&g_lock);
+        const bool low = g_demand && g_totalFree < kStock && g_chunkCount < kMaxChunks;
+        if (!low) g_demand = false;
+        ReleaseSRWLockExclusive(&g_lock);
         if (!low) break;
         std::uint8_t* base = PrepareChunk();
         if (!base) break;
@@ -275,10 +302,9 @@ namespace {
         g_totalFree += restored;
         if (chunk.freeCount == 0) g_available[g_availableCount++] = static_cast<std::uint16_t>(taken[d].index);
         chunk.freeCount += restored;
-        const ULONGLONG now = GetTickCount64();
-        // Every block restored and none freed since (dirtyCount): the chunk is idle.
-        if (chunk.freeCount == kPerChunk && chunk.dirtyCount == 0 && g_chunkCount > kKeptChunks && now - g_lastRelease >= 1000) {
-          g_lastRelease = now;
+        // Every block restored and none freed since (dirtyCount): the chunk is idle; keep kStock ready without it.
+        if (chunk.freeCount == kPerChunk && chunk.dirtyCount == 0 && g_chunkCount > kKeptChunks &&
+            g_totalFree >= kStock + kPerChunk) {
           ReleaseChunk(taken[d].index);
         }
         ReleaseSRWLockExclusive(&g_lock);
@@ -320,8 +346,49 @@ namespace {
 
   std::size_t __cdecl MsizeDetour(void* p) { return OwnerOf(p) ? kSize : g_msize(p); }
 
+  void* g_faceVertexConstructor;  // the exe's RagEffectFaceVertex::RagEffectFaceVertex
+  bool g_verify;                   // EFFECTPOOL_VERIFY=1: check every new CRagEffect's scene.vertices
+  CRagEffect* (CRagEffect::*g_ragEffectCtor)();
+  std::uint32_t g_checkedEffects, g_effectMismatches;
+  DWORD g_lastReport;
+
+  // Verification: with the constructors skipped, the memset alone must leave scene.vertices all zero, which is what
+  // the original leaves (constructors, then the same memset).
+  struct RagEffectHook : CRagEffect {
+    CRagEffect* CtorDetour() {
+      CRagEffect* self = (this->*g_ragEffectCtor)();
+      static const RagEffectFace zero = [] {
+        RagEffectFace face;
+        std::memset(&face, 0, sizeof(face));
+        return face;
+      }();
+      bool same = true;
+      for (const RagEffectFace& face : self->scene.vertices) {
+        if (std::memcmp(&face, &zero, sizeof(face)) != 0) {
+          same = false;
+          break;
+        }
+      }
+      ++g_checkedEffects;
+      if (!same) ++g_effectMismatches;
+      const DWORD now = GetTickCount();
+      if (now - g_lastReport >= 1000) {
+        g_lastReport = now;
+        g_host->Log("%s: verify: %u effects checked, %u with scene vertices differing from the original", kName,
+                    g_checkedEffects, g_effectMismatches);
+        g_checkedEffects = g_effectMismatches = 0;
+      }
+      return self;
+    }
+  };
+
   // `vector constructor iterator`: constructs `count` elements of `size` bytes at `p` with `constructor`.
   void __stdcall VectorConstructDetour(void* p, unsigned size, unsigned count, void* constructor) {
+    if (constructor == g_faceVertexConstructor && OptimizeSwitch_Enabled()) {
+      // CRagEffect's constructor is the only caller with this constructor (scene.vertices, 512 x 3), and it memsets
+      // those 0xD800 bytes to zero right after: what the constructors write never survives.
+      return;
+    }
     if (constructor == g_vertexConstructor && count == 3 && size == sizeof(RenderVertex) && OwnerOf(p) &&
         OptimizeSwitch_Enabled()) {
       const std::size_t offset = reinterpret_cast<std::uintptr_t>(p) & (kBlock - 1);
@@ -352,6 +419,14 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (!g_vertexConstructor) {
     host->Log("%s: no RenderTriangleVertex constructor in the exe", kName);
     return false;
+  }
+  g_faceVertexConstructor = host->Resolve("??0RagEffectFaceVertex@@QAE@XZ");
+  if (!g_faceVertexConstructor) host->Log("%s: no RagEffectFaceVertex constructor in the exe", kName);
+  char flag[4] = {};
+  g_verify = GetEnvironmentVariableA("EFFECTPOOL_VERIFY", flag, sizeof(flag)) && flag[0] == '1';
+  if (g_verify) {
+    if (!ro::HookNamed(host, "??0CRagEffect@@QAE@XZ", &RagEffectHook::CtorDetour, g_ragEffectCtor, kName)) return false;
+    host->Log("%s: verifying effect scene vertices against the original", kName);
   }
   if (!(ro::HookSystem(host, "ucrtbase.dll", "malloc", &MallocDetour, g_malloc, kName) &&
         ro::HookSystem(host, "ucrtbase.dll", "free", &FreeDetour, g_free, kName) &&

@@ -75,6 +75,8 @@ struct RendererDX12Stats {
   float signals;          // fence signals
   float gpuMs;            // GPU time of the frame (RENDERERDX12_GPUTIME=1 only; 0 otherwise)
   float waitMs;           // the game's thread blocked on the render thread
+  float sortedEntries;    // (2.1.1) depth-sorted queue entries
+  float sortMs;           // (2.1.1) time sorting them
 };
 extern "C" RENDERERDX12_API bool RendererDX12_GetStats(RendererDX12Stats* out);
 // (1.7.0) A GPU timestamp named `point` in the frame being recorded (RENDERERDX12_GPUTIME=1); nothing otherwise.

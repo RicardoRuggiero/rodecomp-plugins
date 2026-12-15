@@ -1654,6 +1654,8 @@ void DeviceDX12::RollStats() {
   QueryPerformanceFrequency(&frequency);
   const LONGLONG waited = m_waitTicks;
   s.waitMs = float(double(waited - m_statsWaitTicks) * 1000.0 / double(frequency.QuadPart)) / n;
+  s.sortedEntries = per(c.sorted);
+  s.sortMs = float(double(c.sortTicks) * 1000.0 / double(frequency.QuadPart)) / n;
   m_statsWaitTicks = waited;
   AcquireSRWLockExclusive(&m_statsLock);
   const bool log = now - m_statsLogged >= 5000;
@@ -1661,11 +1663,19 @@ void DeviceDX12::RollStats() {
   ReleaseSRWLockExclusive(&m_statsLock);
   if (log) {
     m_statsLogged = now;
+    char gpu[48];
+    if (m_gpuTimer) {
+      std::snprintf(gpu, sizeof(gpu), "%.3f ms", s.gpuMs);
+    } else {
+      std::snprintf(gpu, sizeof(gpu), "off (RENDERERDX12_GPUTIME=1)");
+    }
     LogDX12("RendererDX12: per frame at %.0f FPS: %.0f draws, %.0f pipelines, %.1f root binds, %.0f tables (%.0f reused), "
             "%.0f descriptor copies, %.0f constants, %.0f vertex/index binds, %.0f barriers, %.1f copies, %.2f executes, "
-            "%.2f signals; GPU %.3f ms; game thread waited %.3f ms; optimized %d, early submit %d, render thread %d",
+            "%.2f signals; %.0f sorted entries in %.3f ms; GPU %s; game thread waited %.3f ms; optimized %d, "
+            "early submit %d, render thread %d",
             s.frames, s.draws, s.pipelines, s.rootBinds, s.tables, s.tablesReused, s.descriptorCopies, s.constants, s.vertexBinds,
-            s.barriers, s.copies, s.executes, s.signals, s.gpuMs, s.waitMs, m_optimized ? 1 : 0, m_earlySubmit ? 1 : 0,
+            s.barriers, s.copies, s.executes, s.signals, s.sortedEntries, s.sortMs, gpu, s.waitMs, m_optimized ? 1 : 0,
+            m_earlySubmit ? 1 : 0,
             m_renderThread ? 1 : 0);
   }
   c = Counts();

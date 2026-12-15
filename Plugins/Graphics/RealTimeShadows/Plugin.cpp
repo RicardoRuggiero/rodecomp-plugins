@@ -7,6 +7,7 @@
 namespace enhanced {
   const RoHostApi* g_host;
   float g_opacity, g_softness;
+  bool g_verify;
 }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
@@ -19,6 +20,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     return true;
   }
   g_softness = static_cast<float>(host->SettingFloat(kName, "ShadowSoftness"));
-  host->Log("%s: opacity %.2f, softness %.2f", kName, g_opacity, g_softness);
+  g_verify = host->SettingBool(kName, "Verify");
+  host->Log("%s: opacity %.2f, softness %.2f%s", kName, g_opacity, g_softness, g_verify ? ", verifying sprite cards" : "");
   return InstallShadows(host) && GraphicsCore_RegisterShadows({BeginShadowFrame, OnShadowSubmit, FinishShadowFrame, ForgetShadowWorld});
 }

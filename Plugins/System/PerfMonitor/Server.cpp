@@ -29,38 +29,56 @@ namespace perf {
     struct Tool {
       const char* report;
       const char* description;
-      Parameter parameters[5];
+      Parameter parameters[8];
+      bool changes = false;  // changes what the monitor does (not the game): not read-only
     };
 
-    constexpr Parameter kSeconds = {"seconds", "number", "How far back to look, in seconds."};
+    constexpr Parameter kSeconds = {"seconds", "number", "How far back to look, in seconds. Ignored when from_s is given."};
+    constexpr Parameter kFrom = {"from_s", "number",
+                                 "Start of an exact span, in t_s seconds (PerfMonitor's clock: perf_now, perf_capture and every t_s)."};
+    constexpr Parameter kTo = {"to_s", "number", "End of the exact span started by from_s. Default: now."};
     constexpr Parameter kThread = {"thread", "number", "Thread id from perf_threads. Default: the game's main thread."};
 
     const Tool kTools[] = {
       {"summary",
        "Start here. Frames per second, frame time percentiles, and where the average frame goes: each part of the game's frame "
        "(the named exe function it times) with its own milliseconds per frame, plus scene size, process CPU and memory, and "
-       "connection latency. The zones add up to frame_ms.avg. Default window: 5 s.",
-       {kSeconds}},
+       "connection latency. The zones add up to frame_ms.avg; a zone with `in` runs inside that zone and its ms leaves "
+       "out the zones inside it (with_children_ms includes them). measuring_cost is what timing the zones costs per frame. "
+       "Default window: 5 s.",
+       {kSeconds, kFrom, kTo}},
       {"history", "One row per second of the run: fps, frame time p50/p99/max, CPU, memory, ping, TCP round trip, bytes in and out. Default: the last 120 s.",
        {kSeconds}},
-      {"frames", "The latest frames one by one: when, how long, and the milliseconds each part took. For spotting patterns between frames.",
-       {{"count", "number", "Frames to return, newest last. Default 600, at most 5000."}}},
+      {"frames",
+       "Frames one by one: when, how long, the actor count, the milliseconds each part took (its own time), and for frames "
+       "at least message_min_ms long the slowest window message the game handled in it. Without from_s: the latest frames. "
+       "With from_s: the frames from from_s to to_s, oldest first, at most count of them; next_from_s continues.",
+       {kFrom,
+        kTo,
+        {"count", "number", "Frames to return. Default 600, at most 65535."},
+        {"message_min_ms", "number", "Frames at least this long show their slowest window message. Default 20."}}},
       {"hitches",
        "The frames that took much longer than the usual one, worst first, each with the parts that took the time, the resource "
        "loads and packet handlers that were slow inside it, and what the sampler saw the main thread doing. Also lists map loads. "
        "Default window: 60 s.",
        {kSeconds,
+        kFrom,
+        kTo,
         {"min_ms", "number", "Frames at least this long count. Default: 2.5 times the median frame."},
         {"limit", "number", "Hitches to return. Default 15."}}},
       {"hotspots",
        "The functions a thread spends its time in, from stack samples: self_pct is time in the function itself, total_pct "
        "includes what it calls. On the main thread the percentages are of wall time, so waiting (Sleep, Present) shows too. "
-       "Exe functions are plain names, others are module!function. Default window: 30 s.",
-       {kSeconds, kThread, {"limit", "number", "Functions to return. Default 40."}}},
+       "Exe functions are plain names, others are module!function. sample_rate_hz is the rate achieved over the window. "
+       "Default window: 30 s.",
+       {kSeconds, kFrom, kTo, kThread, {"limit", "number", "Functions to return. Default 40."}}},
       {"flamegraph",
        "The call tree of a thread from stack samples: each node has the samples in it and below it, and its own. Use focus to "
-       "root the tree at one function (all its calls merged) and min_pct to prune. Default window: 30 s.",
+       "root the tree at one function (all its calls merged) and min_pct to prune. sample_rate_hz is the rate achieved over "
+       "the window. Default window: 30 s.",
        {kSeconds,
+        kFrom,
+        kTo,
         kThread,
         {"focus", "string", "Function name as it appears in hotspots, e.g. CWorld::OnProcess. Default: the whole thread."},
         {"min_pct", "number", "Leave out nodes under this percent of the root. Default 0.5."},
@@ -74,15 +92,39 @@ namespace perf {
        "What the interface costs, by kind of window, per drawn frame: how often it repaints (paints_per_frame; 1 means "
        "every frame for one window), the time its update takes without the windows inside it, how often its surface is "
        "uploaded to a texture and for how long, and how often that texture had to be created first. `in` is the top-level "
-       "window a control belongs to. Sorted by cost. Window at most 30 s, default 5.",
-       {kSeconds, {"limit", "number", "Kinds of window to return. Default 25."}}},
+       "window a control belongs to. Sorted by cost. Counted per second, so a span is widened to whole seconds; at most "
+       "the last 30 s, default 5.",
+       {kSeconds, kFrom, kTo, {"limit", "number", "Kinds of window to return. Default 25."}}},
+      {"now", "PerfMonitor's clock now, t_s seconds: mark it before and after an action and pass them as from_s and to_s.", {}},
+      {"set_sample_rate",
+       "Changes how often the main thread's stack is sampled, at once and without a restart (0 stops). With seconds, the "
+       "rate returns to the SampleRate setting by itself afterwards. Returns the rate in use, the setting, the rate achieved "
+       "over the last second and whether a high-resolution timer is used (needed above about 64 per second).",
+       {{"hz", "number", "Samples per second, 0 to 4000."},
+        {"seconds", "number", "Return to the setting after this many seconds. Default: stay."}},
+       true},
+      {"set_zones",
+       "Which parts of the frame are timed, from now on. basic (the default): the frame's own parts, cheap enough to leave "
+       "on. fine: also the parts inside them that grow with a crowd (actor and effect update and drawing, particles, "
+       "sprites, models, ground, text measuring); tens of thousands of calls a frame in a crowd, about 20 ns each, so turn "
+       "it on only to see where a crowd's frame goes. perf_summary's measuring_cost shows what it costs.",
+       {{"detail", "string", "\"basic\" or \"fine\"."}},
+       true},
+      {"capture",
+       "A burst of samples: raises the sample rate, records for `seconds`, returns to the setting, and answers "
+       "{from_s, to_s, samples, sample_rate_hz} once done. Pass from_s and to_s to perf_hotspots, perf_flamegraph, "
+       "perf_frames or perf_hitches to see exactly that span. The game does not wait for it.",
+       {{"seconds", "number", "How long to record, 0.05 to 30. Default 1."},
+        {"hz", "number", "Samples per second, 1 to 4000. Default 4000."}},
+       true},
     };
 
     constexpr const char* kInstructions =
       "Live performance data of a running Ragnarok Online client (rodecomp plugin build). Call perf_summary first, then "
       "perf_hitches for stutter or perf_hotspots and perf_flamegraph for where time goes. Function names are those of the "
       "rodecomp source tree. Times are milliseconds unless a field name says otherwise; t_s and now_s are seconds since the "
-      "client started.";
+      "client started. To measure one action exactly: perf_now before it, perf_capture right after it (or perf_now again), "
+      "then the reports with from_s and to_s.";
 
     bool SendAll(SOCKET socket, const char* data, std::size_t size) {
       while (size > 0) {
@@ -213,7 +255,7 @@ namespace perf {
         schema.insert_or_assign("type", "object");
         schema.insert_or_assign("properties", std::move(properties));
         Json annotations(jsoncons::json_object_arg);
-        annotations.insert_or_assign("readOnlyHint", true);
+        annotations.insert_or_assign("readOnlyHint", !tool.changes);
         Json json(jsoncons::json_object_arg);
         json.insert_or_assign("name", std::string("perf_") + tool.report);
         json.insert_or_assign("description", tool.description);

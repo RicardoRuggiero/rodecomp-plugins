@@ -1,11 +1,12 @@
 name = "SmoothSprites"
 category = "Graphics"
-version = "1.0.1"
+version = "2.0.0"
 description = "Smooths character and monster animations with extra frames. On by default."
 libs = ["winmm.lib"]
 
 [dependencies]
 GraphicsCore = "^1.0.0"
+OptimizeSwitch = "^2.0.0"
 
 [settings.SmoothSprites]
 type = "bool"
