@@ -22,6 +22,8 @@
 //   game_raise_stat    MM_STATUS_CHANGE(SP_STR + stat, 1), as the status window +.  game_raise_skill: MM_UPGRADE_SKILLLEVEL.
 //   game_use_skill     CPlayer AM_PROCEEDSKILL / AM_PROCEEDGROUNDSKILL + AM_SET_SKILL_USE_LEVEL (a click while the skill
 //                      hangs); self skills MM_USE_SKILL with the own id, as SKILLTYPE_TOME.
+//   game_set_shortcut  CSession::AssignShortcut, what a skill or item dropped on UIShortCutWnd ends in: it sets the slot and
+//                      sends MM_SHORTCUT_KEY_CHANGE, so the server keeps the bar.
 //   game_trade_*       MM_REQ_EXCHANGE_ITEM, UIExchangeAcceptWnd ID_OK/ID_CANCEL, MM_ADD_EXCHANGE_ITEM,
 //                      MM_CONCLUDE/EXEC/CANCEL_EXCHANGE_ITEM (CUIExchangeUI's own functions are not exported).
 //   game_follow        g_hoverActorGid = the player's GID, as Shift+right click; CGameMode::Update then walks after it.

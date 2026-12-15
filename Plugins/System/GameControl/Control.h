@@ -17,7 +17,7 @@ namespace gamecontrol {
     SendMsg,
     Actors, Inventory, Character, NpcDialog, Windows, Social, Trade,
     Move, Attack, Stop, PickUp, Talk, NpcNext, NpcChoose, NpcInput, NpcClose,
-    UseItem, Equip, Unequip, DropItem, ItemInfo, RaiseStat, RaiseSkill, UseSkill,
+    UseItem, Equip, Unequip, DropItem, ItemInfo, RaiseStat, RaiseSkill, UseSkill, SetShortcut,
     TradeRequest, TradeRespond, TradeAddItem, TradeAddZeny, TradeLock, TradeExecute, TradeCancel,
     Follow, PartyCreate, PartyInvite, PartyLeave, PartyRespond, FriendAdd, FriendRespond,
     Sit, Emote, OpenWindow, Whisper,

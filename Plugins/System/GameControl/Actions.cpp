@@ -659,6 +659,28 @@ namespace {
     return Json(jsoncons::json_object_arg, {{"ok", true}, {"target", "self"}});
   }
 
+  Json SetShortcut(const Json& arguments) {
+    const int slot = Int(arguments, "slot", 0, 35);
+    const int bank = Has(arguments, "bank") ? Int(arguments, "bank", 0, 1) : 0;
+    if (Has(arguments, "skill") && Has(arguments, "item")) throw runtime_error("Give skill or item, not both.");
+    if (Has(arguments, "skill")) {
+      const int id = Int(arguments, "skill", 1, 0xFFFF);
+      const CSkillInfo* skill = g_session.m_skillBundle.Find(id);
+      // The shortcut window refuses a skill the character has neither learned nor been granted (ShortcutDrop.cpp:80).
+      if (!skill || (skill->level <= 0 && !skill->available)) throw runtime_error("The character does not have that skill; check game_character.");
+      const int level = Has(arguments, "level") ? Int(arguments, "level", 1, std::max(skill->level, 1)) : std::max(skill->level, 1);
+      g_session.AssignShortcut(1, static_cast<std::uint32_t>(id), level, slot, bank);
+      return Json(jsoncons::json_object_arg, {{"ok", true}, {"slot", slot}, {"skill", id}, {"level", level}});
+    }
+    if (Has(arguments, "item")) {
+      const int id = Int(arguments, "item", 1, 0x7FFFFFFF);
+      g_session.AssignShortcut(0, static_cast<std::uint32_t>(id), 0, slot, bank);
+      return Json(jsoncons::json_object_arg, {{"ok", true}, {"slot", slot}, {"item", id}});
+    }
+    g_session.AssignShortcut(1, 0, 0, slot, bank);
+    return Json(jsoncons::json_object_arg, {{"ok", true}, {"slot", slot}, {"cleared", true}});
+  }
+
   // ---- movement and combat ----------------------------------------------------------------------------------------
   Json Move(CGameMode& game, const Json& arguments) {
     int x = Int(arguments, "x"), y = Int(arguments, "y");
@@ -963,6 +985,7 @@ Json RunAction(Tool tool, const Json& arguments, CGameMode& game) {
   case Tool::RaiseStat: return RaiseStat(game, arguments);
   case Tool::RaiseSkill: return RaiseSkill(game, arguments);
   case Tool::UseSkill: return UseSkill(game, arguments);
+  case Tool::SetShortcut: return SetShortcut(arguments);
   case Tool::TradeRequest: return TradeRequest(game, arguments);
   case Tool::TradeRespond: return Respond(g_windowMgr.exchangeAcceptWnd, arguments, "No trade request is waiting for an answer.");
   case Tool::TradeAddItem: return TradeAddItem(game, arguments);

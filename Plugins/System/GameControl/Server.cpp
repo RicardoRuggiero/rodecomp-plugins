@@ -94,6 +94,12 @@ namespace {
     {Tool::UseSkill, "game_use_skill", "Use a skill on an actor (target), a cell (x, y) or the character itself (neither).",
      {{"skill", "integer", "Skill id from game_character."}, {"level", "integer", "Level; default the learned level.", true},
       {"target", "integer", "Actor id.", true}, {"x", "integer", "Cell x.", true}, {"y", "integer", "Cell y.", true}}},
+    {Tool::SetShortcut, "game_set_shortcut",
+     "Put a skill or an item on a shortcut bar slot, as dragging it there does. Slots 0-8 are F1-F9 on the first row; "
+     "9-17, 18-26 and 27-35 are the next rows. Give skill (with optional level) or item (an item id), or neither to clear.",
+     {{"slot", "integer", "Slot 0-35."}, {"skill", "integer", "Skill id from game_character.", true},
+      {"level", "integer", "Skill level; default the learned level.", true}, {"item", "integer", "Item id.", true},
+      {"bank", "integer", "0 the main bar (default), 1 the second bar.", true}}},
     {Tool::TradeRequest, "game_trade_request", "Ask a player to trade.", {{"target", "integer", "Player actor id."}}},
     {Tool::TradeRespond, "game_trade_respond", "Accept or decline a trade request.", {{"accept", "boolean", "true to accept.", true}}},
     {Tool::TradeAddItem, "game_trade_add_item", "Put an item into the open trade.",
