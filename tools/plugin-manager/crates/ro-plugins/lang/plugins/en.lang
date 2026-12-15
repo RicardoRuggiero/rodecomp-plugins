@@ -581,6 +581,14 @@ RealTimeShadows.Shadows.label=Shadows
 RealTimeShadows.Shadows.description=The ground (hills and cliffs), buildings, trees, characters and monsters cast real shadows from the map's sun onto the ground, the buildings and the characters: sharp where they touch the ground, softer further away. They replace the game's own shadows: the round one under characters, and those painted on the ground (from the next map loaded). With the game's Shadow Display setting off, no shadows are drawn at all, not even the game's round ones. The value is how dark the shadows are; 0 keeps the game's own shadows.
 RealTimeShadows.ShadowSoftness.label=Shadow softness
 RealTimeShadows.ShadowSoftness.description=How quickly the edge of a shadow blurs with distance from what casts it: 0 is hard-edged, 1 is natural.
+RealTimeShadows.ShadowQuality.label=Shadow quality
+RealTimeShadows.ShadowQuality.description=How finely shadows are drawn. Lower is faster, with slightly coarser and noisier shadow edges. Low by default, for speed.
+RealTimeShadows.ShadowQuality.High.label=High
+RealTimeShadows.ShadowQuality.High.description=The sharpest and smoothest shadow edges.
+RealTimeShadows.ShadowQuality.Medium.label=Medium
+RealTimeShadows.ShadowQuality.Medium.description=Faster: shadow edges are a little coarser.
+RealTimeShadows.ShadowQuality.Low.label=Low
+RealTimeShadows.ShadowQuality.Low.description=Fastest: shadow edges are coarser and slightly grainy.
 RealTimeShadows.Verify.label=Check sprite shadows (diagnostics)
 RealTimeShadows.Verify.description=Also builds the characters' and monsters' shadows the slower way each frame and writes to RoPluginHost.log, every second, how many were compared and how many differed. For testing only: it makes the game slower.
 

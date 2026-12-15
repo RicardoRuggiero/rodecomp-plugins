@@ -581,6 +581,14 @@ RealTimeShadows.Shadows.label=Sombras
 RealTimeShadows.Shadows.description=O chão (colinas e falésias), edifícios, árvores, personagens e monstros projetam sombras reais a partir do sol do mapa sobre o chão, os edifícios e as personagens: nítidas onde tocam o chão, mais suaves quanto mais longe. Substituem as sombras do próprio jogo: a redonda por baixo das personagens e as pintadas no chão (a partir do próximo mapa carregado). Com a opção de mostrar sombras do jogo desligada, não é desenhada nenhuma sombra, nem sequer as redondas do jogo. O valor é o quão escuras são as sombras; 0 mantém as sombras do próprio jogo.
 RealTimeShadows.ShadowSoftness.label=Suavidade das sombras
 RealTimeShadows.ShadowSoftness.description=A rapidez com que o contorno de uma sombra se esbate com a distância do que a projeta: 0 é de contornos duros, 1 é natural.
+RealTimeShadows.ShadowQuality.label=Qualidade das sombras
+RealTimeShadows.ShadowQuality.description=O nível de pormenor com que as sombras são desenhadas. Quanto mais baixa, mais rápido, com contornos de sombra um pouco mais grosseiros e granulados. Baixa por predefinição, pela velocidade.
+RealTimeShadows.ShadowQuality.High.label=Alta
+RealTimeShadows.ShadowQuality.High.description=Os contornos de sombra mais nítidos e suaves.
+RealTimeShadows.ShadowQuality.Medium.label=Média
+RealTimeShadows.ShadowQuality.Medium.description=Mais rápida: os contornos de sombra ficam um pouco mais grosseiros.
+RealTimeShadows.ShadowQuality.Low.label=Baixa
+RealTimeShadows.ShadowQuality.Low.description=A mais rápida: os contornos de sombra ficam mais grosseiros e ligeiramente granulados.
 RealTimeShadows.Verify.label=Verificar sombras dos sprites (diagnóstico)
 RealTimeShadows.Verify.description=Também constrói em cada fotograma as sombras de personagens e monstros da forma mais lenta e escreve no RoPluginHost.log, a cada segundo, quantas foram comparadas e quantas diferiram. Apenas para testes: torna o jogo mais lento.
 
