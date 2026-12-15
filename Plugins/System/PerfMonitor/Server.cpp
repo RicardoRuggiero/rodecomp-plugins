@@ -1,5 +1,7 @@
 #include "Server.h"
 
+#include "PerfMonitorApi.h"
+
 #include "Monitor.h"
 #include "Report.h"
 #include "RoPlugin.h"
@@ -7,6 +9,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -17,7 +20,7 @@ namespace perf {
     using Json = jsoncons::ojson;
 
     SOCKET g_listener = INVALID_SOCKET;
-    int g_port;
+    std::atomic<int> g_port;
     const char* g_version;
 
     struct Parameter {
@@ -29,7 +32,7 @@ namespace perf {
     struct Tool {
       const char* report;
       const char* description;
-      Parameter parameters[8];
+      Parameter parameters[10];
       bool changes = false;  // changes what the monitor does (not the game): not read-only
     };
 
@@ -110,6 +113,53 @@ namespace perf {
        "it on only to see where a crowd's frame goes. perf_summary's measuring_cost shows what it costs.",
        {{"detail", "string", "\"basic\" or \"fine\"."}},
        true},
+      {"trigger_set",
+       "Arms a named trigger: a condition checked on every frame the game draws. On the first frame that matches it fires and "
+       "keeps that frame, before_frames frames before it and after_frames after it, with the main thread's stack samples taken "
+       "during them; perf_captures shows them afterwards. Nothing pauses the game, and no capture needs to be running "
+       "beforehand. Setting an existing name replaces it. Condition: comparisons `<value> <op> <number>` (op > >= < <= == != "
+       "or `<value> changed`) joined by and, or, not, parentheses. Values: frame_ms work_ms gap_ms median_ms frame_x_median "
+       "fps rendered actors objects items skills actors_delta objects_delta items_delta skills_delta packets_in packets_out "
+       "bytes_in bytes_out primitives message message_ms messages private_mb address_used_mb free_address_mb, "
+       "zone_ms(\"Zone\") zone_total_ms(\"Zone\") zone_calls(\"Zone\") with a zone name from perf_summary, "
+       "slow_load_ms(\"part of a file name\") and slow_packet_ms(\"PACKET_NAME\" or id) (resource loads and packet handlers "
+       "of 1 ms or more in the frame; no argument for any), map_load_ms. Examples: `frame_x_median >= 2.5 and frame_ms >= 8`; "
+       "`zone_ms(\"Actors\") > 5`; `actors_delta >= 50`; `slow_packet_ms(\"ZC_NOTIFY_STANDENTRY\") > 2`; "
+       "`address_used_mb > 2500`. when may also be JSON: {\"all\": [...]} or {\"any\": [...]} of such texts.",
+       {{"name", "string", "The trigger's name."},
+        {"when", "string", "The condition, as above."},
+        {"before_frames", "number", "Frames kept before the one that matched, 0 to 300. Default 2."},
+        {"after_frames", "number", "Frames kept after it, 0 to 300. Default 2."},
+        {"cooldown_s", "number", "After firing, ignore matches for this many seconds. Default 0."},
+        {"max_fires", "number", "Stop firing after this many captures. Default 0: no limit."},
+        {"hz", "number", "Sample the main thread at least this often while the trigger is armed (0 to 4000), so its captures have "
+                         "stacks to show. Default 0: the current rate."}},
+       true},
+      {"trigger", "Shortcut for the slow-frame trigger, named slow: fires on every frame of at least min_ms, or by default of at least 2.5 times the median frame and 8 ms, keeping that frame alone. min_ms 0 clears it.",
+       {{"min_ms", "number", "Frames at least this long fire. Default: 2.5 times the median and at least 8 ms. 0: clear."},
+        {"keep", "number", "Stop after this many slow frames. Default 0: no limit."},
+        {"hz", "number", "Sample at least this often while armed. Default 0: the current rate."}},
+       true},
+      {"trigger_list", "The armed triggers with their settings and how often each fired, the captures waiting for their after_frames, and the memory the kept captures use.", {}},
+      {"trigger_clear", "Disarms a trigger by name, or all of them. Captures already kept stay.", {{"name", "string", "Default: every trigger."}}, true},
+      {"captures",
+       "The captures the triggers kept, worst first (by the frame that matched): when, the trigger and condition, each "
+       "comparison with its value in that frame, and its frames (frame 0 matched, negative before, positive after) with time, "
+       "actors, top zones with calls, slowest window message, samples and, for frame 0 (or every frame with frames: \"all\"), "
+       "the top self functions and the heaviest call paths. samples_complete is false when some samples were already gone.",
+       {{"trigger", "string", "Only this trigger's captures. Default: all."},
+        kFrom,
+        kTo,
+        {"limit", "number", "Captures to return. Default 10."},
+        {"top", "number", "Functions and paths per frame. Default 5."},
+        {"frames", "string", "\"all\" for functions and paths in every frame. Default: frame 0 only."}}},
+      {"capture_detail",
+       "The full call tree (flame graph) of one kept capture, or of one of its frames.",
+       {{"id", "number", "The capture's id from perf_captures."},
+        {"frame", "number", "One frame of it: 0 matched, negative before, positive after. Default: all its frames."},
+        {"focus", "string", "Function name to root the tree at."},
+        {"min_pct", "number", "Leave out nodes under this percent of the root. Default 0.5."},
+        {"depth", "number", "Levels below the root. Default 64."}}},
       {"capture",
        "A burst of samples: raises the sample rate, records for `seconds`, returns to the setting, and answers "
        "{from_s, to_s, samples, sample_rate_hz} once done. Pass from_s and to_s to perf_hotspots, perf_flamegraph, "
@@ -124,7 +174,8 @@ namespace perf {
       "perf_hitches for stutter or perf_hotspots and perf_flamegraph for where time goes. Function names are those of the "
       "rodecomp source tree. Times are milliseconds unless a field name says otherwise; t_s and now_s are seconds since the "
       "client started. To measure one action exactly: perf_now before it, perf_capture right after it (or perf_now again), "
-      "then the reports with from_s and to_s.";
+      "then the reports with from_s and to_s. To catch something that happens now and then (a slow frame, a jump in actors, "
+      "a slow packet), arm perf_trigger_set (or perf_trigger for slow frames) and read perf_captures after it happened.";
 
     bool SendAll(SOCKET socket, const char* data, std::size_t size) {
       while (size > 0) {
@@ -190,8 +241,9 @@ namespace perf {
     // (DNS rebinding) or with another Origin.
     bool IsLocalAuthority(std::string_view authority) {
       char expected[2][32];
-      std::snprintf(expected[0], sizeof(expected[0]), "127.0.0.1:%d", g_port);
-      std::snprintf(expected[1], sizeof(expected[1]), "localhost:%d", g_port);
+      const int port = g_port.load(std::memory_order_relaxed);
+      std::snprintf(expected[0], sizeof(expected[0]), "127.0.0.1:%d", port);
+      std::snprintf(expected[1], sizeof(expected[1]), "localhost:%d", port);
       return authority == expected[0] || authority == expected[1];
     }
 
@@ -467,7 +519,7 @@ namespace perf {
       address.sin_port = htons(static_cast<u_short>(port + attempt));
       if (bind(listener, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0 && listen(listener, 16) == 0) {
         g_listener = listener;
-        g_port = port + attempt;
+        g_port.store(port + attempt);
         break;
       }
       closesocket(listener);
@@ -476,10 +528,14 @@ namespace perf {
       host->Log("%s: no free port from %d to %d, nothing can connect to the monitor", plugin, port, port + 9);
       return false;
     }
-    host->Log("%s: dashboard at http://127.0.0.1:%d/ and MCP server at http://127.0.0.1:%d/mcp", plugin, g_port, g_port);
+    host->Log("%s: dashboard at http://127.0.0.1:%d/ and MCP server at http://127.0.0.1:%d/mcp", plugin, g_port.load(), g_port.load());
     if (const HANDLE thread = CreateThread(nullptr, 0, &ServerThread, nullptr, 0, nullptr)) {
       CloseHandle(thread);
     }
     return true;
   }
+}
+
+extern "C" PERFMONITOR_API int PerfMonitor_Port() {
+  return perf::g_port.load(std::memory_order_relaxed);
 }

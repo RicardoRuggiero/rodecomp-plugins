@@ -4,6 +4,7 @@
 #include "PacketNames.h"
 #include "Recorder.h"
 #include "Symbols.h"
+#include "Trigger.h"
 #include "WindowStats.h"
 
 #include <algorithm>
@@ -385,6 +386,21 @@ namespace perf {
       return out;
     }
 
+    Json TriggerSet(const Json& parameters) {
+      Now();
+      return SetTrigger(parameters.is_object() ? parameters : Object());
+    }
+    Json TriggerSlow(const Json& parameters) {
+      Now();
+      return SlowFrameTrigger(parameters.is_object() ? parameters : Object());
+    }
+    Json TriggerList(const Json&) {
+      return ListTriggers();
+    }
+    Json TriggerClear(const Json& parameters) {
+      return ClearTriggers(Text(parameters, "name"));
+    }
+
     Json NowReport(const Json&) {
       Json out = Object();
       out.insert_or_assign("t_s", Seconds(Now()));
@@ -748,15 +764,11 @@ namespace perf {
       return out;
     }
 
-    Json FlameGraph(const Json& parameters) {
-      static std::vector<SampleView> samples;
+    // The call tree of `samples` into out.root (and out.focus, out.focus_samples). Call with SymbolsMutex held.
+    void FlameTree(const std::vector<SampleView>& samples, const Json& parameters, Json& out) {
       const double minimum = Number(parameters, "min_pct", 0.5, 0, 100);
       const int maxDepth = static_cast<int>(Number(parameters, "depth", 64, 1, 128));
       const std::string focusName = Text(parameters, "focus");
-      Json out = Object();
-      std::lock_guard<std::mutex> symbols(SymbolsMutex());
-      ReadSamples(parameters, ThreadOf(parameters), samples, out);
-
       struct Node {
         std::uint32_t symbol, total, self;
         std::vector<std::uint32_t> children;
@@ -821,6 +833,193 @@ namespace perf {
         return json;
       };
       out.insert_or_assign("root", build(build, 0, 0));
+    }
+
+    Json FlameGraph(const Json& parameters) {
+      static std::vector<SampleView> samples;
+      Json out = Object();
+      std::lock_guard<std::mutex> symbols(SymbolsMutex());
+      ReadSamples(parameters, ThreadOf(parameters), samples, out);
+      FlameTree(samples, parameters, out);
+      return out;
+    }
+
+    // The top self functions and the heaviest call paths (outermost first, exe functions only, at most 8 deep from
+    // the innermost) of `samples`. Call with SymbolsMutex held.
+    void TopOf(const std::vector<SampleView>& samples, std::size_t limit, Json& out) {
+      std::unordered_map<std::uint32_t, std::uint32_t> self;
+      std::unordered_map<std::string, std::uint32_t> paths;
+      std::string path;
+      for (const SampleView& sample : samples) {
+        ++self[FrameSymbol(sample, 0)];
+        path.clear();
+        int depth = 0;
+        for (std::uint32_t index = 0; index < sample.count && depth < 8; ++index) {
+          const std::string& name = SymbolName(FrameSymbol(sample, index));
+          if (!IsGameCode(name) && depth == 0 && index + 1 < sample.count) {
+            continue;  // start the path at the innermost exe function
+          }
+          path = depth == 0 ? name : name + " > " + path;
+          ++depth;
+        }
+        ++paths[path];
+      }
+      out.insert_or_assign("top_self", TopCounts(self, limit));
+      std::vector<std::pair<const std::string*, std::uint32_t>> sorted;
+      for (const auto& entry : paths) {
+        sorted.push_back({&entry.first, entry.second});
+      }
+      std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+      Json list = Array();
+      for (std::size_t index = 0; index < sorted.size() && index < limit; ++index) {
+        Json item = Object();
+        item.insert_or_assign("path", *sorted[index].first);
+        item.insert_or_assign("samples", sorted[index].second);
+        list.push_back(std::move(item));
+      }
+      out.insert_or_assign("top_paths", std::move(list));
+    }
+
+    Json ZonesOf(const FrameRecord& frame, int count) {
+      int order[ZoneCount];
+      for (int zone = 0; zone < ZoneCount; ++zone) {
+        order[zone] = zone;
+      }
+      std::sort(order, order + ZoneCount, [&](int a, int b) { return frame.self[a] > frame.self[b]; });
+      Json zones = Array();
+      for (int index = 0; index < count && frame.self[order[index]] >= 50.0f; ++index) {
+        Json zone = Object();
+        zone.insert_or_assign("name", kZones[order[index]].name);
+        zone.insert_or_assign("ms", R(frame.self[order[index]] / 1000.0, 3));
+        zone.insert_or_assign("calls", frame.calls[order[index]]);
+        zones.push_back(std::move(zone));
+      }
+      return zones;
+    }
+
+    // The samples of a kept capture taken during one of its frames.
+    void FrameSamples(const CaptureCopy& capture, const FrameRecord& frame, std::vector<SampleView>& all, std::vector<SampleView>& out) {
+      const std::uint64_t end = frame.begin + TicksOf(frame.work / 1e6);
+      out.clear();
+      for (const SampleView& sample : all) {
+        if (sample.time >= frame.begin && sample.time <= end) {
+          out.push_back(sample);
+        }
+      }
+    }
+
+    Json CaptureJson(const CaptureCopy& capture, std::size_t top, bool everyFrame) {
+      static std::vector<SampleView> all, inFrame;
+      ParseSamples(capture.samples, all);
+      Json json = Object();
+      json.insert_or_assign("id", capture.id);
+      json.insert_or_assign("trigger", capture.trigger);
+      json.insert_or_assign("when", capture.when);
+      json.insert_or_assign("t_s", Seconds(capture.fired));
+      Json matched = Array();
+      for (const CaptureCopy::Matched& item : capture.matched) {
+        Json entry = Object();
+        entry.insert_or_assign("condition", item.condition);
+        entry.insert_or_assign("value", R(item.value, 3));
+        entry.insert_or_assign("true", item.matched);
+        matched.push_back(std::move(entry));
+      }
+      json.insert_or_assign("matched", std::move(matched));
+      json.insert_or_assign("samples", all.size());
+      json.insert_or_assign("samples_complete", capture.samplesComplete);
+      if (!capture.frames.empty()) {
+        json.insert_or_assign("from_s", Seconds(capture.frames.front().begin));
+        json.insert_or_assign("to_s", Seconds(capture.frames.back().begin + TicksOf(capture.frames.back().work / 1e6)));
+      }
+      Json frames = Array();
+      for (std::size_t index = 0; index < capture.frames.size(); ++index) {
+        const FrameRecord& frame = capture.frames[index];
+        const bool fired = index == capture.firedIndex;
+        Json item = Object();
+        item.insert_or_assign("frame", static_cast<int>(index) - static_cast<int>(capture.firedIndex));
+        item.insert_or_assign("t_s", Seconds(frame.begin));
+        item.insert_or_assign("frame_ms", R(Period(frame), 3));
+        item.insert_or_assign("work_ms", R(frame.work / 1000.0, 3));
+        item.insert_or_assign("actors", frame.actors);
+        item.insert_or_assign("zones", ZonesOf(frame, 6));
+        if (frame.messageTime > 0) {
+          item.insert_or_assign("slowest_message", SlowestMessage(frame));
+        }
+        FrameSamples(capture, frame, all, inFrame);
+        item.insert_or_assign("samples", inFrame.size());
+        if ((everyFrame || fired) && !inFrame.empty()) {
+          TopOf(inFrame, top, item);
+        }
+        frames.push_back(std::move(item));
+      }
+      json.insert_or_assign("frames", std::move(frames));
+      return json;
+    }
+
+    Json Captures(const Json& parameters) {
+      static std::vector<CaptureCopy> captures;
+      Now();
+      const std::string trigger = Text(parameters, "trigger");
+      const std::size_t limit = static_cast<std::size_t>(Number(parameters, "limit", 10, 1, 256));
+      const std::size_t top = static_cast<std::size_t>(Number(parameters, "top", 5, 1, 50));
+      const bool spanned = parameters.is_object() && parameters.contains("from_s");
+      const Span span = ReadSpan(parameters, 3600, 1e9);
+      CopyCaptures(trigger, 256, captures);
+      std::vector<const CaptureCopy*> chosen;
+      for (const CaptureCopy& capture : captures) {
+        if (!spanned || (capture.fired >= span.from && capture.fired <= span.to)) {
+          chosen.push_back(&capture);
+        }
+      }
+      // Worst first: by the frame that matched.
+      std::stable_sort(chosen.begin(), chosen.end(), [](const CaptureCopy* a, const CaptureCopy* b) {
+        return Period(a->frames[a->firedIndex]) > Period(b->frames[b->firedIndex]);
+      });
+      Json out = Object();
+      out.insert_or_assign("now_s", Seconds(span.now));
+      out.insert_or_assign("count", chosen.size());
+      Json list = Array();
+      std::lock_guard<std::mutex> symbols(SymbolsMutex());
+      for (std::size_t index = 0; index < chosen.size() && index < limit; ++index) {
+        list.push_back(CaptureJson(*chosen[index], top, Text(parameters, "frames") == "all"));
+      }
+      out.insert_or_assign("captures", std::move(list));
+      return out;
+    }
+
+    Json CaptureDetail(const Json& parameters) {
+      static CaptureCopy capture;
+      static std::vector<SampleView> all, chosen;
+      Now();
+      if (!parameters.is_object() || !parameters.contains("id")) {
+        throw std::invalid_argument("id is required (from perf_captures)");
+      }
+      const std::uint32_t id = static_cast<std::uint32_t>(Number(parameters, "id", 0, 0, 4294967295.0));
+      if (!CopyCapture(id, capture)) {
+        throw std::invalid_argument("no capture " + std::to_string(id) + " is kept (perf_captures lists them)");
+      }
+      ParseSamples(capture.samples, all);
+      Json out = Object();
+      out.insert_or_assign("id", id);
+      out.insert_or_assign("trigger", capture.trigger);
+      if (parameters.contains("frame")) {
+        const int offset = static_cast<int>(Number(parameters, "frame", 0, -MaxFramesAround, MaxFramesAround));
+        const int index = static_cast<int>(capture.firedIndex) + offset;
+        if (index < 0 || index >= static_cast<int>(capture.frames.size())) {
+          throw std::invalid_argument("frame must be from " + std::to_string(-static_cast<int>(capture.firedIndex)) + " to " +
+                                      std::to_string(static_cast<int>(capture.frames.size() - 1 - capture.firedIndex)));
+        }
+        const FrameRecord& frame = capture.frames[index];
+        FrameSamples(capture, frame, all, chosen);
+        out.insert_or_assign("frame", offset);
+        out.insert_or_assign("t_s", Seconds(frame.begin));
+        out.insert_or_assign("frame_ms", R(Period(frame), 3));
+      } else {
+        chosen = all;
+      }
+      out.insert_or_assign("samples", chosen.size());
+      std::lock_guard<std::mutex> symbols(SymbolsMutex());
+      FlameTree(chosen, parameters, out);
       return out;
     }
 
@@ -1105,6 +1304,8 @@ namespace perf {
       {"summary", &Summary},   {"history", &History},       {"frames", &Frames},      {"hitches", &Hitches}, {"hotspots", &Hotspots},
       {"flamegraph", &FlameGraph}, {"threads", &ThreadList}, {"network", &Network}, {"windows", &Windows},
       {"now", &NowReport},     {"set_sample_rate", &SetRate}, {"set_zones", &SetZones},
+      {"trigger_set", &TriggerSet}, {"trigger", &TriggerSlow}, {"trigger_list", &TriggerList}, {"trigger_clear", &TriggerClear},
+      {"captures", &Captures}, {"capture_detail", &CaptureDetail},
     };
     for (const auto& report : reports) {
       if (name == report.name) {

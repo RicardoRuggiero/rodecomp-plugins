@@ -34,6 +34,7 @@ namespace perf {
     float monitorCpu;     // of which this plugin's own threads
     float privateMb;
     float freeAddressMb;  // address space left to this 32-bit process
+    float totalAddressMb; // address space this process can use (2 GB, or 4 GB when large-address-aware)
     std::uint32_t gdiObjects;
   };
 
@@ -61,6 +62,8 @@ namespace perf {
   void SetSampleRate(int hz, double seconds);
   // The tick at which the rate returns to the setting; 0 when it is the setting.
   std::uint64_t SampleRateUntil();
+  // A rate the sampler never goes below, whatever SetSampleRate asked (armed triggers); 0 for none.
+  void SetSampleRateFloor(int hz);
   // Names the calling thread and keeps it out of the samples (the plugin's own threads).
   void AdoptThread(const char* name);
 
@@ -71,6 +74,11 @@ namespace perf {
   // SampleHeader words {frame count, thread id, ticks low, ticks high} followed by the frames' addresses, innermost
   // first. Callers' frames are return addresses.
   void CopySamples(DWORD thread, std::uint64_t from, std::uint64_t to, std::vector<std::uint32_t>& out);
+  // The same into `out`, whole records only, at most `capacity` words; returns the words written. `truncated` is set
+  // when some did not fit.
+  std::size_t CopySamples(DWORD thread, std::uint64_t from, std::uint64_t to, std::uint32_t* out, std::size_t capacity, bool& truncated);
+  // The tick of the oldest sample still kept (any thread); ~0 when none.
+  std::uint64_t OldestSample();
   // Words kept per generation now (grows with the rate) and the bytes reserved for both.
   std::size_t SampleBytes();
   constexpr std::uint32_t SampleHeader = 4;

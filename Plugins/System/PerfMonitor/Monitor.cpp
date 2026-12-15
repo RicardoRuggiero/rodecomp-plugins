@@ -1,5 +1,6 @@
 #include "Monitor.h"
 
+#include "Trigger.h"
 #include "WindowStats.h"
 
 #include <ws2tcpip.h>
@@ -55,6 +56,7 @@ namespace perf {
     int g_configuredRate;
     std::atomic<int> g_rate;
     std::atomic<std::uint64_t> g_rateUntil;  // ticks; 0: the setting is in use
+    std::atomic<int> g_rateFloor;
     std::atomic<int> g_achieved;
     bool g_highResolution;
     HANDLE g_wake;  // set when the rate changes, so the monitor thread stops waiting at the old one
@@ -422,6 +424,7 @@ namespace perf {
       status.dwLength = sizeof(status);
       if (GlobalMemoryStatusEx(&status)) {
         stats.freeAddressMb = static_cast<float>(status.ullAvailVirtual / (1024.0 * 1024.0));
+        stats.totalAddressMb = static_cast<float>(status.ullTotalVirtual / (1024.0 * 1024.0));
       }
       stats.gdiObjects = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
 
@@ -514,7 +517,7 @@ namespace perf {
             g_rate.store(g_configuredRate, std::memory_order_release);
           }
         }
-        const int wanted = g_rate.load(std::memory_order_acquire);
+        const int wanted = SampleRate();
         if (wanted != rate) {
           rate = wanted;
           SizeGenerations(rate);
@@ -533,6 +536,7 @@ namespace perf {
           untilSecond = 1e6;
           now = __rdtsc();
         }
+        EvaluateTriggers();
         double wait = untilSecond;
         if (rate > 0) {
           if (now >= nextSample) {
@@ -593,7 +597,12 @@ namespace perf {
   }
 
   int SampleRate() {
-    return g_rate.load(std::memory_order_relaxed);
+    return std::max(g_rate.load(std::memory_order_acquire), g_rateFloor.load(std::memory_order_acquire));
+  }
+
+  void SetSampleRateFloor(int hz) {
+    g_rateFloor.store(std::clamp(hz, 0, MaxSampleRate), std::memory_order_release);
+    SetEvent(g_wake);
   }
 
   int ConfiguredSampleRate() {
@@ -681,5 +690,40 @@ namespace perf {
       }
     }
     ReleaseSRWLockShared(&g_lock);
+  }
+
+  std::size_t CopySamples(DWORD thread, std::uint64_t from, std::uint64_t to, std::uint32_t* out, std::size_t capacity, bool& truncated) {
+    std::size_t written = 0;
+    AcquireSRWLockShared(&g_lock);
+    for (const std::vector<std::uint32_t>* words : {&g_samples[g_generation ^ 1], &g_samples[g_generation]}) {
+      for (std::size_t at = 0; at + SampleHeader <= words->size();) {
+        const std::uint32_t* record = words->data() + at;
+        const std::uint64_t time = record[2] | static_cast<std::uint64_t>(record[3]) << 32;
+        const std::size_t size = SampleHeader + record[0];
+        if (record[1] == thread && time >= from && time <= to) {
+          if (written + size > capacity) {
+            truncated = true;
+          } else {
+            std::memcpy(out + written, record, size * sizeof(std::uint32_t));
+            written += size;
+          }
+        }
+        at += size;
+      }
+    }
+    ReleaseSRWLockShared(&g_lock);
+    return written;
+  }
+
+  std::uint64_t OldestSample() {
+    std::uint64_t oldest = ~0ull;
+    AcquireSRWLockShared(&g_lock);
+    for (const std::vector<std::uint32_t>* words : {&g_samples[g_generation ^ 1], &g_samples[g_generation]}) {
+      if (words->size() >= SampleHeader) {
+        oldest = std::min(oldest, (*words)[2] | static_cast<std::uint64_t>((*words)[3]) << 32);
+      }
+    }
+    ReleaseSRWLockShared(&g_lock);
+    return oldest;
   }
 }

@@ -124,6 +124,14 @@ namespace perf {
       }
       return low;
     }
+    // Copies record `index` into `out`; false when it is not kept (or was overwritten while it was copied).
+    bool Get(std::uint32_t index, T& out) const {
+      if (Head() - index - 1 >= Size - 1) {
+        return false;
+      }
+      out = m_items[index & (Size - 1)];
+      return Head() - index < Size;
+    }
     // Copies the latest `count` records into `out`, oldest first, and returns the number of the first one.
     // `count` is clamped to what is kept.
     std::uint32_t Read(std::uint32_t count, std::vector<T>& out) const {

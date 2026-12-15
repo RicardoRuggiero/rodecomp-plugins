@@ -36,6 +36,9 @@
 // the two places a window's surface becomes a texture, to count and time the uploads (WindowStats.h).
 //
 // The flame graph, the threads and the process figures need no hook: the monitor thread samples them (Monitor.h).
+// Triggers (Trigger.h) need none either: the monitor thread checks their conditions on the frames already recorded and
+// keeps the frames and stack samples around the ones that match.
+// Other plugins can ask for the server's port through PerfMonitor_Port (PerfMonitorApi.h).
 #include "RoPlugin.h"
 
 #include "Monitor.h"
@@ -84,7 +87,7 @@ namespace {
 
   constexpr const char* kName = "PerfMonitor";
   // What the MCP server reports; the host only knows a plugin's version once its RoPlugin_Init has returned.
-  constexpr const char* kVersion = "1.4.0";
+  constexpr const char* kVersion = "1.5.0";
 
   // A detour that times `Member`, any member function of the exe, as zone Z and changes nothing else.
   template <auto Member, Zone Z>
