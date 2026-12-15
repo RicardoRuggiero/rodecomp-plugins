@@ -29,9 +29,6 @@ FixWheelZoom.description=Makes every turn of the mouse wheel zoom the camera (or
 # FreeIndoorCamera
 FreeIndoorCamera.description=Ignores indoorRswTable.txt: maps listed there get the outdoor camera (free rotation, outdoor zoom and pitch) instead of the fixed indoor one.
 
-# TerrainPickCache
-TerrainPickCache.description=Finds the map cell under the mouse once and reuses it while the mouse and the camera stay still, instead of searching the terrain again twice every frame. The cursor and clicks behave the same.
-
 # ThirdPerson
 ThirdPerson.description=A third-person camera behind your character, as in most 3D online games: hold the right mouse button to turn the camera, walk with the keys in the W A S D position (Z Q S D on AZERTY), mouse wheel to zoom. Clicking works as usual.
 ThirdPerson.Sensitivity.label=Mouse sensitivity
@@ -426,8 +423,117 @@ Auras.AuraLimits.description=Entries 'firstJob[-lastJob] : minLevel[-maxLevel] =
 Auras.CostumeAuras.label=Costume auras
 Auras.CostumeAuras.description=Effects 1325-1335 (level 99 aura, class-coloured rings and effect\\pikapika_<class>.tga sparkles) and 1336-1346 (level 160 aura tinted per class) can be spawned, e.g. as hat / costume effects. While one is worn, the character's own max-level aura is hidden. Needs ring_white.tga and the pikapika_<class>.tga textures in the GRF.
 
-# BatchedCastingCircles
-BatchedCastingCircles.description=Keeps the game smooth when many monsters or players cast at once: skill casting circles and teleport rings are drawn in one go each instead of triangle by triangle. They look exactly the same.
+# DamageDigits
+DamageDigits.description=Style damage digits, K and M. Optionally style healing in By hit type mode.
+DamageDigits.Style.label=Damage digits
+DamageDigits.Style.Original.label=Original
+DamageDigits.Style.Original.description=Use the game’s own digits.
+DamageDigits.Style.Prism.label=Prism
+DamageDigits.Style.Prism.description=Use narrow bevelled digits.
+DamageDigits.Style.Inferno.label=Inferno
+DamageDigits.Style.Inferno.description=Slanted comic lettering with a fiery finish.
+DamageDigits.Style.Candy.label=Candy
+DamageDigits.Style.Candy.description=Rounded digits with a glossy finish.
+DamageDigits.Style.Storm.label=Storm
+DamageDigits.Style.Storm.description=Angular digits with a metallic reflection.
+DamageDigits.Style.Custom.label=By hit type
+DamageDigits.Style.Custom.description=Choose a different style for each hit type and healing.
+DamageDigits.HitStyle.label=Normal hits
+DamageDigits.HitStyle.Original.label=Original
+DamageDigits.HitStyle.Original.description=Use the game’s own digits.
+DamageDigits.HitStyle.Prism.label=Prism
+DamageDigits.HitStyle.Prism.description=Use narrow bevelled digits.
+DamageDigits.HitStyle.Inferno.label=Inferno
+DamageDigits.HitStyle.Inferno.description=Slanted comic lettering with a fiery finish.
+DamageDigits.HitStyle.Candy.label=Candy
+DamageDigits.HitStyle.Candy.description=Rounded digits with a glossy finish.
+DamageDigits.HitStyle.Storm.label=Storm
+DamageDigits.HitStyle.Storm.description=Angular digits with a metallic reflection.
+DamageDigits.CriticalStyle.label=Critical hits
+DamageDigits.CriticalStyle.Original.label=Original
+DamageDigits.CriticalStyle.Original.description=Use the game’s own digits.
+DamageDigits.CriticalStyle.Prism.label=Prism
+DamageDigits.CriticalStyle.Prism.description=Use narrow bevelled digits.
+DamageDigits.CriticalStyle.Inferno.label=Inferno
+DamageDigits.CriticalStyle.Inferno.description=Slanted comic lettering with a fiery finish.
+DamageDigits.CriticalStyle.Candy.label=Candy
+DamageDigits.CriticalStyle.Candy.description=Rounded digits with a glossy finish.
+DamageDigits.CriticalStyle.Storm.label=Storm
+DamageDigits.CriticalStyle.Storm.description=Angular digits with a metallic reflection.
+DamageDigits.TotalStyle.label=Multi-hit totals
+DamageDigits.TotalStyle.Original.label=Original
+DamageDigits.TotalStyle.Original.description=Use the game’s own digits.
+DamageDigits.TotalStyle.Prism.label=Prism
+DamageDigits.TotalStyle.Prism.description=Use narrow bevelled digits.
+DamageDigits.TotalStyle.Inferno.label=Inferno
+DamageDigits.TotalStyle.Inferno.description=Slanted comic lettering with a fiery finish.
+DamageDigits.TotalStyle.Candy.label=Candy
+DamageDigits.TotalStyle.Candy.description=Rounded digits with a glossy finish.
+DamageDigits.TotalStyle.Storm.label=Storm
+DamageDigits.TotalStyle.Storm.description=Angular digits with a metallic reflection.
+DamageDigits.RedStyle.label=Red damage
+DamageDigits.RedStyle.Original.label=Original
+DamageDigits.RedStyle.Original.description=Use the game’s own digits.
+DamageDigits.RedStyle.Prism.label=Prism
+DamageDigits.RedStyle.Prism.description=Use narrow bevelled digits.
+DamageDigits.RedStyle.Inferno.label=Inferno
+DamageDigits.RedStyle.Inferno.description=Slanted comic lettering with a fiery finish.
+DamageDigits.RedStyle.Candy.label=Candy
+DamageDigits.RedStyle.Candy.description=Rounded digits with a glossy finish.
+DamageDigits.RedStyle.Storm.label=Storm
+DamageDigits.RedStyle.Storm.description=Angular digits with a metallic reflection.
+DamageDigits.BlueStyle.label=Blue damage
+DamageDigits.BlueStyle.Original.label=Original
+DamageDigits.BlueStyle.Original.description=Use the game’s own digits.
+DamageDigits.BlueStyle.Prism.label=Prism
+DamageDigits.BlueStyle.Prism.description=Use narrow bevelled digits.
+DamageDigits.BlueStyle.Inferno.label=Inferno
+DamageDigits.BlueStyle.Inferno.description=Slanted comic lettering with a fiery finish.
+DamageDigits.BlueStyle.Candy.label=Candy
+DamageDigits.BlueStyle.Candy.description=Rounded digits with a glossy finish.
+DamageDigits.BlueStyle.Storm.label=Storm
+DamageDigits.BlueStyle.Storm.description=Angular digits with a metallic reflection.
+DamageDigits.HealStyle.label=Healing
+DamageDigits.HealStyle.Original.label=Original
+DamageDigits.HealStyle.Original.description=Use the game’s own digits.
+DamageDigits.HealStyle.Prism.label=Prism
+DamageDigits.HealStyle.Prism.description=Use narrow bevelled digits.
+DamageDigits.HealStyle.Inferno.label=Inferno
+DamageDigits.HealStyle.Inferno.description=Slanted comic lettering with a fiery finish.
+DamageDigits.HealStyle.Candy.label=Candy
+DamageDigits.HealStyle.Candy.description=Rounded digits with a glossy finish.
+DamageDigits.HealStyle.Storm.label=Storm
+DamageDigits.HealStyle.Storm.description=Angular digits with a metallic reflection.
+DamageDigits.Size.label=Size multiplier
+DamageDigits.Spacing.label=Spacing multiplier
+DamageDigits.Weight.label=Stroke weight
+DamageDigits.Slant.label=Slant to the right
+DamageDigits.Outline.label=Outline thickness
+DamageDigits.Gloss.label=Bevel and gleam intensity
+DamageDigits.Ink.label=Outline colour
+DamageDigits.Depth.label=Extrusion depth
+DamageDigits.Impact.label=Impact bounce
+DamageDigits.Gleam.label=Moving glint
+DamageDigits.Burst.label=Critical rays (on by default)
+DamageDigits.HitGradient.label=Normal hits — gradient
+DamageDigits.HitGradient.description=Five RRGGBB colours from top to bottom. Empty uses the preset.
+DamageDigits.CriticalGradient.label=Critical hits — gradient
+DamageDigits.CriticalGradient.description=Five RRGGBB colours from top to bottom. Empty uses the preset.
+DamageDigits.TotalGradient.label=Multi-hit totals — gradient
+DamageDigits.TotalGradient.description=Five RRGGBB colours from top to bottom. Empty uses the preset.
+DamageDigits.RedGradient.label=Red damage — gradient
+DamageDigits.RedGradient.description=Five RRGGBB colours from top to bottom. Empty uses the preset.
+DamageDigits.BlueGradient.label=Blue damage — gradient
+DamageDigits.BlueGradient.description=Five RRGGBB colours from top to bottom. Empty uses the preset.
+DamageDigits.HealGradient.label=Healing — gradient
+DamageDigits.HealGradient.description=Five RRGGBB colours from top to bottom. Empty uses the preset.
+DamageDigits.Highlight.label=Prism — Highlight
+DamageDigits.Hit.label=Prism — Normal hits
+DamageDigits.Critical.label=Prism — Critical hits
+DamageDigits.Total.label=Prism — Multi-hit totals
+DamageDigits.Red.label=Prism — Red damage
+DamageDigits.Blue.label=Prism — Blue damage
+DamageDigits.Heal.label=Prism — Healing
 
 # DamageNumbers
 DamageNumbers.description=Floating damage and heal numbers show their full value instead of stopping at 999999 when the game's extended damage display is off.
@@ -627,11 +733,6 @@ SmoothSprites.description=Smooths character and monster animations with extra fr
 SmoothSprites.SmoothSprites.label=Smooth character animations
 SmoothSprites.SmoothSprites.description=Monsters, NPCs and player characters move through extra in-between images generated from their own animation frames, so their animations look several times smoother; the drawn frames are untouched and the in-betweens use only the sprite's own colours. Animations whose frames are too different to connect keep the game's animation. On by default.
 
-# VSync
-VSync.description=Turns vertical sync on or off, with DirectX 7, DirectX 9 and DirectX 12.
-VSync.Enabled.label=Vertical sync
-VSync.Enabled.description=On, as the game does: each frame waits for the screen's refresh, so the frame rate stops at the monitor's refresh rate. Off: frames are shown as soon as they are drawn, for a higher frame rate and less input lag, but the picture can tear.
-
 # WeatherEffects
 WeatherEffects.description=Choose a weather preset, including rain and snow that stop at roofs, trees and water. Off by default.
 WeatherEffects.Weather.label=Weather and time of day
@@ -785,18 +886,6 @@ ExpBars.BottomBarJobColor.label=Job fill colour
 ExpBars.BottomBarJobColor.description=Colour of the job experience fill as 0xBBGGRR; the default is blue.
 ExpBars.BottomBarTrackColor.label=Track colour
 ExpBars.BottomBarTrackColor.description=Colour of the empty part of the bottom bar as 0xBBGGRR; the default is dark blue-grey.
-
-# FixMinimapWindowFps
-FixMinimapWindowFps.description=Stops the minimap from repainting itself on every frame on maps that show town buttons on it: it is redrawn only when your position or one of its buttons changes.
-
-# FixNameBalloonFps
-FixNameBalloonFps.description=Stops the name shown over the character under the mouse from being rebuilt and redrawn on every frame: it is redrawn only when its text, colour or icon changes.
-
-# FixShortcutWindowFps
-FixShortcutWindowFps.description=Stops the two shortcut bars (F12) from repainting themselves on every frame: each is redrawn only when a slot, an item count, a skill level or the highlighted slot changes. Skill cooldowns still animate.
-
-# FixSkillWindowFps
-FixSkillWindowFps.description=Stops the skill (Alt+S) and equipment (Alt+Q) windows from repainting themselves on every frame: only the character in them is redrawn on its own, the rest only when something in the window changes.
 
 # FlagEmotes
 FlagEmotes.description=Chooses which flag emoticon each Ctrl+1..9 flag hotkey shows.
@@ -1078,11 +1167,6 @@ ShortcutWindow.RepeatHeldKeys.description=Holding a shortcut key (F1-F9 and the 
 # TextDrawHooks
 TextDrawHooks.description=Base plugin: owns the UIWindow::DrawTextAt and UIWindow::DrawRightAlignedText hooks and lets dependent plugins rewrite or skip the text (and position) a window draws.
 
-# TextWidthCache
-TextWidthCache.description=Remembers how wide and how tall each piece of interface text is, instead of asking Windows again every time it is measured. The name over the character under the mouse is measured on every frame, and a crowd of monsters talking at once measures hundreds of lines in one frame; text looks exactly the same.
-TextWidthCache.Verify.label=Check against the game (diagnostics)
-TextWidthCache.Verify.description=Also measures every remembered text again the game's way and writes to RoPluginHost.log, every second, how many sizes were compared and how many differed. For testing only: it makes the game slower.
-
 # TranslateText
 TranslateText.description=Shows in English the few Korean words built into the game itself: some window titles and buttons, the illegal-program report window, the hourly play-time notice and the character deletion date.
 
@@ -1246,9 +1330,6 @@ NetworkTweaks.SendMD5Hash.description=Before the login packet, sends packet 0x20
 NetworkTweaks.PacketKeys.label=Packet encryption keys
 NetworkTweaks.PacketKeys.description=Three hex numbers, e.g. "0x4C17382A, 0x7ED2E7E1, 0x21CA2E1E", matching the server's packet keys. The packet IDs the game sends are then encrypted with them. Empty, as the game does: IDs are sent unencrypted.
 
-# PacketPacing
-PacketPacing.description=Keeps the game smooth when a crowd appears at once: a burst of messages from the server is handled over a few frames instead of freezing the game for one long frame. Nothing is skipped or reordered, and map changes load as before.
-
 # WebServices
 WebServices.description=The address of the server's web service (guild emblems, merchant store backup, user data), the merchant store's paths on it, and opening web pages in your own browser.
 WebServices.ServiceUrl.label=Web service address
@@ -1270,56 +1351,32 @@ ActorPickPool.description=Keeps the game fast in crowds: the clickable area of e
 ActorPickPool.Verify.label=Check against the game (diagnostics)
 ActorPickPool.Verify.description=Also runs the game's own code for every clickable area and writes to RoPluginHost.log, every second, how many were compared and how many differed. For testing only: it makes the game slower.
 
-# AllowMultipleInstances
-AllowMultipleInstances.description=Allows several game clients to run at the same time by ignoring the single-instance "MutexInit" check at startup.
-
-# DebugTools
-DebugTools.description=Tools for server developers: a /crash command, opening any window by number, ping and resource logs, a chat line for packets the client does not know, and an FPS counter. All off by default.
-DebugTools.CrashCommand.label=/crash command
-DebugTools.CrashCommand.description=Typing /crash makes the game crash on purpose, to test the crash report.
-DebugTools.MakeWindowCommand.label=/makewindow command
-DebugTools.MakeWindowCommand.description=Typing /makewindow <number> opens the window with that internal number.
-DebugTools.PingLog.label=Ping log
-DebugTools.PingLog.description=The game writes its connection timing to PingLog.txt in the client folder.
-DebugTools.ResourceLog.label=Resource log
-DebugTools.ResourceLog.description=Every file the game loads is listed in resources.log in the client folder. The file can grow very large.
-DebugTools.PacketErrors.label=Report unknown packets
-DebugTools.PacketErrors.description=A chat line names each packet number the server sends that the client does not know, once per number.
-DebugTools.Fps.label=FPS counter
-DebugTools.Fps.description=Once a second the chat window shows how many frames the game drew.
+# BatchedCastingCircles
+BatchedCastingCircles.description=Keeps the game smooth when many monsters or players cast at once: skill casting circles and teleport rings are drawn in one go each instead of triangle by triangle. They look exactly the same.
 
 # EffectParticlePool
 EffectParticlePool.description=Keeps the game smooth when many skills start at once (a crowd of monsters casting together): the memory of skill-effect particles is kept and reused instead of being given back to Windows and requested again for each one. Nothing changes on screen.
 
-# ExtraDlls
-ExtraDlls.description=Loads extra DLLs of your choice into the game when it starts.
-ExtraDlls.Dlls.label=DLLs to load
-ExtraDlls.Dlls.description=Loaded in this order once the game has started. The game loads none.
-
 # FastObsoleteCheck
 FastObsoleteCheck.description=Starts the game several seconds faster: the check for obsolete minimap images in data.grf, done before the window appears, only looks at the archive's minimap images instead of every file. The same files are removed.
 
-# GameControl
-GameControl.description=Development tool for automated testing. Lets local tools control the game without clicking or typing. Off by default.
-GameControl.Enabled.label=Enable game control
-GameControl.Enabled.description=Lets programs on this computer issue game commands through MCP. Enable only on a test client.
-GameControl.Port.label=Local port
-GameControl.Port.description=Tools connect to http://127.0.0.1:<port>/mcp. If the port is taken, the first free one of the next nine is used.
+# FixMinimapWindowFps
+FixMinimapWindowFps.description=Stops the minimap from repainting itself on every frame on maps that show town buttons on it: it is redrawn only when your position or one of its buttons changes.
 
-# LuaFiles
-LuaFiles.description=Base for plugins that load extra Lua files: lets them replace a Lua file the client loads by another, load more files right after it, or ignore a failed load of a file.
+# FixNameBalloonFps
+FixNameBalloonFps.description=Stops the name shown over the character under the mouse from being rebuilt and redrawn on every frame: it is redrawn only when its text, colour or icon changes.
 
-# LuaOverrides
-LuaOverrides.description=Loads llchrisll's Lua override files (or your own): replaces some of the client's Lua files and loads others right after the originals they extend. The files themselves are not included.
-LuaOverrides.Replace.label=Replaced files
-LuaOverrides.Replace.description=Original=Replacement, both under Lua Files\\ without extension: the replacement is loaded instead.
-LuaOverrides.LoadBefore.label=Files loaded before
-LuaOverrides.LoadBefore.description=Original=Extra, both under Lua Files\\ without extension: the extra file is loaded right before the original.
-LuaOverrides.LoadAfter.label=Files loaded after
-LuaOverrides.LoadAfter.description=Original=Extra, both under Lua Files\\ without extension: the extra file is loaded right after the original. A name starting with \\ is taken from the data folder instead, e.g. \\system\\OngoingQuestInfoList_True=\\system\\MyQuests for custom quests.
+# FixShortcutWindowFps
+FixShortcutWindowFps.description=Stops the two shortcut bars (F12) from repainting themselves on every frame: each is redrawn only when a slot, an item count, a skill level or the highlighted slot changes. Skill cooldowns still animate.
+
+# FixSkillWindowFps
+FixSkillWindowFps.description=Stops the skill (Alt+S) and equipment (Alt+Q) windows from repainting themselves on every frame: only the character in them is redrawn on its own, the rest only when something in the window changes.
 
 # OptimizeSwitch
 OptimizeSwitch.description=Type /optimize in chat to turn performance optimizations on or off while playing and compare your frame rate. Optimizations start on; /optimize on and /optimize off set them directly. Off also gives back the game's own frame sleep that Sleep Delays removes.
+
+# PacketPacing
+PacketPacing.description=Keeps the game smooth when a crowd appears at once: a burst of messages from the server is handled over a few frames instead of freezing the game for one long frame. Nothing is skipped or reordered, and map changes load as before.
 
 # PerfMonitor
 PerfMonitor.description=Measures how the game performs while you play: frames per second, what each frame spends its time on, a flame graph of the game's code, its threads and the connection's latency. Open the page it serves in a browser on this computer, or connect an AI tool to it. Nothing is sent anywhere else.
@@ -1342,6 +1399,68 @@ ProcessPriority.InactivePriority.Idle.description=The game slows right down whil
 ProcessPriority.InactivePriority.Normal.label=Normal
 ProcessPriority.InactivePriority.Normal.description=The game keeps running normally behind other windows (useful with several clients open).
 
+# SleepDelays
+SleepDelays.description=Changes the client's Sleep(0) and Sleep(1) delays: the yield in its loading/input paths and the per-frame game loop sleep.
+SleepDelays.InputDelay.label=Input delay (ms)
+SleepDelays.InputDelay.description=Milliseconds the client sleeps where it calls Sleep(0); the game uses 0.
+SleepDelays.GameLoopDelay.label=Game loop delay (ms)
+SleepDelays.GameLoopDelay.description=Milliseconds the game loop sleeps each frame (its Sleep(1)); 0 by default, the game uses 1: more responsive, but uses more CPU.
+
+# TerrainPickCache
+TerrainPickCache.description=Finds the map cell under the mouse once and reuses it while the mouse and the camera stay still, instead of searching the terrain again twice every frame. The cursor and clicks behave the same.
+
+# TextWidthCache
+TextWidthCache.description=Remembers how wide and how tall each piece of interface text is, instead of asking Windows again every time it is measured. The name over the character under the mouse is measured on every frame, and a crowd of monsters talking at once measures hundreds of lines in one frame; text looks exactly the same.
+TextWidthCache.Verify.label=Check against the game (diagnostics)
+TextWidthCache.Verify.description=Also measures every remembered text again the game's way and writes to RoPluginHost.log, every second, how many sizes were compared and how many differed. For testing only: it makes the game slower.
+
+# VSync
+VSync.description=Turns vertical sync on or off, with DirectX 7, DirectX 9 and DirectX 12.
+VSync.Enabled.label=Vertical sync
+VSync.Enabled.description=On, as the game does: each frame waits for the screen's refresh, so the frame rate stops at the monitor's refresh rate. Off: frames are shown as soon as they are drawn, for a higher frame rate and less input lag, but the picture can tear.
+
+# AllowMultipleInstances
+AllowMultipleInstances.description=Allows several game clients to run at the same time by ignoring the single-instance "MutexInit" check at startup.
+
+# DebugTools
+DebugTools.description=Tools for server developers: a /crash command, opening any window by number, ping and resource logs, a chat line for packets the client does not know, and an FPS counter. All off by default.
+DebugTools.CrashCommand.label=/crash command
+DebugTools.CrashCommand.description=Typing /crash makes the game crash on purpose, to test the crash report.
+DebugTools.MakeWindowCommand.label=/makewindow command
+DebugTools.MakeWindowCommand.description=Typing /makewindow <number> opens the window with that internal number.
+DebugTools.PingLog.label=Ping log
+DebugTools.PingLog.description=The game writes its connection timing to PingLog.txt in the client folder.
+DebugTools.ResourceLog.label=Resource log
+DebugTools.ResourceLog.description=Every file the game loads is listed in resources.log in the client folder. The file can grow very large.
+DebugTools.PacketErrors.label=Report unknown packets
+DebugTools.PacketErrors.description=A chat line names each packet number the server sends that the client does not know, once per number.
+DebugTools.Fps.label=FPS counter
+DebugTools.Fps.description=Once a second the chat window shows how many frames the game drew.
+
+# ExtraDlls
+ExtraDlls.description=Loads extra DLLs of your choice into the game when it starts.
+ExtraDlls.Dlls.label=DLLs to load
+ExtraDlls.Dlls.description=Loaded in this order once the game has started. The game loads none.
+
+# GameControl
+GameControl.description=Development tool for automated testing. Lets local tools control the game without clicking or typing. Off by default.
+GameControl.Enabled.label=Enable game control
+GameControl.Enabled.description=Lets programs on this computer issue game commands through MCP. Enable only on a test client.
+GameControl.Port.label=Local port
+GameControl.Port.description=Tools connect to http://127.0.0.1:<port>/mcp. If the port is taken, the first free one of the next nine is used.
+
+# LuaFiles
+LuaFiles.description=Base for plugins that load extra Lua files: lets them replace a Lua file the client loads by another, load more files right after it, or ignore a failed load of a file.
+
+# LuaOverrides
+LuaOverrides.description=Loads llchrisll's Lua override files (or your own): replaces some of the client's Lua files and loads others right after the originals they extend. The files themselves are not included.
+LuaOverrides.Replace.label=Replaced files
+LuaOverrides.Replace.description=Original=Replacement, both under Lua Files\\ without extension: the replacement is loaded instead.
+LuaOverrides.LoadBefore.label=Files loaded before
+LuaOverrides.LoadBefore.description=Original=Extra, both under Lua Files\\ without extension: the extra file is loaded right before the original.
+LuaOverrides.LoadAfter.label=Files loaded after
+LuaOverrides.LoadAfter.description=Original=Extra, both under Lua Files\\ without extension: the extra file is loaded right after the original. A name starting with \\ is taken from the data folder instead, e.g. \\system\\OngoingQuestInfoList_True=\\system\\MyQuests for custom quests.
+
 # RelaunchOnRestart
 RelaunchOnRestart.description=When a Game Settings change needs a restart (resolution, window mode) and you press OK, the client starts itself again with the same arguments instead of opening the restart web address.
 
@@ -1353,13 +1472,6 @@ ServiceFixes.NoMessageRot.label=Do not decode message strings
 ServiceFixes.NoMessageRot.description=Message, pet and monster talk strings are used as-is instead of being letter-mirrored on non-Korean service types.
 ServiceFixes.ServiceFlags.label=Always store the service flags
 ServiceFixes.ServiceFlags.description=The server-sent service flags are stored for every service type, not only Korea and a few others.
-
-# SleepDelays
-SleepDelays.description=Changes the client's Sleep(0) and Sleep(1) delays: the yield in its loading/input paths and the per-frame game loop sleep.
-SleepDelays.InputDelay.label=Input delay (ms)
-SleepDelays.InputDelay.description=Milliseconds the client sleeps where it calls Sleep(0); the game uses 0.
-SleepDelays.GameLoopDelay.label=Game loop delay (ms)
-SleepDelays.GameLoopDelay.description=Milliseconds the game loop sleeps each frame (its Sleep(1)); 0 by default, the game uses 1: more responsive, but uses more CPU.
 
 # SystemTweaks
 SystemTweaks.description=Registry settings under HKEY_CURRENT_USER instead of HKEY_LOCAL_MACHINE, no reaction to an attached debugger, starting without the launcher's argument, and working hotkeys under Wine.

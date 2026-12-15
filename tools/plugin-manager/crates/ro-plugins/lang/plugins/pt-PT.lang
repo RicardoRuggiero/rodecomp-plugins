@@ -29,9 +29,6 @@ FixWheelZoom.description=Faz cada movimento da roda do rato aproximar ou afastar
 # FreeIndoorCamera
 FreeIndoorCamera.description=Ignora o indoorRswTable.txt: os mapas lá listados ficam com a câmara de exterior (rotação livre, zoom e inclinação de exterior) em vez da câmara fixa de interior.
 
-# TerrainPickCache
-TerrainPickCache.description=Encontra a célula do mapa sob o rato uma única vez e reutiliza-a enquanto o rato e a câmara estão parados, em vez de procurar no terreno de novo duas vezes por fotograma. O cursor e os cliques funcionam da mesma forma.
-
 # ThirdPerson
 ThirdPerson.description=Uma câmara na terceira pessoa atrás da sua personagem, como na maioria dos jogos online 3D: mantenha premido o botão direito do rato para rodar a câmara, ande com as teclas na posição W A S D (Z Q S D no AZERTY) e use a roda do rato para o zoom. Clicar funciona como habitualmente.
 ThirdPerson.Sensitivity.label=Sensibilidade do rato
@@ -426,8 +423,117 @@ Auras.AuraLimits.description=Entradas 'primeiraClasse[-últimaClasse] : nívelM�
 Auras.CostumeAuras.label=Auras de traje
 Auras.CostumeAuras.description=Os efeitos 1325-1335 (aura de nível 99, anéis na cor da classe e brilhos effect\\pikapika_<classe>.tga) e 1336-1346 (aura de nível 160 tingida por classe) podem ser gerados, por exemplo como efeitos de chapéu ou de visual. Enquanto um estiver equipado, a aura de nível máximo do próprio personagem fica escondida. Precisa de ring_white.tga e das texturas pikapika_<classe>.tga na GRF.
 
-# BatchedCastingCircles
-BatchedCastingCircles.description=Mantém o jogo fluido quando muitos monstros ou jogadores conjuram ao mesmo tempo: os círculos de conjuração e os anéis de teletransporte são desenhados de uma só vez cada um, em vez de triângulo a triângulo. Ficam exatamente iguais.
+# DamageDigits
+DamageDigits.description=Personaliza os algarismos de dano, K e M. Podes incluir a cura no modo Por tipo de golpe.
+DamageDigits.Style.label=Algarismos de dano
+DamageDigits.Style.Original.label=Original
+DamageDigits.Style.Original.description=Usa os algarismos do jogo.
+DamageDigits.Style.Prism.label=Prisma
+DamageDigits.Style.Prism.description=Usa algarismos estreitos biselados.
+DamageDigits.Style.Inferno.label=Inferno
+DamageDigits.Style.Inferno.description=Letras inclinadas de banda desenhada com efeito de fogo.
+DamageDigits.Style.Candy.label=Doce
+DamageDigits.Style.Candy.description=Algarismos arredondados com acabamento brilhante.
+DamageDigits.Style.Storm.label=Tempestade
+DamageDigits.Style.Storm.description=Algarismos angulares com reflexo metálico.
+DamageDigits.Style.Custom.label=Por tipo de golpe
+DamageDigits.Style.Custom.description=Escolhe um estilo para cada tipo de golpe e cura.
+DamageDigits.HitStyle.label=Golpes normais
+DamageDigits.HitStyle.Original.label=Original
+DamageDigits.HitStyle.Original.description=Usa os algarismos do jogo.
+DamageDigits.HitStyle.Prism.label=Prisma
+DamageDigits.HitStyle.Prism.description=Usa algarismos estreitos biselados.
+DamageDigits.HitStyle.Inferno.label=Inferno
+DamageDigits.HitStyle.Inferno.description=Letras inclinadas de banda desenhada com efeito de fogo.
+DamageDigits.HitStyle.Candy.label=Doce
+DamageDigits.HitStyle.Candy.description=Algarismos arredondados com acabamento brilhante.
+DamageDigits.HitStyle.Storm.label=Tempestade
+DamageDigits.HitStyle.Storm.description=Algarismos angulares com reflexo metálico.
+DamageDigits.CriticalStyle.label=Golpes críticos
+DamageDigits.CriticalStyle.Original.label=Original
+DamageDigits.CriticalStyle.Original.description=Usa os algarismos do jogo.
+DamageDigits.CriticalStyle.Prism.label=Prisma
+DamageDigits.CriticalStyle.Prism.description=Usa algarismos estreitos biselados.
+DamageDigits.CriticalStyle.Inferno.label=Inferno
+DamageDigits.CriticalStyle.Inferno.description=Letras inclinadas de banda desenhada com efeito de fogo.
+DamageDigits.CriticalStyle.Candy.label=Doce
+DamageDigits.CriticalStyle.Candy.description=Algarismos arredondados com acabamento brilhante.
+DamageDigits.CriticalStyle.Storm.label=Tempestade
+DamageDigits.CriticalStyle.Storm.description=Algarismos angulares com reflexo metálico.
+DamageDigits.TotalStyle.label=Totais de vários golpes
+DamageDigits.TotalStyle.Original.label=Original
+DamageDigits.TotalStyle.Original.description=Usa os algarismos do jogo.
+DamageDigits.TotalStyle.Prism.label=Prisma
+DamageDigits.TotalStyle.Prism.description=Usa algarismos estreitos biselados.
+DamageDigits.TotalStyle.Inferno.label=Inferno
+DamageDigits.TotalStyle.Inferno.description=Letras inclinadas de banda desenhada com efeito de fogo.
+DamageDigits.TotalStyle.Candy.label=Doce
+DamageDigits.TotalStyle.Candy.description=Algarismos arredondados com acabamento brilhante.
+DamageDigits.TotalStyle.Storm.label=Tempestade
+DamageDigits.TotalStyle.Storm.description=Algarismos angulares com reflexo metálico.
+DamageDigits.RedStyle.label=Dano vermelho
+DamageDigits.RedStyle.Original.label=Original
+DamageDigits.RedStyle.Original.description=Usa os algarismos do jogo.
+DamageDigits.RedStyle.Prism.label=Prisma
+DamageDigits.RedStyle.Prism.description=Usa algarismos estreitos biselados.
+DamageDigits.RedStyle.Inferno.label=Inferno
+DamageDigits.RedStyle.Inferno.description=Letras inclinadas de banda desenhada com efeito de fogo.
+DamageDigits.RedStyle.Candy.label=Doce
+DamageDigits.RedStyle.Candy.description=Algarismos arredondados com acabamento brilhante.
+DamageDigits.RedStyle.Storm.label=Tempestade
+DamageDigits.RedStyle.Storm.description=Algarismos angulares com reflexo metálico.
+DamageDigits.BlueStyle.label=Dano azul
+DamageDigits.BlueStyle.Original.label=Original
+DamageDigits.BlueStyle.Original.description=Usa os algarismos do jogo.
+DamageDigits.BlueStyle.Prism.label=Prisma
+DamageDigits.BlueStyle.Prism.description=Usa algarismos estreitos biselados.
+DamageDigits.BlueStyle.Inferno.label=Inferno
+DamageDigits.BlueStyle.Inferno.description=Letras inclinadas de banda desenhada com efeito de fogo.
+DamageDigits.BlueStyle.Candy.label=Doce
+DamageDigits.BlueStyle.Candy.description=Algarismos arredondados com acabamento brilhante.
+DamageDigits.BlueStyle.Storm.label=Tempestade
+DamageDigits.BlueStyle.Storm.description=Algarismos angulares com reflexo metálico.
+DamageDigits.HealStyle.label=Cura
+DamageDigits.HealStyle.Original.label=Original
+DamageDigits.HealStyle.Original.description=Usa os algarismos do jogo.
+DamageDigits.HealStyle.Prism.label=Prisma
+DamageDigits.HealStyle.Prism.description=Usa algarismos estreitos biselados.
+DamageDigits.HealStyle.Inferno.label=Inferno
+DamageDigits.HealStyle.Inferno.description=Letras inclinadas de banda desenhada com efeito de fogo.
+DamageDigits.HealStyle.Candy.label=Doce
+DamageDigits.HealStyle.Candy.description=Algarismos arredondados com acabamento brilhante.
+DamageDigits.HealStyle.Storm.label=Tempestade
+DamageDigits.HealStyle.Storm.description=Algarismos angulares com reflexo metálico.
+DamageDigits.Size.label=Multiplicador de tamanho
+DamageDigits.Spacing.label=Multiplicador de espaçamento
+DamageDigits.Weight.label=Espessura do traço
+DamageDigits.Slant.label=Inclinação para a direita
+DamageDigits.Outline.label=Espessura do contorno
+DamageDigits.Gloss.label=Intensidade do bisel e do brilho
+DamageDigits.Ink.label=Cor do contorno
+DamageDigits.Depth.label=Profundidade do relevo
+DamageDigits.Impact.label=Ressalto no impacto
+DamageDigits.Gleam.label=Brilho em movimento
+DamageDigits.Burst.label=Raios nos golpes críticos (ativos por predefinição)
+DamageDigits.HitGradient.label=Golpes normais — gradiente
+DamageDigits.HitGradient.description=Cinco cores RRGGBB de cima para baixo. Em branco usa as cores predefinidas.
+DamageDigits.CriticalGradient.label=Golpes críticos — gradiente
+DamageDigits.CriticalGradient.description=Cinco cores RRGGBB de cima para baixo. Em branco usa as cores predefinidas.
+DamageDigits.TotalGradient.label=Totais de vários golpes — gradiente
+DamageDigits.TotalGradient.description=Cinco cores RRGGBB de cima para baixo. Em branco usa as cores predefinidas.
+DamageDigits.RedGradient.label=Dano vermelho — gradiente
+DamageDigits.RedGradient.description=Cinco cores RRGGBB de cima para baixo. Em branco usa as cores predefinidas.
+DamageDigits.BlueGradient.label=Dano azul — gradiente
+DamageDigits.BlueGradient.description=Cinco cores RRGGBB de cima para baixo. Em branco usa as cores predefinidas.
+DamageDigits.HealGradient.label=Cura — gradiente
+DamageDigits.HealGradient.description=Cinco cores RRGGBB de cima para baixo. Em branco usa as cores predefinidas.
+DamageDigits.Highlight.label=Prisma — Reflexo
+DamageDigits.Hit.label=Prisma — Golpes normais
+DamageDigits.Critical.label=Prisma — Golpes críticos
+DamageDigits.Total.label=Prisma — Totais de vários golpes
+DamageDigits.Red.label=Prisma — Dano vermelho
+DamageDigits.Blue.label=Prisma — Dano azul
+DamageDigits.Heal.label=Prisma — Cura
 
 # DamageNumbers
 DamageNumbers.description=Os números flutuantes de dano e cura mostram o valor completo em vez de pararem em 999999 quando a apresentação de dano alargada do jogo está desligada.
@@ -627,11 +733,6 @@ SmoothSprites.description=Suaviza as animações de personagens e monstros com f
 SmoothSprites.SmoothSprites.label=AnimaÃ§Ãµes de personagens suaves
 SmoothSprites.SmoothSprites.description=Os monstros, os NPC e as personagens dos jogadores movem-se passando por imagens intermÃ©dias adicionais geradas a partir dos fotogramas da sua prÃ³pria animaÃ§Ã£o, pelo que as suas animaÃ§Ãµes ficam vÃ¡rias vezes mais suaves; os fotogramas desenhados nÃ£o sÃ£o alterados e as imagens intermÃ©dias usam apenas as cores do prÃ³prio sprite. As animaÃ§Ãµes cujos fotogramas sÃ£o demasiado diferentes para serem ligados mantÃªm a animaÃ§Ã£o do jogo. Ativado por predefiniÃ§Ã£o.
 
-# VSync
-VSync.description=Liga ou desliga a sincronização vertical, com DirectX 7, DirectX 9 e DirectX 12.
-VSync.Enabled.label=Sincronização vertical
-VSync.Enabled.description=Ligada, como no jogo: cada fotograma espera pela atualização do ecrã, por isso a taxa de fotogramas fica na frequência do monitor. Desligada: os fotogramas aparecem assim que são desenhados, com mais fotogramas por segundo e menos atraso de entrada, mas a imagem pode apresentar cortes (tearing).
-
 # WeatherEffects
 WeatherEffects.description=Escolha o clima, incluindo chuva e neve que param nos telhados, nas árvores e na água. Desativado por predefinição.
 WeatherEffects.Weather.label=Clima e hora do dia
@@ -785,18 +886,6 @@ ExpBars.BottomBarJobColor.label=Cor do preenchimento de classe
 ExpBars.BottomBarJobColor.description=Cor do preenchimento da experiência de classe em 0xBBGGRR; a predefinição é azul.
 ExpBars.BottomBarTrackColor.label=Cor do fundo da barra
 ExpBars.BottomBarTrackColor.description=Cor da parte vazia da barra inferior em 0xBBGGRR; a predefinição é cinzento-azulado escuro.
-
-# FixMinimapWindowFps
-FixMinimapWindowFps.description=Impede que o minimapa se redesenhe em cada fotograma nos mapas que mostram botões de cidade sobre ele: só é redesenhado quando muda a sua posição ou um dos botões.
-
-# FixNameBalloonFps
-FixNameBalloonFps.description=Impede que o nome mostrado sobre a personagem sob o rato seja reconstruído e redesenhado em cada fotograma: só é redesenhado quando o texto, a cor ou o ícone mudam.
-
-# FixShortcutWindowFps
-FixShortcutWindowFps.description=Impede que as duas barras de atalhos (F12) se redesenhem em cada fotograma: cada uma só é redesenhada quando muda um espaço, a quantidade de um item, o nível de uma competência ou o espaço realçado. Os tempos de recarga das competências continuam animados.
-
-# FixSkillWindowFps
-FixSkillWindowFps.description=Impede que as janelas de competências (Alt+S) e de equipamento (Alt+Q) se redesenhem em cada fotograma: só a personagem nelas é redesenhada sozinha, o resto apenas quando algo na janela muda.
 
 # FlagEmotes
 FlagEmotes.description=Escolhe que emoticon de bandeira mostra cada atalho de bandeira Ctrl+1..9.
@@ -1078,11 +1167,6 @@ ShortcutWindow.RepeatHeldKeys.description=Manter premida uma tecla de atalho (F1
 # TextDrawHooks
 TextDrawHooks.description=Plugin base: é dono dos hooks UIWindow::DrawTextAt e UIWindow::DrawRightAlignedText e permite que os plugins dependentes reescrevam ou saltem o texto (e a posição) que uma janela desenha.
 
-# TextWidthCache
-TextWidthCache.description=Lembra a largura e a altura de cada texto da interface, em vez de perguntar de novo ao Windows sempre que é medido. O nome sobre a personagem sob o rato é medido em cada fotograma, e uma multidão de monstros a falar ao mesmo tempo mede centenas de linhas num fotograma; o texto fica exatamente igual.
-TextWidthCache.Verify.label=Verificar com o jogo (diagnóstico)
-TextWidthCache.Verify.description=Também volta a medir, à maneira do jogo, cada texto lembrado e escreve no RoPluginHost.log, a cada segundo, quantos tamanhos foram comparados e quantos diferiram. Apenas para testes: torna o jogo mais lento.
-
 # TranslateText
 TranslateText.description=Mostra em inglês as poucas palavras coreanas que vêm no próprio jogo: alguns títulos de janela e botões, a janela de denúncia de programas ilegais, o aviso de tempo de jogo de hora a hora e a data de eliminação do personagem.
 
@@ -1246,9 +1330,6 @@ NetworkTweaks.SendMD5Hash.description=Antes do pacote de início de sessão, env
 NetworkTweaks.PacketKeys.label=Chaves de cifra de pacotes
 NetworkTweaks.PacketKeys.description=Três números hexadecimais, por exemplo "0x4C17382A, 0x7ED2E7E1, 0x21CA2E1E", iguais às chaves de pacote do servidor. Os IDs de pacote que o jogo envia passam a ser cifrados com elas. Vazio, como o jogo faz: os IDs são enviados sem cifra.
 
-# PacketPacing
-PacketPacing.description=Mantém o jogo fluido quando uma multidão aparece de uma vez: uma rajada de mensagens do servidor é tratada ao longo de algumas imagens em vez de congelar o jogo durante uma imagem longa. Nada é ignorado nem reordenado, e as mudanças de mapa carregam como antes.
-
 # WebServices
 WebServices.description=O endereço do serviço web do servidor (emblemas de clã, cópia de segurança da loja de mercador, dados do utilizador), os caminhos da loja de mercador nesse serviço e a abertura de páginas web no seu próprio navegador.
 WebServices.ServiceUrl.label=Endereço do serviço web
@@ -1270,56 +1351,32 @@ ActorPickPool.description=Mantém o jogo rápido em multidões: a área clicáve
 ActorPickPool.Verify.label=Verificar com o jogo (diagnóstico)
 ActorPickPool.Verify.description=Também executa o código do próprio jogo para cada área clicável e escreve no RoPluginHost.log, a cada segundo, quantas foram comparadas e quantas diferiram. Apenas para testes: torna o jogo mais lento.
 
-# AllowMultipleInstances
-AllowMultipleInstances.description=Permite correr vários clientes do jogo ao mesmo tempo, ignorando a verificação de instância única "MutexInit" ao arrancar.
-
-# DebugTools
-DebugTools.description=Ferramentas para programadores de servidores: um comando /crash, abrir qualquer janela pelo número, registos de ping e de recursos, uma linha de chat para pacotes que o cliente não conhece e um contador de FPS. Tudo desligado por predefinição.
-DebugTools.CrashCommand.label=Comando /crash
-DebugTools.CrashCommand.description=Escrever /crash faz o jogo falhar de propósito, para testar o relatório de falhas.
-DebugTools.MakeWindowCommand.label=Comando /makewindow
-DebugTools.MakeWindowCommand.description=Escrever /makewindow <número> abre a janela com esse número interno.
-DebugTools.PingLog.label=Registo de ping
-DebugTools.PingLog.description=O jogo escreve os tempos da ligação em PingLog.txt na pasta do cliente.
-DebugTools.ResourceLog.label=Registo de recursos
-DebugTools.ResourceLog.description=Todos os ficheiros que o jogo carrega são listados em resources.log na pasta do cliente. O ficheiro pode ficar muito grande.
-DebugTools.PacketErrors.label=Assinalar pacotes desconhecidos
-DebugTools.PacketErrors.description=Uma linha de chat indica cada número de pacote enviado pelo servidor que o cliente não conhece, uma vez por número.
-DebugTools.Fps.label=Contador de FPS
-DebugTools.Fps.description=Uma vez por segundo, a janela de chat mostra quantos fotogramas o jogo desenhou.
+# BatchedCastingCircles
+BatchedCastingCircles.description=Mantém o jogo fluido quando muitos monstros ou jogadores conjuram ao mesmo tempo: os círculos de conjuração e os anéis de teletransporte são desenhados de uma só vez cada um, em vez de triângulo a triângulo. Ficam exatamente iguais.
 
 # EffectParticlePool
 EffectParticlePool.description=Mantém o jogo fluido quando muitas habilidades começam ao mesmo tempo (uma multidão de monstros a conjurar em conjunto): a memória das partículas dos efeitos de habilidade é guardada e reutilizada em vez de ser devolvida ao Windows e pedida de novo para cada uma. Nada muda no ecrã.
 
-# ExtraDlls
-ExtraDlls.description=Carrega no jogo as DLLs adicionais que escolher quando ele arranca.
-ExtraDlls.Dlls.label=DLLs a carregar
-ExtraDlls.Dlls.description=Carregadas por esta ordem depois de o jogo arrancar. O jogo não carrega nenhuma.
-
 # FastObsoleteCheck
 FastObsoleteCheck.description=Inicia o jogo vários segundos mais depressa: a verificação de imagens de minimapa obsoletas no data.grf, feita antes de a janela aparecer, só olha para as imagens de minimapa do arquivo em vez de todos os ficheiros. São removidos os mesmos ficheiros.
 
-# GameControl
-GameControl.description=Ferramenta de desenvolvimento para testes automatizados. Permite que ferramentas locais controlem o jogo sem clicar ou escrever. Desativada por predefinição.
-GameControl.Enabled.label=Ativar o controlo do jogo
-GameControl.Enabled.description=Permite que programas neste computador enviem comandos ao jogo por MCP. Ative apenas num cliente de testes.
-GameControl.Port.label=Porta local
-GameControl.Port.description=As ferramentas ligam-se a http://127.0.0.1:<port>/mcp. Se a porta estiver ocupada, é usada a primeira livre das nove seguintes.
+# FixMinimapWindowFps
+FixMinimapWindowFps.description=Impede que o minimapa se redesenhe em cada fotograma nos mapas que mostram botões de cidade sobre ele: só é redesenhado quando muda a sua posição ou um dos botões.
 
-# LuaFiles
-LuaFiles.description=Base para plugins que carregam ficheiros Lua extra: permite-lhes substituir um ficheiro Lua que o cliente carrega por outro, carregar mais ficheiros logo a seguir ou ignorar uma falha ao carregar um ficheiro.
+# FixNameBalloonFps
+FixNameBalloonFps.description=Impede que o nome mostrado sobre a personagem sob o rato seja reconstruído e redesenhado em cada fotograma: só é redesenhado quando o texto, a cor ou o ícone mudam.
 
-# LuaOverrides
-LuaOverrides.description=Carrega os ficheiros Lua de substituição do llchrisll (ou os seus): substitui alguns ficheiros Lua do cliente e carrega outros logo a seguir aos originais que estendem. Os ficheiros não estão incluídos.
-LuaOverrides.Replace.label=Ficheiros substituídos
-LuaOverrides.Replace.description=Original=Substituto, ambos dentro de Lua Files\\ sem extensão: o substituto é carregado no lugar.
-LuaOverrides.LoadBefore.label=Ficheiros carregados antes
-LuaOverrides.LoadBefore.description=Original=Extra, ambos dentro de Lua Files\\ sem extensão: o ficheiro extra é carregado imediatamente antes do original.
-LuaOverrides.LoadAfter.label=Ficheiros carregados depois
-LuaOverrides.LoadAfter.description=Original=Extra, ambos dentro de Lua Files\\ sem extensão: o ficheiro extra é carregado imediatamente depois do original. Um nome que comece por \\ é obtido da pasta data, p. ex. \\system\\OngoingQuestInfoList_True=\\system\\MyQuests para missões personalizadas.
+# FixShortcutWindowFps
+FixShortcutWindowFps.description=Impede que as duas barras de atalhos (F12) se redesenhem em cada fotograma: cada uma só é redesenhada quando muda um espaço, a quantidade de um item, o nível de uma competência ou o espaço realçado. Os tempos de recarga das competências continuam animados.
+
+# FixSkillWindowFps
+FixSkillWindowFps.description=Impede que as janelas de competências (Alt+S) e de equipamento (Alt+Q) se redesenhem em cada fotograma: só a personagem nelas é redesenhada sozinha, o resto apenas quando algo na janela muda.
 
 # OptimizeSwitch
 OptimizeSwitch.description=Escreva /optimize no chat para ativar ou desativar as otimizações de desempenho durante o jogo e comparar os fotogramas por segundo. Começam ativadas; use /optimize on para as ativar e /optimize off para as desativar. Desativar também devolve a pausa por fotograma do próprio jogo que o Sleep Delays remove.
+
+# PacketPacing
+PacketPacing.description=Mantém o jogo fluido quando uma multidão aparece de uma vez: uma rajada de mensagens do servidor é tratada ao longo de algumas imagens em vez de congelar o jogo durante uma imagem longa. Nada é ignorado nem reordenado, e as mudanças de mapa carregam como antes.
 
 # PerfMonitor
 PerfMonitor.description=Mede o desempenho do jogo enquanto joga: fotogramas por segundo, em que é que cada fotograma gasta o tempo, um gráfico de chamas do código do jogo, as suas threads e a latência da ligação. Abra a página que disponibiliza num navegador deste computador, ou ligue uma ferramenta de IA. Nada é enviado para mais lado nenhum.
@@ -1342,6 +1399,68 @@ ProcessPriority.InactivePriority.Idle.description=O jogo abranda muito enquanto 
 ProcessPriority.InactivePriority.Normal.label=Normal
 ProcessPriority.InactivePriority.Normal.description=O jogo continua a correr normalmente atrás de outras janelas (útil com vários clientes abertos).
 
+# SleepDelays
+SleepDelays.description=Muda os atrasos Sleep(0) e Sleep(1) do cliente: a pausa nos caminhos de carregamento/entrada e a pausa por fotograma do ciclo do jogo.
+SleepDelays.InputDelay.label=Atraso de entrada (ms)
+SleepDelays.InputDelay.description=Milissegundos que o cliente dorme onde chama Sleep(0); o jogo usa 0.
+SleepDelays.GameLoopDelay.label=Atraso do ciclo do jogo (ms)
+SleepDelays.GameLoopDelay.description=Milissegundos que o ciclo do jogo dorme em cada fotograma (o seu Sleep(1)); 0 por predefinição, o jogo usa 1: mais reativo, mas usa mais CPU.
+
+# TerrainPickCache
+TerrainPickCache.description=Encontra a célula do mapa sob o rato uma única vez e reutiliza-a enquanto o rato e a câmara estão parados, em vez de procurar no terreno de novo duas vezes por fotograma. O cursor e os cliques funcionam da mesma forma.
+
+# TextWidthCache
+TextWidthCache.description=Lembra a largura e a altura de cada texto da interface, em vez de perguntar de novo ao Windows sempre que é medido. O nome sobre a personagem sob o rato é medido em cada fotograma, e uma multidão de monstros a falar ao mesmo tempo mede centenas de linhas num fotograma; o texto fica exatamente igual.
+TextWidthCache.Verify.label=Verificar com o jogo (diagnóstico)
+TextWidthCache.Verify.description=Também volta a medir, à maneira do jogo, cada texto lembrado e escreve no RoPluginHost.log, a cada segundo, quantos tamanhos foram comparados e quantos diferiram. Apenas para testes: torna o jogo mais lento.
+
+# VSync
+VSync.description=Liga ou desliga a sincronização vertical, com DirectX 7, DirectX 9 e DirectX 12.
+VSync.Enabled.label=Sincronização vertical
+VSync.Enabled.description=Ligada, como no jogo: cada fotograma espera pela atualização do ecrã, por isso a taxa de fotogramas fica na frequência do monitor. Desligada: os fotogramas aparecem assim que são desenhados, com mais fotogramas por segundo e menos atraso de entrada, mas a imagem pode apresentar cortes (tearing).
+
+# AllowMultipleInstances
+AllowMultipleInstances.description=Permite correr vários clientes do jogo ao mesmo tempo, ignorando a verificação de instância única "MutexInit" ao arrancar.
+
+# DebugTools
+DebugTools.description=Ferramentas para programadores de servidores: um comando /crash, abrir qualquer janela pelo número, registos de ping e de recursos, uma linha de chat para pacotes que o cliente não conhece e um contador de FPS. Tudo desligado por predefinição.
+DebugTools.CrashCommand.label=Comando /crash
+DebugTools.CrashCommand.description=Escrever /crash faz o jogo falhar de propósito, para testar o relatório de falhas.
+DebugTools.MakeWindowCommand.label=Comando /makewindow
+DebugTools.MakeWindowCommand.description=Escrever /makewindow <número> abre a janela com esse número interno.
+DebugTools.PingLog.label=Registo de ping
+DebugTools.PingLog.description=O jogo escreve os tempos da ligação em PingLog.txt na pasta do cliente.
+DebugTools.ResourceLog.label=Registo de recursos
+DebugTools.ResourceLog.description=Todos os ficheiros que o jogo carrega são listados em resources.log na pasta do cliente. O ficheiro pode ficar muito grande.
+DebugTools.PacketErrors.label=Assinalar pacotes desconhecidos
+DebugTools.PacketErrors.description=Uma linha de chat indica cada número de pacote enviado pelo servidor que o cliente não conhece, uma vez por número.
+DebugTools.Fps.label=Contador de FPS
+DebugTools.Fps.description=Uma vez por segundo, a janela de chat mostra quantos fotogramas o jogo desenhou.
+
+# ExtraDlls
+ExtraDlls.description=Carrega no jogo as DLLs adicionais que escolher quando ele arranca.
+ExtraDlls.Dlls.label=DLLs a carregar
+ExtraDlls.Dlls.description=Carregadas por esta ordem depois de o jogo arrancar. O jogo não carrega nenhuma.
+
+# GameControl
+GameControl.description=Ferramenta de desenvolvimento para testes automatizados. Permite que ferramentas locais controlem o jogo sem clicar ou escrever. Desativada por predefinição.
+GameControl.Enabled.label=Ativar o controlo do jogo
+GameControl.Enabled.description=Permite que programas neste computador enviem comandos ao jogo por MCP. Ative apenas num cliente de testes.
+GameControl.Port.label=Porta local
+GameControl.Port.description=As ferramentas ligam-se a http://127.0.0.1:<port>/mcp. Se a porta estiver ocupada, é usada a primeira livre das nove seguintes.
+
+# LuaFiles
+LuaFiles.description=Base para plugins que carregam ficheiros Lua extra: permite-lhes substituir um ficheiro Lua que o cliente carrega por outro, carregar mais ficheiros logo a seguir ou ignorar uma falha ao carregar um ficheiro.
+
+# LuaOverrides
+LuaOverrides.description=Carrega os ficheiros Lua de substituição do llchrisll (ou os seus): substitui alguns ficheiros Lua do cliente e carrega outros logo a seguir aos originais que estendem. Os ficheiros não estão incluídos.
+LuaOverrides.Replace.label=Ficheiros substituídos
+LuaOverrides.Replace.description=Original=Substituto, ambos dentro de Lua Files\\ sem extensão: o substituto é carregado no lugar.
+LuaOverrides.LoadBefore.label=Ficheiros carregados antes
+LuaOverrides.LoadBefore.description=Original=Extra, ambos dentro de Lua Files\\ sem extensão: o ficheiro extra é carregado imediatamente antes do original.
+LuaOverrides.LoadAfter.label=Ficheiros carregados depois
+LuaOverrides.LoadAfter.description=Original=Extra, ambos dentro de Lua Files\\ sem extensão: o ficheiro extra é carregado imediatamente depois do original. Um nome que comece por \\ é obtido da pasta data, p. ex. \\system\\OngoingQuestInfoList_True=\\system\\MyQuests para missões personalizadas.
+
 # RelaunchOnRestart
 RelaunchOnRestart.description=Quando uma alteração nas Game Settings exige reiniciar (resolução, modo de janela) e carrega em OK, o cliente volta a iniciar-se com os mesmos argumentos em vez de abrir o endereço web de reinício.
 
@@ -1353,13 +1472,6 @@ ServiceFixes.NoMessageRot.label=Não descodificar as mensagens
 ServiceFixes.NoMessageRot.description=As mensagens e as falas dos animais de estimação e dos monstros são usadas tal como estão, em vez de terem as letras espelhadas nos tipos de serviço não coreanos.
 ServiceFixes.ServiceFlags.label=Guardar sempre os indicadores de serviço
 ServiceFixes.ServiceFlags.description=Os indicadores de serviço enviados pelo servidor são guardados em todos os tipos de serviço, não só na Coreia e em alguns outros.
-
-# SleepDelays
-SleepDelays.description=Muda os atrasos Sleep(0) e Sleep(1) do cliente: a pausa nos caminhos de carregamento/entrada e a pausa por fotograma do ciclo do jogo.
-SleepDelays.InputDelay.label=Atraso de entrada (ms)
-SleepDelays.InputDelay.description=Milissegundos que o cliente dorme onde chama Sleep(0); o jogo usa 0.
-SleepDelays.GameLoopDelay.label=Atraso do ciclo do jogo (ms)
-SleepDelays.GameLoopDelay.description=Milissegundos que o ciclo do jogo dorme em cada fotograma (o seu Sleep(1)); 0 por predefinição, o jogo usa 1: mais reativo, mas usa mais CPU.
 
 # SystemTweaks
 SystemTweaks.description=Definições do registo em HKEY_CURRENT_USER em vez de HKEY_LOCAL_MACHINE, nenhuma reação a um depurador ligado, arranque sem o argumento do launcher e atalhos a funcionar no Wine.

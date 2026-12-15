@@ -20,7 +20,13 @@ use crate::settings;
 use crate::status::{Processes, Status};
 
 /// Plugins a fresh setup turns on, with their dependencies; every other new plugin starts off.
-pub const ESSENTIAL: &[&str] = &["AllowModifiedGrfs", "ChatFilters", "ClientInfo", "FastObsoleteCheck", "FixMinimapWindowFps", "FixShortcutWindowFps", "FixSkillWindowFps", "Fonts", "GrfsEmbedded", "ProcessPriority", "ReadDataFolderFirst", "ServiceFixes", "SleepDelays", "SystemTweaks", "UiTweaks", "WindowFrame", "WindowIcon"];
+pub const ESSENTIAL: &[&str] = &[
+    "ActorLookup", "ActorPickPool", "AllowModifiedGrfs", "BatchedCastingCircles", "ChatFilters", "ClientInfo",
+    "EffectParticlePool", "FastObsoleteCheck", "FixMinimapWindowFps", "FixNameBalloonFps", "FixShortcutWindowFps",
+    "FixSkillWindowFps", "Fonts", "GrfsEmbedded", "HideFeatures", "KoreanNotices", "OptimizeSwitch", "PacketPacing",
+    "ProcessPriority", "ReadDataFolderFirst", "ServiceFixes", "SleepDelays", "SystemTweaks", "TerrainPickCache",
+    "TextWidthCache", "UiTweaks", "VSync", "WindowFrame", "WindowIcon",
+];
 
 /// Setting values a plugin gets when setup or update installs it into a client for the first time, where they differ
 /// from its plugin.toml default. A plugin already installed keeps the user's values.
@@ -581,6 +587,19 @@ mod tests {
 
     fn read(path: &Path) -> String {
         fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn performance_presets_leave_monitoring_opt_in() {
+        let dir = TempDir::new();
+        for name in ["ActorLookup", "OptimizeSwitch", "PerfMonitor"] {
+            let text = plugin(name, "").replace("category = \"T\"", "category = \"Performance\"");
+            dir.write(&format!("plugins/{name}.toml"), &text);
+            dir.write(&format!("plugins/{name}.dll"), name);
+        }
+        let (available, _) = manifest::manifests(&dir.path().join("plugins"));
+        let new = available.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(disabled_after(&available, &[], &new).0, ["PerfMonitor"]);
     }
 
     fn check_cycle(real_exes: bool) {

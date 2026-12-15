@@ -2516,6 +2516,7 @@ fn category_title(title: &str) -> &str {
         "Interface" => t!("category.interface"),
         "Login" => t!("category.login"),
         "Network" => t!("category.network"),
+        "Performance" => t!("category.performance"),
         "System" => t!("category.system"),
         "Window" => t!("category.window"),
         other => other,

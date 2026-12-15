@@ -483,7 +483,7 @@ The base is always loaded before your plugin. If it is missing or turned off, yo
 
 Rarely, the behaviour you want is a call to Windows itself (`Sleep`, `MessageBoxA`, `CreateWindowExA`...) written
 directly inside a big game function. Then use `ro::HookSystem`. **But it catches every caller in the process**, not
-only the game, so always check who called. From [SleepDelays](../Plugins/System/SleepDelays/Plugin.cpp):
+only the game, so always check who called. From [SleepDelays](../Plugins/Performance/SleepDelays/Plugin.cpp):
 
 ```cpp
 void WINAPI SleepDetour(DWORD milliseconds) {

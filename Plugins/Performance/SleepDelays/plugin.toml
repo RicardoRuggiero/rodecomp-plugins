@@ -1,0 +1,20 @@
+name = "SleepDelays"
+category = "Performance"
+version = "1.2.1"
+description = "Changes the client's Sleep(0) and Sleep(1) delays: the yield in its loading/input paths and the per-frame game loop sleep."
+
+[settings.InputDelay]
+type = "int"
+label = "Input delay (ms)"
+description = "Milliseconds the client sleeps where it calls Sleep(0); the game uses 0."
+default = 0
+min = 0
+max = 1000
+
+[settings.GameLoopDelay]
+type = "int"
+label = "Game loop delay (ms)"
+description = "Milliseconds the game loop sleeps each frame (its Sleep(1)); 0 by default, the game uses 1: more responsive, but uses more CPU."
+default = 0
+min = 0
+max = 1000

@@ -1,0 +1,274 @@
+name = "DamageDigits"
+category = "Graphics"
+version = "1.1.1"
+description = "Style damage digits, K and M. Optionally style healing in By hit type mode."
+
+[settings.Style]
+type = "enum"
+label = "Damage digits"
+default = "Original"
+values = ["Original", "Prism", "Inferno", "Candy", "Storm", "Custom"]
+[settings.Style.choices]
+Original = { label = "Original", description = "Use the game\u2019s own digits." }
+Prism = { label = "Prism", description = "Use narrow bevelled digits." }
+Inferno = { label = "Inferno", description = "Slanted comic lettering with a fiery finish." }
+Candy = { label = "Candy", description = "Rounded digits with a glossy finish." }
+Storm = { label = "Storm", description = "Angular digits with a metallic reflection." }
+Custom = { label = "By hit type", description = "Choose a different style for each hit type and healing." }
+
+[settings.HitStyle]
+type = "enum"
+label = "Normal hits"
+default = "Storm"
+values = ["Original", "Prism", "Inferno", "Candy", "Storm"]
+when = { Style = "Custom" }
+[settings.HitStyle.choices]
+Original = { label = "Original", description = "Use the game\u2019s own digits." }
+Prism = { label = "Prism", description = "Use narrow bevelled digits." }
+Inferno = { label = "Inferno", description = "Slanted comic lettering with a fiery finish." }
+Candy = { label = "Candy", description = "Rounded digits with a glossy finish." }
+Storm = { label = "Storm", description = "Angular digits with a metallic reflection." }
+
+[settings.CriticalStyle]
+type = "enum"
+label = "Critical hits"
+default = "Inferno"
+values = ["Original", "Prism", "Inferno", "Candy", "Storm"]
+when = { Style = "Custom" }
+[settings.CriticalStyle.choices]
+Original = { label = "Original", description = "Use the game\u2019s own digits." }
+Prism = { label = "Prism", description = "Use narrow bevelled digits." }
+Inferno = { label = "Inferno", description = "Slanted comic lettering with a fiery finish." }
+Candy = { label = "Candy", description = "Rounded digits with a glossy finish." }
+Storm = { label = "Storm", description = "Angular digits with a metallic reflection." }
+
+[settings.TotalStyle]
+type = "enum"
+label = "Multi-hit totals"
+default = "Inferno"
+values = ["Original", "Prism", "Inferno", "Candy", "Storm"]
+when = { Style = "Custom" }
+[settings.TotalStyle.choices]
+Original = { label = "Original", description = "Use the game\u2019s own digits." }
+Prism = { label = "Prism", description = "Use narrow bevelled digits." }
+Inferno = { label = "Inferno", description = "Slanted comic lettering with a fiery finish." }
+Candy = { label = "Candy", description = "Rounded digits with a glossy finish." }
+Storm = { label = "Storm", description = "Angular digits with a metallic reflection." }
+
+[settings.RedStyle]
+type = "enum"
+label = "Red damage"
+default = "Inferno"
+values = ["Original", "Prism", "Inferno", "Candy", "Storm"]
+when = { Style = "Custom" }
+[settings.RedStyle.choices]
+Original = { label = "Original", description = "Use the game\u2019s own digits." }
+Prism = { label = "Prism", description = "Use narrow bevelled digits." }
+Inferno = { label = "Inferno", description = "Slanted comic lettering with a fiery finish." }
+Candy = { label = "Candy", description = "Rounded digits with a glossy finish." }
+Storm = { label = "Storm", description = "Angular digits with a metallic reflection." }
+
+[settings.BlueStyle]
+type = "enum"
+label = "Blue damage"
+default = "Storm"
+values = ["Original", "Prism", "Inferno", "Candy", "Storm"]
+when = { Style = "Custom" }
+[settings.BlueStyle.choices]
+Original = { label = "Original", description = "Use the game\u2019s own digits." }
+Prism = { label = "Prism", description = "Use narrow bevelled digits." }
+Inferno = { label = "Inferno", description = "Slanted comic lettering with a fiery finish." }
+Candy = { label = "Candy", description = "Rounded digits with a glossy finish." }
+Storm = { label = "Storm", description = "Angular digits with a metallic reflection." }
+
+[settings.HealStyle]
+type = "enum"
+label = "Healing"
+default = "Candy"
+values = ["Original", "Prism", "Inferno", "Candy", "Storm"]
+when = { Style = "Custom" }
+[settings.HealStyle.choices]
+Original = { label = "Original", description = "Use the game\u2019s own digits." }
+Prism = { label = "Prism", description = "Use narrow bevelled digits." }
+Inferno = { label = "Inferno", description = "Slanted comic lettering with a fiery finish." }
+Candy = { label = "Candy", description = "Rounded digits with a glossy finish." }
+Storm = { label = "Storm", description = "Angular digits with a metallic reflection." }
+
+[settings.Size]
+type = "float"
+label = "Size multiplier"
+default = 2.15
+min = 0.5
+max = 3.0
+step = 0.05
+when = { Style = ["Prism", "Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.Spacing]
+type = "float"
+label = "Spacing multiplier"
+default = 1.05
+min = 1.0
+max = 1.6
+step = 0.05
+when = { Style = ["Prism", "Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.Weight]
+type = "float"
+label = "Stroke weight"
+default = 4.2
+min = 3.0
+max = 5.0
+step = 0.1
+when = { Style = ["Prism", "Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.Slant]
+type = "float"
+label = "Slant to the right"
+default = 0.12
+min = 0.0
+max = 0.16
+step = 0.01
+when = { Style = ["Prism", "Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.Outline]
+type = "float"
+label = "Outline thickness"
+default = 2.8
+min = 0.0
+max = 3.5
+step = 0.1
+when = { Style = ["Prism", "Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.Gloss]
+type = "float"
+label = "Bevel and gleam intensity"
+default = 0.55
+min = 0.0
+max = 1.0
+step = 0.05
+when = { Style = ["Prism", "Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.Ink]
+type = "string"
+label = "Outline colour"
+default = "160F32"
+when = { Style = ["Prism", "Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.Depth]
+type = "int"
+default = 9
+min = 0
+max = 12
+label = "Extrusion depth"
+when = { Style = ["Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.Impact]
+type = "float"
+default = 0.36
+min = 0.0
+max = 1.0
+step = 0.02
+label = "Impact bounce"
+when = { Style = ["Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.Gleam]
+type = "bool"
+default = false
+label = "Moving glint"
+when = { Style = ["Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.Burst]
+type = "bool"
+default = true
+label = "Critical rays (on by default)"
+when = { Style = ["Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.HitGradient]
+type = "list"
+of = "string"
+default = []
+label = "Normal hits — gradient"
+description = "Five RRGGBB colours from top to bottom. Empty uses the preset."
+when = { Style = ["Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.CriticalGradient]
+type = "list"
+of = "string"
+default = []
+label = "Critical hits — gradient"
+description = "Five RRGGBB colours from top to bottom. Empty uses the preset."
+when = { Style = ["Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.TotalGradient]
+type = "list"
+of = "string"
+default = []
+label = "Multi-hit totals — gradient"
+description = "Five RRGGBB colours from top to bottom. Empty uses the preset."
+when = { Style = ["Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.RedGradient]
+type = "list"
+of = "string"
+default = []
+label = "Red damage — gradient"
+description = "Five RRGGBB colours from top to bottom. Empty uses the preset."
+when = { Style = ["Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.BlueGradient]
+type = "list"
+of = "string"
+default = []
+label = "Blue damage — gradient"
+description = "Five RRGGBB colours from top to bottom. Empty uses the preset."
+when = { Style = ["Inferno", "Candy", "Storm", "Custom"] }
+
+[settings.HealGradient]
+type = "list"
+of = "string"
+default = []
+label = "Healing — gradient"
+description = "Five RRGGBB colours from top to bottom. Empty uses the preset."
+when = { Style = ["Custom"] }
+
+[settings.Highlight]
+type = "string"
+label = "Prism — Highlight"
+default = "FFFFEF"
+when = { Style = ["Prism", "Custom"] }
+
+[settings.Hit]
+type = "string"
+label = "Prism — Normal hits"
+default = "23BCF8"
+when = { Style = ["Prism", "Custom"] }
+
+[settings.Critical]
+type = "string"
+label = "Prism — Critical hits"
+default = "FF511C"
+when = { Style = ["Prism", "Custom"] }
+
+[settings.Total]
+type = "string"
+label = "Prism — Multi-hit totals"
+default = "FFAB00"
+when = { Style = ["Prism", "Custom"] }
+
+[settings.Red]
+type = "string"
+label = "Prism — Red damage"
+default = "F01754"
+when = { Style = ["Prism", "Custom"] }
+
+[settings.Blue]
+type = "string"
+label = "Prism — Blue damage"
+default = "4343FF"
+when = { Style = ["Prism", "Custom"] }
+
+[settings.Heal]
+type = "string"
+default = "19DD92"
+label = "Prism — Healing"
+when = { Style = ["Custom"] }

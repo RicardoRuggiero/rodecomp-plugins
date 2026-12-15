@@ -1,7 +1,0 @@
-name = "BatchedCastingCircles"
-category = "Graphics"
-version = "1.2.0"
-description = "Keeps the game smooth when many monsters or players cast at once: skill casting circles and teleport rings are drawn in one go each instead of triangle by triangle. They look exactly the same."
-
-[dependencies]
-OptimizeSwitch = "^2.0.0"
