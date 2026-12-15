@@ -3,6 +3,7 @@
 #include "Shadows.h"
 
 #include "RoPlugin.h"
+#include "OptimizeSwitchApi.h"
 
 #include <algorithm>
 #include <cmath>
@@ -277,7 +278,24 @@ technique Sprites {
       ULONGLONG tick = 0;
       RenderLayerTarget* map = nullptr;         // R32F with its own depth buffer
       RenderLayerTarget* staticMap = nullptr;   // the map with the terrain and the models only
-      bool staticReady = false;                 // staticMap is this frame's
+      bool staticReady = false;                 // spriteMap is this frame's
+      RenderLayerTarget* spriteMap = nullptr;   // staticMap or fixedMap: the terrain and the models only
+      // The terrain and the models drawn into the map (colour and depth), kept while what they were drawn with stays:
+      // the light rows, the GPU buffer's revision and the batches. Direct3D 12 only (RenderLayer copies depth there).
+      RenderLayerTarget* fixedMap = nullptr;
+      bool fixedMapValid = false;
+      float fixedMapRows[3][4] = {};
+      float lastRows[3][4] = {};                // the previous frame's light rows
+      unsigned fixedMapRevision = 0;
+      std::vector<ShadowBatch> fixedMapBatches;
+      // Verify: the cached map and a redrawn one read back and compared some frames later.
+      RenderLayerTarget* verifyMap = nullptr;
+      resource readback = {};
+      unsigned readbackPitch = 0, readbackDepthPitch = 0;
+      unsigned pendingFrames = 0;              // frames until the readback holds a comparison; 0: none pending
+      unsigned hitsSinceCheck = 0;
+      std::uint64_t hits = 0, misses = 0, checks = 0, mismatches = 0;
+      ULONGLONG lastReport = 0;
       RenderLayerBuffer* fixed = nullptr;
       unsigned fixedRevision = 0;
       unsigned fixedCount = 0;
@@ -336,6 +354,10 @@ technique Sprites {
         return false;
       }
       g_state.map = RenderLayer_CreateTarget(frame.device, kMapSize, kMapSize, format::r32_float, true);
+      if (frame.device->get_api() == device_api::d3d12) {
+        g_state.fixedMap = RenderLayer_CreateTarget(frame.device, kMapSize, kMapSize, format::r32_float, true);
+        if (!g_state.fixedMap) g_host->Log("%s: no memory to keep the map's casters between frames; drawn every frame", kName);
+      }
       g_state.staticMap = RenderLayer_CreateTarget(frame.device, kMapSize, kMapSize, format::r32_float, false);
       g_state.fixed = RenderLayer_CreateBuffer(frame.device);
       if (!g_state.map || !g_state.staticMap || !g_state.fixed) {
@@ -461,8 +483,8 @@ technique Sprites {
     }
 
     // Draws the batches into the bound map: from the kept buffer (fixed) or uploaded now (moving).
-    void DrawBatches(const RenderLayerFrame& frame, const std::vector<ShadowBatch>& batches, const ShadowVertex* vertices, unsigned available,
-                     CasterPass cutout) {
+    void DrawBatches(const RenderLayerFrame& frame, RenderLayerTarget* target, const std::vector<ShadowBatch>& batches, const ShadowVertex* vertices,
+                     unsigned available, CasterPass cutout) {
       Program& p = g_state.casters;
       resource_view textures[kTextures] = {};
       int bound = -1;
@@ -472,7 +494,7 @@ technique Sprites {
         const int pass = batch.texture ? cutout : kSolid;
         if (pass != bound) {
           if (p.textures[kCaster] >= 0) textures[p.textures[kCaster]] = RenderLayer_GameTexture(frame, batch.texture);
-          RenderLayer_BindPassTo(p.program, frame, pass, g_state.map, p.uniforms.data(), textures);
+          RenderLayer_BindPassTo(p.program, frame, pass, target, p.uniforms.data(), textures);
           bound = pass;
           boundTexture = batch.texture;
         } else if (batch.texture != boundTexture) {
@@ -486,6 +508,139 @@ technique Sprites {
           RenderLayer_DrawBuffer(frame, g_state.fixed, sizeof(ShadowVertex), batch.first, batch.count);
         }
       }
+    }
+
+    bool SameBatches(const std::vector<ShadowBatch>& a, const std::vector<ShadowBatch>& b) {
+      if (a.size() != b.size()) return false;
+      for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i].texture != b[i].texture || a[i].first != b[i].first || a[i].count != b[i].count) return false;
+      }
+      return true;
+    }
+
+    // REALTIMESHADOWS_CHECK=1: every 60th frame that reuses the kept casters, the map is also drawn the original way
+    // (cleared, every caster drawn) into another target; both are read back and compared byte for byte a few frames
+    // later, once the GPU is done. Counts go to RoPluginHost.log every 5 seconds.
+    const bool g_check = [] {
+      char value[8] = {};
+      return GetEnvironmentVariableA("REALTIMESHADOWS_CHECK", value, sizeof(value)) > 0 && value[0] == '1';
+    }();
+    constexpr unsigned kCheckEvery = 60, kCheckDelay = 8;
+    constexpr unsigned kMapBytes = kMapSize * kMapSize * 4;
+
+    resource TargetResource(const RenderLayerFrame& frame, RenderLayerTarget* target) {
+      return frame.device->get_resource_from_view(RenderLayer_TargetTexture(frame, target));
+    }
+
+    void CopyToReadback(const RenderLayerFrame& frame, RenderLayerTarget* target, uint64_t offset) {
+      const resource texture = TargetResource(frame, target);
+      const resource_usage readable = resource_usage::shader_resource, source = resource_usage::copy_source;
+      frame.list->barrier(1, &texture, &readable, &source);
+      frame.list->copy_texture_to_buffer(texture, 0, nullptr, g_state.readback, offset, kMapSize, kMapSize);
+      frame.list->barrier(1, &texture, &source, &readable);
+    }
+
+    // Compares a readback recorded kCheckDelay frames ago, and logs the counts.
+    void CheckReadback(device* device) {
+      if (g_state.pendingFrames > 0 && --g_state.pendingFrames == 0) {
+        void* data = nullptr;
+        if (device->map_buffer_region(g_state.readback, 0, 2ull * kMapBytes, map_access::read_only, &data)) {
+          const auto* bytes = static_cast<const unsigned char*>(data);
+          ++g_state.checks;
+          if (std::memcmp(bytes, bytes + kMapBytes, kMapBytes) != 0) {
+            ++g_state.mismatches;
+            unsigned differing = 0;
+            for (unsigned i = 0; i < kMapBytes; i += 4) differing += std::memcmp(bytes + i, bytes + kMapBytes + i, 4) != 0;
+            g_host->Log("%s: check: kept casters differ from the redrawn map in %u texels", kName, differing);
+          }
+          device->unmap_buffer_region(g_state.readback);
+        }
+      }
+      const ULONGLONG now = GetTickCount64();
+      if (now - g_state.lastReport >= 5000) {
+        g_state.lastReport = now;
+        g_host->Log("%s: kept casters: %llu frames reused, %llu drawn; check: %llu maps compared, %llu mismatched", kName,
+                    g_state.hits, g_state.misses, g_state.checks, g_state.mismatches);
+        g_state.hits = g_state.misses = 0;
+      }
+    }
+
+    bool CreateCheck(device* device) {
+      if (g_state.readback != 0) return true;
+      g_state.verifyMap = RenderLayer_CreateTarget(device, kMapSize, kMapSize, format::r32_float, true);
+      const resource_desc desc(2ull * kMapBytes, memory_heap::readback, resource_usage::copy_dest);
+      if (!g_state.verifyMap || !device->create_resource(desc, nullptr, resource_usage::copy_dest, &g_state.readback)) {
+        g_host->Log("%s: check: its readback could not be created", kName);
+        return false;
+      }
+      return true;
+    }
+
+    // The casters into g_state.map. The map's own terrain and models are copied from fixedMap (colour and depth) when
+    // they would be drawn the same as when it was kept; the result is the same map either way. Returns the target that
+    // holds the terrain and models alone for the sprites (staticMap or fixedMap), null when there is none.
+    RenderLayerTarget* DrawCasters(const RenderLayerFrame& frame, const Rows& rows, const ShadowCasters& casters,
+                                   const std::vector<ShadowBatch>& fixedBatches) {
+      const float cleared[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+      const bool keep = g_state.fixedMap && OptimizeSwitch_Enabled();
+      if (!keep) {
+        g_state.fixedMapValid = false;
+        RenderLayer_ClearTarget(frame, g_state.map, cleared, 1.0f);
+        DrawBatches(frame, g_state.map, fixedBatches, nullptr, g_state.fixedCount, kCutoutWrap);
+        RenderLayerTarget* fixedOnly = nullptr;
+        // The sprites are compared with the map as it is now, without themselves.
+        if (!casters.receivers.empty()) {
+          RenderLayer_CopyTargetTo(frame, g_state.map, g_state.staticMap);
+          fixedOnly = g_state.staticMap;
+        }
+        DrawBatches(frame, g_state.map, casters.movingBatches, casters.moving.data(), static_cast<unsigned>(casters.moving.size()), kCutoutClamp);
+        return fixedOnly;
+      }
+      const bool hit = g_state.fixedMapValid && g_state.fixedMapRevision == g_state.fixedRevision &&
+                       !std::memcmp(g_state.fixedMapRows, rows.r[kLightX], sizeof(g_state.fixedMapRows)) &&
+                       SameBatches(g_state.fixedMapBatches, fixedBatches);
+      // Colour and depth either way: the sprites are depth tested against the terrain and models.
+      if (hit) {
+        ++g_state.hits;
+        RenderLayer_CopyTargetTo(frame, g_state.fixedMap, g_state.map);
+      } else {
+        ++g_state.misses;
+        RenderLayer_ClearTarget(frame, g_state.map, cleared, 1.0f);
+        DrawBatches(frame, g_state.map, fixedBatches, nullptr, g_state.fixedCount, kCutoutWrap);
+        // Kept only once the light held still for a frame: a sun that moves every frame (a fast day cycle) would pay
+        // the copy for nothing.
+        const bool steady = !std::memcmp(g_state.lastRows, rows.r[kLightX], sizeof(g_state.lastRows));
+        g_state.fixedMapValid = steady;
+        if (steady) {
+          RenderLayer_CopyTargetTo(frame, g_state.map, g_state.fixedMap);
+          g_state.fixedMapRevision = g_state.fixedRevision;
+          std::memcpy(g_state.fixedMapRows, rows.r[kLightX], sizeof(g_state.fixedMapRows));
+          g_state.fixedMapBatches = fixedBatches;
+        }
+      }
+      std::memcpy(g_state.lastRows, rows.r[kLightX], sizeof(g_state.lastRows));
+      // The sprites are compared with the map without themselves.
+      RenderLayerTarget* fixedOnly = nullptr;
+      if (!casters.receivers.empty()) {
+        if (!g_state.fixedMapValid) RenderLayer_CopyTargetTo(frame, g_state.map, g_state.staticMap);
+        fixedOnly = g_state.fixedMapValid ? g_state.fixedMap : g_state.staticMap;
+      }
+      DrawBatches(frame, g_state.map, casters.movingBatches, casters.moving.data(), static_cast<unsigned>(casters.moving.size()), kCutoutClamp);
+      if (g_check) {
+        CheckReadback(frame.device);
+        if (hit && g_state.pendingFrames == 0 && ++g_state.hitsSinceCheck >= kCheckEvery && CreateCheck(frame.device)) {
+          g_state.hitsSinceCheck = 0;
+          // The original path, into verifyMap.
+          RenderLayer_ClearTarget(frame, g_state.verifyMap, cleared, 1.0f);
+          DrawBatches(frame, g_state.verifyMap, fixedBatches, nullptr, g_state.fixedCount, kCutoutWrap);
+          DrawBatches(frame, g_state.verifyMap, casters.movingBatches, casters.moving.data(), static_cast<unsigned>(casters.moving.size()),
+                      kCutoutClamp);
+          CopyToReadback(frame, g_state.map, 0);
+          CopyToReadback(frame, g_state.verifyMap, kMapBytes);
+          g_state.pendingFrames = kCheckDelay;
+        }
+      }
+      return fixedOnly;
     }
   }
 
@@ -521,15 +676,8 @@ technique Sprites {
     Fill(g_state.sprites, rows);
 
     // 1. The casters, seen from the sun.
-    const float cleared[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    RenderLayer_ClearTarget(frame, g_state.map, cleared, 1.0f);
-    DrawBatches(frame, fixedBatches, nullptr, g_state.fixedCount, kCutoutWrap);
-    // The sprites are compared with the map as it is now, without themselves.
-    if (!casters.receivers.empty()) {
-      RenderLayer_CopyTargetTo(frame, g_state.map, g_state.staticMap);
-      g_state.staticReady = true;
-    }
-    DrawBatches(frame, casters.movingBatches, casters.moving.data(), static_cast<unsigned>(casters.moving.size()), kCutoutClamp);
+    g_state.spriteMap = DrawCasters(frame, rows, casters, fixedBatches);
+    g_state.staticReady = g_state.spriteMap != nullptr;
     RenderLayer_MarkGpu(frame, "shadow casters");
 
     // 2. The world's pixels the sun does not reach are darkened: the target is multiplied by the pass's colour.
@@ -560,7 +708,7 @@ technique Sprites {
     Program& p = g_state.sprites;
     Fill(p, rows);
     resource_view textures[kTextures] = {};
-    if (p.textures[kShadowMap] >= 0) textures[p.textures[kShadowMap]] = RenderLayer_TargetTexture(frame, g_state.staticMap);
+    if (p.textures[kShadowMap] >= 0) textures[p.textures[kShadowMap]] = RenderLayer_TargetTexture(frame, g_state.spriteMap);
     // Multiplied onto the target where the sprite is the nearest thing drawn, and once per pixel: the stencil counts.
     if (!RenderLayer_BindPassDepth(p.program, frame, 0, p.uniforms.data(), textures)) return;
     const void* boundTexture = nullptr;
@@ -585,6 +733,9 @@ technique Sprites {
     RenderLayer_DestroyBuffer(device, g_state.fixed);
     for (auto* target : g_state.history) RenderLayer_DestroyTarget(device, target);
     RenderLayer_DestroyTarget(device, g_state.staticMap);
+    RenderLayer_DestroyTarget(device, g_state.fixedMap);
+    RenderLayer_DestroyTarget(device, g_state.verifyMap);
+    if (g_state.readback != 0) device->destroy_resource(g_state.readback);
     RenderLayer_DestroyTarget(device, g_state.map);
     RenderLayer_DestroyProgram(g_state.sprites.program);
     RenderLayer_DestroyProgram(g_state.receive.program);

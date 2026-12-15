@@ -11,7 +11,7 @@
 ?DrawLightmappedPrimitive@CRendererDX9@@UAEXPAULightmappedPrimitive@@@Z 536c682d78f7142f
 ?DrawPrimitive@CRendererDX9@@UAEXPAURenderCommand@@@Z 58dcbd93ff03efc4
 ?DrawQueues@CRendererDX9@@QAEXXZ a07c3cbc3e77614b
-# source 7055b212eac74c51
+# source c90059dabd614fb3
 @ ??$?0$$V@?$_Compressed_pair@U?$default_delete@Vcodegen@reshadefx@@@std@@PAVcodegen@reshadefx@@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 6c36e2d8d3aa11d5
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@U?$pair@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@I@std@@@std@@V?$_Vector_val@U?$_Simple_types@U?$pair@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@I@std@@@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -947,7 +947,7 @@
 @ ?RenderLayer_BindTextures@@YAXPBURenderLayerProgram@@ABURenderLayerFrame@@IPBUresource_view@api@reshade@@@Z ccc720bf7e4aaf12
 @ ?RenderLayer_ClearTarget@@YAXABURenderLayerFrame@@PAURenderLayerTarget@@QBMM@Z c5920d5d041ec19b
 @ ?RenderLayer_CopyTarget@@YA_NABURenderLayerFrame@@Uresource@api@reshade@@@Z e53f23989c4d6b72
-@ ?RenderLayer_CopyTargetTo@@YAXABURenderLayerFrame@@PAURenderLayerTarget@@1@Z 688e52f06ca7a0c9
+@ ?RenderLayer_CopyTargetTo@@YAXABURenderLayerFrame@@PAURenderLayerTarget@@1@Z 2b991577575f317f
 @ ?RenderLayer_CreateBuffer@@YAPAURenderLayerBuffer@@PAUdevice@api@reshade@@@Z b1980056f9985454
 @ ?RenderLayer_CreateProgram@@YAPAURenderLayerProgram@@PAUdevice@api@reshade@@W4format@34@PBDPBUinput_element@34@IAAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@2@Z 38213f220a634725
 @ ?RenderLayer_CreateTarget@@YAPAURenderLayerTarget@@PAUdevice@api@reshade@@IIW4format@34@_N@Z 300f640e0efe8f8e

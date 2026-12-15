@@ -505,13 +505,20 @@ void RenderLayer_MarkGpu(const RenderLayerFrame& frame, const char* point) {
 }
 
 void RenderLayer_CopyTargetTo(const RenderLayerFrame& frame, RenderLayerTarget* source, RenderLayerTarget* destination) {
-  const resource resources[] = {source->texture, destination->texture};
+  // Depth too when both have a depth buffer alike; not on Direct3D 9, whose depth surfaces cannot be copied.
+  const bool depth = source->depth != 0 && destination->depth != 0 && source->depthFormat == destination->depthFormat &&
+                     source->width == destination->width && source->height == destination->height &&
+                     frame.device->get_api() != device_api::d3d9;
+  const resource resources[] = {source->texture, destination->texture, source->depth, destination->depth};
   const resource_usage before[] = {source->readable ? resource_usage::shader_resource : resource_usage::render_target,
-                                   destination->readable ? resource_usage::shader_resource : resource_usage::render_target};
-  const resource_usage during[] = {resource_usage::copy_source, resource_usage::copy_dest};
-  frame.list->barrier(2, resources, before, during);
+                                   destination->readable ? resource_usage::shader_resource : resource_usage::render_target,
+                                   resource_usage::depth_stencil_write, resource_usage::depth_stencil_write};
+  const resource_usage during[] = {resource_usage::copy_source, resource_usage::copy_dest, resource_usage::copy_source, resource_usage::copy_dest};
+  const uint32_t count = depth ? 4 : 2;
+  frame.list->barrier(count, resources, before, during);
   frame.list->copy_texture_region(source->texture, 0, nullptr, destination->texture, 0, nullptr);
-  frame.list->barrier(2, resources, during, before);
+  if (depth) frame.list->copy_texture_region(source->depth, 0, nullptr, destination->depth, 0, nullptr);
+  frame.list->barrier(count, resources, during, before);
 }
 
 resource_view RenderLayer_GameTexture(const RenderLayerFrame& frame, const void* texture) {

@@ -1,4 +1,4 @@
-// RenderLayer's API for dependent plugins ([dependencies] RenderLayer = "^0.6.0"): one graphics interface for effects,
+// RenderLayer's API for dependent plugins ([dependencies] RenderLayer = "^0.6.1"): one graphics interface for effects,
 // the same on every renderer. An effect is ReShade FX source plus a few calls here; it names no graphics API.
 // RenderLayer runs it natively on the renderer in use (ReShade's reshade::api implementation for that API) and
 // compiles its shaders for that device. Each renderer is attached by one Layer<Api>.cpp here; effects need no change
@@ -182,7 +182,8 @@ RENDERLAYER_API void RenderLayer_BindPassTo(const RenderLayerProgram* program, c
                                             RenderLayerTarget* target, const void* uniforms, const reshade::api::resource_view* textures);
 // The target as a shader resource, to read from the next draw on (it stops being a render target until bound again).
 RENDERLAYER_API reshade::api::resource_view RenderLayer_TargetTexture(const RenderLayerFrame& frame, RenderLayerTarget* target);
-// Copies `source`'s picture into `destination`, both the same size and format.
+// Copies `source`'s picture into `destination`, both the same size and format. (0.6.1) Also copies depth when both
+// targets have one of the same size and format, except on Direct3D 9 (its depth surfaces cannot be copied: skipped).
 RENDERLAYER_API void RenderLayer_CopyTargetTo(const RenderLayerFrame& frame, RenderLayerTarget* source, RenderLayerTarget* destination);
 // (0.4.5) A named GPU timestamp for the renderer's frame timing (Direct3D 12 with RENDERERDX12_GPUTIME=1); nothing
 // otherwise. `point` must stay valid (a string literal).
