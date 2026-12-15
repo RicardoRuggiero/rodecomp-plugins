@@ -190,10 +190,10 @@ CTextureDX12::~CTextureDX12() {
 }
 
 void CTextureDX12::Release() {
-  if (this->m_gpu.resource) {
-    this->m_device->ReleaseTexture(this->m_gpu);
+  if (this->m_gpu) {
+    this->m_device->RetireTexture(this, this->m_gpu);
+    this->m_gpu = nullptr;
   }
-  this->m_gpu = GpuResource{};
   this->m_pixels.clear();
   this->m_pixels.shrink_to_fit();
   this->m_pitch = 0;
@@ -244,10 +244,12 @@ bool CTextureDX12::Create(int width, int height, int format) {
   this->m_pitch = this->m_textureWidth * (bitsPerPixel / 8);
   this->m_pixels.assign(static_cast<std::size_t>(this->m_pitch) * this->m_textureHeight, 0);
 
-  if (!this->m_device->CreateTexture(this->m_textureWidth, this->m_textureHeight, this->m_renderTarget, this->m_gpu)) {
+  this->m_gpu = new GpuResource;
+  if (!this->m_device->CreateTexture(this->m_textureWidth, this->m_textureHeight, this->m_renderTarget, *this->m_gpu)) {
     this->Release();
     return false;
   }
+  this->m_device->MapTexture(this, this->m_gpu);
 
   this->CommitAll();
   return true;
@@ -264,12 +266,18 @@ bool CTextureDX12::CreateRenderTarget(int width, int height) {
   this->m_format = TextureFormat::A8R8G8B8;
   this->m_textureWidth = this->m_width = width;
   this->m_textureHeight = this->m_height = height;
-  return this->m_device->CreateTexture(width, height, true, this->m_gpu);
+  this->m_gpu = new GpuResource;
+  if (!this->m_device->CreateTexture(width, height, true, *this->m_gpu)) {
+    this->Release();
+    return false;
+  }
+  this->m_device->MapTexture(this, this->m_gpu);
+  return true;
 }
 
 void CTextureDX12::Commit(const RECT& area) {
   RECT rectangle = area;
-  if (!this->m_gpu.resource || this->m_pixels.empty() || !this->Clip(rectangle)) {
+  if (!this->m_gpu || this->m_pixels.empty() || !this->Clip(rectangle)) {
     return;
   }
 
@@ -279,7 +287,7 @@ void CTextureDX12::Commit(const RECT& area) {
 
   if (this->m_format == TextureFormat::A8R8G8B8) {
     const auto* pixels = reinterpret_cast<const std::uint32_t*>(this->Row(rectangle.top)) + rectangle.left;
-    this->m_device->UploadTexture(this->m_gpu, pixels, this->m_textureWidth, rectangle.left, rectangle.top, width, height);
+    this->m_device->UploadTexture(*this->m_gpu, pixels, this->m_textureWidth, rectangle.left, rectangle.top, width, height);
     return;
   }
 
@@ -293,7 +301,7 @@ void CTextureDX12::Commit(const RECT& area) {
       output[x] = table[row[x]];
     }
   }
-  this->m_device->UploadTexture(this->m_gpu, this->m_scratch.data(), width, rectangle.left, rectangle.top, width, height);
+  this->m_device->UploadTexture(*this->m_gpu, this->m_scratch.data(), width, rectangle.left, rectangle.top, width, height);
 }
 
 void CTextureDX12::CommitAll() {
@@ -497,8 +505,8 @@ bool CTextureDX12::UploadCopy(int x, int y, int width, int height, const std::ui
 
   if (!table) {
     this->Commit(clipped);  // 32-bit: the CPU copy is already BGRA8 and goes up as it is
-  } else if (this->m_gpu.resource) {
-    this->m_device->UploadTexture(this->m_gpu, this->m_scratch.data(), uploadWidth, clipped.left, clipped.top, uploadWidth,
+  } else if (this->m_gpu) {
+    this->m_device->UploadTexture(*this->m_gpu, this->m_scratch.data(), uploadWidth, clipped.left, clipped.top, uploadWidth,
                                   clipped.bottom - clipped.top);
   }
   return true;

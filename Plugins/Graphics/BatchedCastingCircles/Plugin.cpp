@@ -23,6 +23,7 @@
 // RENDERCASTING_VERIFY=1 (environment) runs the original for every circle as well, takes its triangles at
 // SubmitTriangle instead of queueing them, and compares them bit for bit with the batched ones; logged once a second.
 #include "RoPlugin.h"
+#include "OptimizeSwitchApi.h"
 
 #include "Client/Mode/CGameMode.h"
 #include "Contents/Camera/Camera.h"
@@ -378,6 +379,7 @@ namespace {
 
   struct ViewHook : CView {
     void RenderDetour() {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_viewRender)();
       ++g_viewDepth;
       (this->*g_viewRender)();
       if (--g_viewDepth == 0 && !g_pending.empty()) {
@@ -405,7 +407,7 @@ namespace {
   struct GameModeHook : CGameMode {
     void DrawMiniMapNumberDetour() {
       (this->*g_drawMiniMapNumber)();
-      FinishCircles();
+      FinishCircles();  // Finish already queued circles even if the switch changed since submission.
     }
   };
 
@@ -532,6 +534,7 @@ namespace {
     }
 
     void Render3DCastingDetour(matrix& wtm) {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_render3DCasting)(wtm);
       if (g_verify) Report();
       const std::uint32_t flags = this->state.renderFlag;
       const bool unsortedQueue =

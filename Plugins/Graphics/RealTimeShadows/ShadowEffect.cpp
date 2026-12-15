@@ -266,6 +266,7 @@ technique Sprites {
       std::vector<unsigned char> uniforms;
     };
 
+    // Only the render-side callbacks touch this: programs, targets, visibility history and the fixed GPU buffer.
     struct State {
       device* owner = nullptr;
       bool failed = false;
@@ -488,7 +489,8 @@ technique Sprites {
     }
   }
 
-  bool DrawShadows(const RenderLayerFrame& frame, const ShadowView& view, const ShadowCasters& casters) {
+  bool DrawShadows(const RenderLayerFrame& frame, const ShadowView& view, const ShadowCasters& casters,
+                   const ShadowGeometry& fixed, const std::vector<ShadowBatch>& fixedBatches) {
     g_state.staticReady = false;
     Rows rows;
     if (!Prepare(frame)) return false;
@@ -496,12 +498,12 @@ technique Sprites {
     // Before anything is bound: a renderer may need the depth buffer out of its role to read it.
     const resource_view depth = RenderLayer_ReadDepth(frame);
     if (depth == 0) return false;
-    if (g_state.fixedRevision != casters.fixedRevision || !g_state.fixedUploaded) {
+    if (g_state.fixedRevision != fixed.revision || !g_state.fixedUploaded) {
       g_state.tick = 0;
-      const size_t bytes = casters.fixed.size() * sizeof(ShadowVertex);
-      g_state.fixedUploaded = RenderLayer_UploadBuffer(frame, g_state.fixed, casters.fixed.data(), bytes);
-      g_state.fixedRevision = casters.fixedRevision;
-      g_state.fixedCount = g_state.fixedUploaded ? static_cast<unsigned>(casters.fixed.size()) : 0;
+      const size_t bytes = fixed.vertices.size() * sizeof(ShadowVertex);
+      g_state.fixedUploaded = RenderLayer_UploadBuffer(frame, g_state.fixed, fixed.vertices.data(), bytes);
+      g_state.fixedRevision = fixed.revision;
+      g_state.fixedCount = g_state.fixedUploaded ? static_cast<unsigned>(fixed.vertices.size()) : 0;
     }
     // Without motion vectors, only reuse a pixel when its camera and projection are stationary.
     const ULONGLONG now = GetTickCount64();
@@ -521,7 +523,7 @@ technique Sprites {
     // 1. The casters, seen from the sun.
     const float cleared[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     RenderLayer_ClearTarget(frame, g_state.map, cleared, 1.0f);
-    DrawBatches(frame, casters.fixedBatches, nullptr, g_state.fixedCount, kCutoutWrap);
+    DrawBatches(frame, fixedBatches, nullptr, g_state.fixedCount, kCutoutWrap);
     // The sprites are compared with the map as it is now, without themselves.
     if (!casters.receivers.empty()) {
       RenderLayer_CopyTargetTo(frame, g_state.map, g_state.staticMap);

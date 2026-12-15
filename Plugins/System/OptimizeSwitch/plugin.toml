@@ -1,0 +1,4 @@
+name = "OptimizeSwitch"
+category = "System"
+version = "1.0.0"
+description = "Type /optimize in chat to turn performance optimizations on or off while playing and compare your frame rate. Optimizations start on; /optimize on and /optimize off set them directly."

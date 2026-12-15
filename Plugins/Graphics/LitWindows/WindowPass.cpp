@@ -13,8 +13,6 @@ namespace litwindows {
   namespace {
     using namespace reshade::api;
 
-    constexpr unsigned kTile = 64, kSide = 12, kSlots = kSide * kSide;
-
     const char kSource[] = R"(
 // k[0]: projection scale and centre in pixels (including the game's half pixel).
 // k[1]: inverse target size, depth offset and scale. k[2].x selects the rectangle to draw.
@@ -269,7 +267,7 @@ technique Lights {
       RenderLayerTarget* irradiance = nullptr;
       unsigned poolWidth = 0, poolHeight = 0;
       bool poolReady = false;
-      unsigned width = 0, height = 0, frame = 0;
+      unsigned width = 0, height = 0, publishedIndex = 0;
       bool failed = false, historyReady = false, keepReady = false, uploadFailed = false;
     } g_state;
 
@@ -340,14 +338,11 @@ technique Lights {
       return RenderLayer_UpdateTexture(frame, texture.image, pixels, pitch, pitch * height);
     }
 
-    // RenderLayer updates whole textures. Keep the CPU atlas layout but give each slot a separate GPU texture,
-    // so the pitched upload reads just the changed 64x64 rectangle, with no repack and no neighbouring tiles.
-    resource_view Planes(const RenderLayerFrame& frame, const Window& w, const float* atlas) {
+    // RenderLayer updates whole textures, so each atlas slot has a separate GPU texture.
+    resource_view Planes(const RenderLayerFrame& frame, const Window& w, const PlaneTile& planes) {
       Tile& tile = g_state.tiles[w.slot];
       if (tile.planes.view == 0 || tile.revision != w.mapRevision) {
-        constexpr unsigned pitch = kTile * kSide * 4;
-        const float* first = atlas + kTile * (w.slot / kSide * pitch + w.slot % kSide * 4);
-        if (!Upload(frame, tile.planes, kTile, kTile, format::r32g32b32a32_float, first, pitch * sizeof(float))) {
+        if (!Upload(frame, tile.planes, kTile, kTile, format::r32g32b32a32_float, planes.data(), kTilePitch * sizeof(float))) {
           if (!g_state.uploadFailed) g_host->Log("%s: window occlusion texture upload failed; affected pools skipped", kName);
           g_state.uploadFailed = true;
           return {0};
@@ -366,17 +361,15 @@ technique Lights {
 
     void AddGlass(const RenderLayerFrame& frame, const WindowView& view, const Window& w) {
       const float level = 0.28f * w.level;
-      for (const Piece& piece : w.pieces) {
-        const char* name = MaskName(piece.texture);
-        if (!name || piece.vertices.size() < 3) continue;
-        auto [it, added] = g_state.masks.try_emplace(name);
+      for (const Piece& piece : *w.pieces) {
+        if (piece.vertices.size() < 3) continue;
+        const WindowMask& mask = *piece.mask;
+        auto [it, added] = g_state.masks.try_emplace(mask.name);
         auto& batch = it->second;
         if (added) {
-          unsigned width, height;
-          const auto* pixels = MaskPixels(piece.texture, width, height);
-          if (!pixels || !Upload(frame, batch.mask, width, height, format::r8g8b8a8_unorm, pixels, width * 4)) {
+          if (!Upload(frame, batch.mask, mask.size, mask.size, format::r8g8b8a8_unorm, mask.pixels.data(), mask.size * 4)) {
             Destroy(frame.device, batch.mask);
-            g_host->Log("%s: window glass mask unavailable: %s", kName, name);
+            g_host->Log("%s: window glass mask unavailable: %s", kName, mask.name);
           }
         }
         if (batch.mask.view == 0) continue;
@@ -513,10 +506,14 @@ technique Lights {
     }
   }
 
-  void DrawWindows(const RenderLayerFrame& frame, const WindowView& view, const std::vector<const Window*>& visible,
-                   const float* atlas, float dt) {
-    if (visible.empty() || !Prepare(frame, view)) return;
+  void DrawWindows(const RenderLayerFrame& frame, const WindowFrame& windows) {
     auto& s = g_state;
+    s.flies.clear();
+    s.keepReady = false;
+    s.poolReady = false;
+    const auto& view = windows.camera;
+    if (windows.visible.empty() || !Prepare(frame, view)) return;
+    s.publishedIndex = frame.publishedIndex;
     auto& p = s.lights;
     p.views[p.depth] = RenderLayer_ReadDepth(frame);
     if (p.views[p.depth] == 0) return;
@@ -528,14 +525,12 @@ technique Lights {
       if (!s.irradiance) g_host->Log("%s: window light buffer unavailable; keeping glass and halos", kName);
     }
     s.halos.clear();
-    s.flies.clear();
     for (auto& entry : s.masks) entry.second.vertices.clear();
-    const float ease = 1.0f - std::exp(-dt / 0.15f);
+    const float ease = 1.0f - std::exp(-windows.dt / 0.15f);
     bool poolBound = false;
-    for (const Window* window : visible) {
-      const Window& w = *window;
+    for (const Window& w : windows.visible) {
       Tile& tile = s.tiles[w.slot];
-      const bool fresh = w.fresh || !s.historyReady || tile.lastSeen + 1 != s.frame;
+      const bool fresh = w.fresh || !s.historyReady || tile.lastSeen + 1 != windows.drawStep;
       const Vec origin = Point(view.view, w.origin), normal = Rotate(view.view, w.n);
       const Vec pane = origin - normal;
       const float reach = std::clamp(5.0f * w.size, 45.0f, 75.0f);
@@ -547,7 +542,7 @@ technique Lights {
                    (w.slot + 0.5f) / kSlots, reach, fresh ? 1.0f : ease};
       }
       if (s.irradiance && origin.z + reach > view.offset && w.level > 0.0f) {
-        p.views[p.planes] = Planes(frame, w, atlas);
+        p.views[p.planes] = Planes(frame, w, *windows.atlas[w.slot].planes);
         if (p.views[p.planes] != 0) {
           if (poolBound) RenderLayer_BindTextures(p.program, frame, kPool, p.views);
           else {
@@ -563,7 +558,7 @@ technique Lights {
       if (pane.z > view.offset && Dot(pane, normal) < 0.0f) {
         s.halos.insert(s.halos.end(), quad, quad + 6);
         if (view.flies && origin.z > view.offset) AddFlies(view, w, origin, tangent, up, normal);
-        tile.lastSeen = s.frame;
+        tile.lastSeen = windows.drawStep;
       }
     }
     s.poolReady = poolBound;
@@ -578,7 +573,7 @@ technique Lights {
   // GraphicsCore's world pass runs first. Add the glow after night grading and before the interface.
   void DrawFireflies(const RenderLayerFrame& frame, void*) {
     auto& s = g_state;
-    if (s.flies.empty() || s.owner != frame.device) return;
+    if (s.publishedIndex != frame.publishedIndex || s.flies.empty() || s.owner != frame.device) return;
     auto& glass = s.glass;
     glass.views[glass.depth] = RenderLayer_ReadDepth(frame);
     if (glass.views[glass.depth] != 0) {
@@ -588,16 +583,9 @@ technique Lights {
     s.flies.clear();
   }
 
-  void InvalidateGlass() {
-    g_state.flies.clear();
-    g_state.keepReady = false;
-    g_state.poolReady = false;
-    ++g_state.frame;
-  }
-
   enhanced::WindowTargets Targets(const RenderLayerFrame& frame) {
     const auto& s = g_state;
-    if (s.owner != frame.device) return {};
+    if (s.publishedIndex != frame.publishedIndex || s.owner != frame.device) return {};
     return {s.keepReady && s.width == frame.width && s.height == frame.height ? s.keep : nullptr,
             s.poolReady && s.poolWidth == frame.width && s.poolHeight == frame.height ? s.irradiance : nullptr};
   }

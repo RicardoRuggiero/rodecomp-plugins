@@ -7,7 +7,7 @@
 ?Render@CView@@UAEXXZ 83fd8dfdf3e96827
 ?Submit@CRenderer@@QAEXPAURenderCommand@@H@Z 889fc3562a5d559c
 ?SubmitTriangle@CRenderer@@QAEXAAURenderTriangle@@H@Z 6a85fa3033a6bf65
-# source 2e23ddcd38ebcc9f
+# source 0f2f77541422e300
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@Vthread@std@@@std@@V?$_Vector_val@U?$_Simple_types@Vthread@std@@@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
 @ ??$?0ABV?$allocator@G@std@@$$V@?$_Compressed_pair@V?$allocator@G@std@@V?$_Vector_val@U?$_Simple_types@G@std@@@2@$00@std@@QAE@U_One_then_variadic_args_t@1@ABV?$allocator@G@1@@Z 93f3c2df5a0458eb
@@ -459,7 +459,7 @@
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?wait@condition_variable@std@@QAEXAAV?$unique_lock@Vmutex@std@@@2@@Z 8715c5390985fb87
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init 49a0e8fb89195df1
+@ _RoPlugin_Init 7a0ee25bc1b9375d
 @ _wmemcpy 5bcc5c06d718b520
 @ static:??$?0AAPAV?$tuple@V<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@@std@@@?$_Compressed_pair@U?$default_delete@V?$tuple@V<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@@std@@@std@@PAV?$tuple@V<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@AAPAV?$tuple@V<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@@1@@Z affa44c6a98090e0
 @ static:??$?0U?$default_delete@V?$tuple@V<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@@std@@@std@@$0A@@?$unique_ptr@V?$tuple@V<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@@std@@U?$default_delete@V?$tuple@V<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@@std@@@2@@std@@QAE@PAV?$tuple@V<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@@1@@Z e8f6a3b3591e8dbb
@@ -567,8 +567,8 @@
 @ static:?Palette@PrimHook@?A@@QAEXAAHAAE11AA_NAAM@Z 721976bf9798e042
 @ static:?Points@?A@@YAHH@Z 9fa7b12feac1ee10
 @ static:?Ready@Workers@?A@@QBE_NXZ e96592d7dde5073c
-@ static:?Render3DCastingDetour@PrimHook@?A@@QAEXAAUmatrix@@@Z 6e4b1657284e4a22
-@ static:?RenderDetour@ViewHook@?A@@QAEXXZ 0aea2c03adc87a06
+@ static:?Render3DCastingDetour@PrimHook@?A@@QAEXAAUmatrix@@@Z 6785d1a45819f639
+@ static:?RenderDetour@ViewHook@?A@@QAEXXZ 60f69fdb06868edd
 @ static:?Report@?A@@YAXXZ 9214318a1e26e8d2
 @ static:?SameBits@?A@@YA_NABURenderVertex@@0@Z fcca0659229e4ce0
 @ static:?Snapshot@PrimHook@?A@@QAE_NABUmatrix@@AAUCircle@2@AAI@Z e50d80bb572dc2cf

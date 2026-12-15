@@ -19,6 +19,7 @@
 // found there, so the detour first asks a sorted copy of the list's pointers (rebuilt when the list changed) and
 // walks the list only for an actor, exactly as the original does.
 #include "RoPlugin.h"
+#include "OptimizeSwitchApi.h"
 
 #include "Contents/Actors/ActorEnums.h"
 #include "Contents/Actors/GameActor.h"
@@ -48,6 +49,7 @@ namespace {
   };
 
   struct Index {
+    std::uint32_t generation = 0;
     const CWorld* world = nullptr;
     std::size_t size = 0;
     const void* first = nullptr;
@@ -127,6 +129,7 @@ namespace {
   // CGameActor's plain getter (nothing overrides it below CGameActor) and has no side effect.
   struct ActorHook : CGameActor {
     int GetEffectiveJobDetour(int job) {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_effectiveJob)(job);
       if (job == -1) job = this->job;
       const std::uint32_t flags = this->GetStateFlags();
       if (Bit(flags, 12)) return JT_MARRIED;
@@ -212,6 +215,7 @@ namespace {
 
   // The pointers in CWorld::actors, sorted, for "is this object an actor": rebuilt when the list changed.
   struct Members {
+    std::uint32_t generation = 0;
     const CWorld* world = nullptr;
     std::size_t size = 0;
     const void* first = nullptr;
@@ -219,11 +223,13 @@ namespace {
     std::vector<const CGameObject*> sorted;
   } g_members;
 
-  bool IsListedActor(const CWorld& world, const CGameObject* object) {
+  bool IsListedActor(const CWorld& world, const CGameObject* object, std::uint32_t generation) {
     const auto& actors = world.actors;
     const void* first = actors.empty() ? nullptr : static_cast<const void*>(&actors.front());
     const void* last = actors.empty() ? nullptr : static_cast<const void*>(&actors.back());
-    if (g_members.world != &world || g_members.size != actors.size() || g_members.first != first || g_members.last != last) {
+    if (g_members.generation != generation || g_members.world != &world || g_members.size != actors.size() ||
+        g_members.first != first || g_members.last != last) {
+      g_members.generation = generation;
       g_members.world = &world;
       g_members.size = actors.size();
       g_members.first = first;
@@ -237,6 +243,7 @@ namespace {
   struct WorldProcessHook : CWorld {
     // CWorld::OnProcess, step for step; RemoveActor's walk is skipped for an object that is not in the list.
     void OnProcessDetour() {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_onProcess)();
       if (this->movies != nullptr) {
         this->movies->Update();
       }
@@ -252,11 +259,12 @@ namespace {
         }
       }
 
+      const auto generation = OptimizeSwitch_Generation();
       auto objectEntry = this->objects.begin();
       while (objectEntry != this->objects.end()) {
         if (!(*objectEntry)->OnProcess()) {
           CGameObject* object = *objectEntry;
-          if (IsListedActor(*this, object)) {
+          if (IsListedActor(*this, object, generation)) {
             auto it = std::find(this->actors.begin(), this->actors.end(), object);
             if (it != this->actors.end()) {
               this->RemovePcPos((*it)->render.accountId, true);
@@ -304,7 +312,12 @@ namespace {
 
   struct WorldHook : CWorld {
     CGameActor* GetGameActorByAIDDetour(std::uint32_t aid) const {
-      if (!Fresh(*this)) {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_original)(aid);
+      const auto generation = OptimizeSwitch_Generation();
+      if (g_index.generation != generation) {
+        g_index.generation = generation;
+        Rebuild(*this);  // Changes while off may leave the list size and endpoints unchanged.
+      } else if (!Fresh(*this)) {
         Refresh(*this);
       }
       if (CGameActor* found = g_index.Find(aid); found && found->render.accountId == aid) {

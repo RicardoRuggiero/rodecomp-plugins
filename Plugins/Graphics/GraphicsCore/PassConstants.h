@@ -14,7 +14,20 @@
 #ifndef RAGEXE_PLUGIN_GRAPHICSCORE_PASSCONSTANTS_H
 #define RAGEXE_PLUGIN_GRAPHICSCORE_PASSCONSTANTS_H
 
+#include "FrameState.h"
+#include "Settings.h"
+
 namespace enhanced {
+  struct PostFrame {
+    FrameState view;
+    Settings settings;
+    unsigned settingsRevision;
+    DayLook skyLook;
+    float skyNight;
+    float seconds;
+    bool skyActive;
+  };
+
   struct Constants {
     float k[14][4];
   };
@@ -31,8 +44,8 @@ namespace enhanced {
 
   // A bloom pass: its target size and the step it samples its source with.
   void FillPassConstants(Constants& constants, unsigned width, unsigned height, float stepU, float stepV);
-  // The final pass on the width x height world image, from the settings and g_frame.
-  void FillFinalConstants(Constants& constants, unsigned width, unsigned height);
+  // The final pass on the width x height world image, from the published inputs.
+  void FillFinalConstants(Constants& constants, unsigned width, unsigned height, const PostFrame& post);
 }
 
 #endif

@@ -4,7 +4,12 @@
 #include "RenderLayerApi.h"
 #include "WindowTypes.h"
 
+#include <array>
+
 namespace litwindows {
+  constexpr unsigned kTile = 64, kTilePitch = kTile * 4, kSlots = 144;
+  using PlaneTile = std::array<float, kTile * kTilePitch>;
+
   struct WindowView {
     float view[12];
     float scaleX, scaleY, centerX, centerY;
@@ -15,13 +20,22 @@ namespace litwindows {
     double flightTime;
   };
 
-  // Opaque stage. Each visible window owns one 64x64 slot of the 768x768 float4 plane atlas.
-  void DrawWindows(const RenderLayerFrame& frame, const WindowView& view, const std::vector<const Window*>& visible,
-                   const float* atlas, float dt);
+  struct WindowFrame {
+    struct Tile {
+      std::unique_ptr<PlaneTile> planes;
+      unsigned revision = 0;
+    };
+    std::vector<Window> visible;
+    std::array<Tile, kSlots> atlas;
+    WindowView camera{};
+    float dt = 0;
+    unsigned drawStep = 0;  // Visibility history advances on scene preparation, not on login frames.
+  };
+
+  // Opaque stage, including frames with no lamps (which discard the previous draw's targets and fireflies).
+  void DrawWindows(const RenderLayerFrame& frame, const WindowFrame& windows);
   void DrawFireflies(const RenderLayerFrame& frame, void*);
   void ReleaseWindows(reshade::api::device* device);
 
-  // Reset before preparing a frame, even one with no lamps.
-  void InvalidateGlass();
   enhanced::WindowTargets Targets(const RenderLayerFrame& frame);
 }

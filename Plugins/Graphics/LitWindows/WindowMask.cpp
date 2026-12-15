@@ -271,17 +271,12 @@ namespace litwindows {
       return true;
     }
 
-    struct Mask {
-      std::vector<MaskBox> boxes;
-      std::vector<std::uint32_t> pixels;
-      unsigned size = 0;
-    };
     struct Surface {
       const Painting* painting = nullptr;
       unsigned width = 0, height = 0;
       std::vector<std::uint32_t> holes;
     };
-    std::array<Mask, std::size(kTextures)> g_masks;
+    std::array<std::shared_ptr<const WindowMask>, std::size(kTextures)> g_masks;
     std::unordered_map<const CTexture*, Surface> g_surfaces;
 
     Surface& Lookup(const CTexture* texture) {
@@ -312,7 +307,7 @@ namespace litwindows {
       return (77 * ((pixel >> 16) & 255) + 150 * ((pixel >> 8) & 255) + 29 * (pixel & 255) + 128) >> 8;
     }
 
-    void Rasterize(const Shape& shape, const BitmapImage& image, float size, Mask& mask) {
+    void Rasterize(const Shape& shape, const BitmapImage& image, float size, WindowMask& mask) {
       const Box b = shape.box;
       const float dx = size / image.width, dy = size / image.height;
       unsigned histogram[256] = {}, count = 0;
@@ -355,7 +350,7 @@ namespace litwindows {
 
     // Like TextureCache::Create, use the client's decoder for archives and loose overrides alike.
     // Keep only one bit per texel for cutouts, and nothing for fully opaque surfaces.
-    void Decode(const CTexture& texture, Surface& surface, Mask* mask) {
+    void Decode(const CTexture& texture, Surface& surface, WindowMask* mask) {
       const Painting* painting = surface.painting;
       const char* name = painting ? painting->name : texture.m_name;
       surface.width = 1;
@@ -396,36 +391,27 @@ namespace litwindows {
       }
       if (!bitmap->references) resources.Remove(bitmap);
     }
+  }
 
-    Mask& GetMask(const CTexture* texture) {
-      static Mask empty;
-      Surface& surface = Lookup(texture);
-      if (!surface.painting) return empty;
-      Mask& mask = g_masks[surface.painting - kTextures];
-      if (!mask.size) {
-        mask.size = std::min(1024u, surface.painting->size * 4);
-        Decode(*texture, surface, &mask);
-      }
-      return mask;
+  const std::shared_ptr<const WindowMask>& MaskFor(const CTexture* texture) {
+    static const std::shared_ptr<const WindowMask> empty;
+    Surface& surface = Lookup(texture);
+    if (!surface.painting) return empty;
+    auto& mask = g_masks[surface.painting - kTextures];
+    if (!mask) {
+      auto built = std::make_shared<WindowMask>();
+      built->name = surface.painting->name;
+      built->size = std::min(1024u, surface.painting->size * 4);
+      Decode(*texture, surface, built.get());
+      mask = std::move(built);
     }
-  }
-
-  const std::vector<MaskBox>& Masks(const CTexture* texture) { return GetMask(texture).boxes; }
-  unsigned MaskSize(const CTexture* texture) { return GetMask(texture).size; }
-  const char* MaskName(const CTexture* texture) {
-    const Painting* painting = Lookup(texture).painting;
-    return painting ? painting->name : nullptr;
-  }
-  const std::uint32_t* MaskPixels(const CTexture* texture, unsigned& width, unsigned& height) {
-    const Mask& mask = GetMask(texture);
-    width = height = mask.size;
-    return mask.pixels.empty() ? nullptr : mask.pixels.data();
+    return mask;
   }
   bool Opaque(const CTexture* texture, float u, float v) {
     if (!texture) return true;
     Surface& surface = Lookup(texture);
     if (!surface.width) {
-      if (surface.painting) GetMask(texture);
+      if (surface.painting) MaskFor(texture);
       if (!surface.width) Decode(*texture, surface, nullptr);
     }
     if (surface.holes.empty()) return true;
@@ -442,6 +428,6 @@ namespace litwindows {
 
   void ClearMasks() {
     g_surfaces.clear();
-    for (Mask& mask : g_masks) mask = {};
+    g_masks = {};
   }
 }

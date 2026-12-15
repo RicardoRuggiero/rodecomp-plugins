@@ -39,8 +39,8 @@ namespace enhanced {
   };
 
   // Draws one game water quad (4 vertices, a triangle strip) from a RenderLayer draw callback, in place of the game's
-  // draw. `frame` is read only when the run starts (!draw.continued): the picture is copied then. False when the device
-  // cannot do it (nothing was recorded: the game draws its own water).
+  // draw. `frame` holds the published water inputs; the picture is copied when each run starts (!draw.continued).
+  // False when the device cannot do it (nothing was recorded: the game draws its own water).
   bool DrawWaterQuad(const RenderLayerDraw& draw, const WaterFrame& frame, const WaterVertex* quad);
   // The pass cannot run on the current device (its shader or copy failed); logged once.
   bool WaterEffectFailed();

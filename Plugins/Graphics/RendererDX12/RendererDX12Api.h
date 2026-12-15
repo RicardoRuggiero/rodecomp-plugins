@@ -42,6 +42,21 @@ extern "C" RENDERERDX12_API void RendererDX12_RemoveDrawCallback(RendererDX12Dra
 extern "C" RENDERERDX12_API bool RendererDX12_AddStageCallback(RendererDX12StageCallback callback, void* user);
 extern "C" RENDERERDX12_API void RendererDX12_RemoveStageCallback(RendererDX12StageCallback callback, void* user);
 extern "C" RENDERERDX12_API bool RendererDX12_TextureSrv(const void* texture, D3D12_CPU_DESCRIPTOR_HANDLE* srv);
+// (1.12.0) Frame publishing, for the RenderThread setting: world, stage, draw and frame callbacks then run on the render
+// thread while the game builds the next frame, and may only read state handed over here. A publish callback runs on the
+// game's thread at each CRendererDX12::Draw, after the game queued the frame and before any callback of that frame;
+// `sequence` counts frames from 0 and never resets. RendererDX12_DrawingSequence, inside a world, stage or draw
+// callback (or a draw filter), is the sequence of the frame being drawn. The previous frame's callbacks may still run
+// while a publish callback does.
+using RendererDX12PublishCallback = void (*)(unsigned sequence, void* user);
+extern "C" RENDERERDX12_API bool RendererDX12_AddPublishCallback(RendererDX12PublishCallback callback, void* user);
+extern "C" RENDERERDX12_API void RendererDX12_RemovePublishCallback(RendererDX12PublishCallback callback, void* user);
+extern "C" RENDERERDX12_API unsigned RendererDX12_DrawingSequence();
+// (1.12.0) A draw callback's or filter's RenderCommand with the RenderThread setting is a copy taken at publish: the
+// game's command it was copied from; `command` itself otherwise.
+extern "C" RENDERERDX12_API const void* RendererDX12_OriginalCommand(const void* command);
+// (1.12.0) True while the RenderThread setting is in effect (callbacks run on the render thread).
+extern "C" RENDERERDX12_API bool RendererDX12_RenderThread();
 // (1.7.0) A GPU timestamp named `point` in the frame being recorded (RENDERERDX12_GPUTIME=1); nothing otherwise.
 extern "C" RENDERERDX12_API void RendererDX12_MarkGpu(const char* point);
 
@@ -58,6 +73,10 @@ bool UncappedDX12();
 void SetLogDX12(void (*log)(const char*, ...));
 void LogDX12(const char* format, ...);
 void RunFrameCallbacksDX12(DeviceDX12& device);
+void PublishFrameDX12(unsigned sequence);
+// The RenderThread setting, read in RoPlugin_Init; applies to devices created after.
+void SetRenderThreadDX12(bool enabled);
+bool RenderThreadDX12();
 bool HasFrameCallbacksDX12();
 bool HasWorldCallbacksDX12();
 void RunWorldCallbacksDX12(const RendererDX12WorldContext& context);

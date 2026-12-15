@@ -14,8 +14,8 @@ namespace enhanced {
   extern const RoHostApi* g_host;
   extern float g_water;
 
-  // Hooks GroundGeometry::UpdateWater and DrawWaterCell (the waves and the quads) and registers with RenderLayer's
-  // draw callbacks (drawing them).
+  // Hooks GroundGeometry::UpdateWater and DrawWaterCell (the waves and the quads) and registers with RenderLayer to
+  // publish and draw each frame's quads.
   bool InstallWater(const RoHostApi* host);
   // Called by the shared CRenderer::Submit hook, before the original, for world draws.
   void OnWaterSubmit(CRenderer& renderer, RenderCommand* command, int flags);

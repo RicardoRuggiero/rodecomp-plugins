@@ -43,7 +43,7 @@ private:
   bool m_backBuffer;
   std::uint32_t m_width = 0;
   std::uint32_t m_height = 0;
-  GpuResource m_gpu;
+  GpuResource* m_gpu = nullptr;  // handed to DeviceDX12::RetireTexture on release
   std::vector<std::uint32_t> m_pixels;
   bool m_locked = false;
   HDC m_dc = nullptr;

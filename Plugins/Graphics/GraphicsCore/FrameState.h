@@ -21,10 +21,11 @@ namespace enhanced {
     float depthDecode[2] = {};
     // 0 colour to 1 grey (Gray setting, eased with the player's death).
     float gray = 0.0f;
-    // The world was drawn this frame and the post-processing passes have not run on it yet.
+    // The world was submitted this frame and needs post-processing.
     bool pending = false;
   };
 
+  // Main-thread state. The post-effect publish callback copies it for the world pass.
   extern FrameState g_frame;
 
   // From CView::Render, before the world is drawn (FrameMeasure.cpp).

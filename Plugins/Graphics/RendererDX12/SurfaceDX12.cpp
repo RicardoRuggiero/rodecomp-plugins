@@ -35,7 +35,8 @@ bool CSurfaceDX12::Allocate() {
     return false;
   }
   this->m_pixels.assign(static_cast<std::size_t>(this->m_width) * this->m_height, 0);
-  if (!this->m_device->CreateTexture(this->m_width, this->m_height, false, this->m_gpu)) {
+  this->m_gpu = new GpuResource;
+  if (!this->m_device->CreateTexture(this->m_width, this->m_height, false, *this->m_gpu)) {
     this->Release();
     return false;
   }
@@ -44,10 +45,10 @@ bool CSurfaceDX12::Allocate() {
 }
 
 void CSurfaceDX12::Release() {
-  if (this->m_gpu.resource) {
-    this->m_device->ReleaseTexture(this->m_gpu);
+  if (this->m_gpu) {
+    this->m_device->RetireTexture(nullptr, this->m_gpu);
+    this->m_gpu = nullptr;
   }
-  this->m_gpu = GpuResource{};
   if (!this->m_backBuffer) {
     this->m_pixels.clear();
     this->m_pixels.shrink_to_fit();
@@ -94,9 +95,9 @@ void CSurfaceDX12::Commit(const RECT& area) {
 
   if (this->m_backBuffer) {
     this->m_device->WriteScene(this->m_pixels.data());
-  } else if (this->m_gpu.resource) {
+  } else if (this->m_gpu) {
     this->m_device->UploadTexture(
-      this->m_gpu, this->m_pixels.data() + static_cast<std::size_t>(rectangle.top) * this->m_width + rectangle.left, this->m_width, rectangle.left,
+      *this->m_gpu, this->m_pixels.data() + static_cast<std::size_t>(rectangle.top) * this->m_width + rectangle.left, this->m_width, rectangle.left,
       rectangle.top, rectangle.right - rectangle.left, rectangle.bottom - rectangle.top
     );
   }
@@ -219,7 +220,7 @@ void CSurfaceDX12::Fill(const RECT* rectangle, std::uint32_t color) {
 }
 
 void CSurfaceDX12::Draw(int x, int y, int width, int height, std::uint32_t) {
-  if (this->m_backBuffer || !this->m_gpu.resource) {
+  if (this->m_backBuffer || !this->m_gpu) {
     return;
   }
 
@@ -231,11 +232,11 @@ void CSurfaceDX12::Draw(int x, int y, int width, int height, std::uint32_t) {
   }
   // StretchRect fails unless both rectangles are valid; equal sizes keep it a copy.
   const RECT to{destination.left, destination.top, destination.left + (source.right - source.left), destination.top + (source.bottom - source.top)};
-  this->m_device->Blit(this->m_gpu, source, to);
+  this->m_device->Blit(*this->m_gpu, source, to);
 }
 
 void CSurfaceDX12::Stretch(int x, int y, int width, int height) {
-  if (this->m_backBuffer || !this->m_gpu.resource) {
+  if (this->m_backBuffer || !this->m_gpu) {
     return;
   }
 
@@ -243,5 +244,5 @@ void CSurfaceDX12::Stretch(int x, int y, int width, int height) {
   if (destination.right <= destination.left || destination.bottom <= destination.top) {
     return;
   }
-  this->m_device->Blit(this->m_gpu, this->Bounds(), destination);
+  this->m_device->Blit(*this->m_gpu, this->Bounds(), destination);
 }

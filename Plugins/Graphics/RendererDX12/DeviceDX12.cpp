@@ -517,7 +517,7 @@ void DeviceStateDX12::SetSamplerState(UINT stage, D3DSAMPLERSTATETYPE state, DWO
   }
 }
 
-void DeviceStateDX12::SetTexture(UINT stage, CTextureDX12* texture) {
+void DeviceStateDX12::SetTexture(UINT stage, GpuResource* texture) {
   if (stage < 2) {
     textures[stage] = texture;
   }
@@ -735,6 +735,8 @@ HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetH
 }
 
 void DeviceDX12::Close() {
+  // Every packet the game handed over is drawn first; the device is the calling thread's from then on.
+  StopRenderThread();
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (!m_lost && m_device && m_queue && m_fence && m_fenceEvent) {
     // The list is open (BeginRecording) after a successful Initialize; drain it before teardown.
@@ -747,6 +749,8 @@ void DeviceDX12::Close() {
   }
 
   StopWorker();
+  m_pendingLists.clear();
+  m_textureMap.clear();
   m_pipelines.clear();
   m_lastPipelineKey = ~0u;
   m_lastPipeline = nullptr;
@@ -832,6 +836,11 @@ HRESULT DeviceDX12::CreateSizedResources() {
 }
 
 HRESULT DeviceDX12::Resize(UINT targetWidth, UINT targetHeight) {
+  if (Deferring()) {
+    HRESULT result = E_FAIL;
+    SyncCall([&] { result = Resize(targetWidth, targetHeight); });
+    return result;
+  }
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return DXGI_ERROR_DEVICE_REMOVED;
   if (!m_swapChain || targetWidth == 0 || targetHeight == 0) {
@@ -1413,6 +1422,7 @@ void DeviceDX12::RunJob(const Job& job) {
   if (FAILED(hr)) {
     where = "closing the command list";
   } else {
+    FlushPending();
     hr = m_queue->Signal(m_fence.Get(), job.fence);
     if (FAILED(hr)) {
       where = "signalling the GPU fence";
@@ -1446,7 +1456,18 @@ void DeviceDX12::RunJob(const Job& job) {
 // Each list goes to the GPU as soon as it is closed, in recording order (resource states carry from one to the next):
 // the GPU starts on the frame while the rest of it is still recorded, instead of waiting for Submit.
 void DeviceDX12::ExecutePending(ID3D12CommandList* list) {
+  if (!m_optimized) {
+    m_pendingLists.push_back(list);
+    return;
+  }
+  FlushPending();
   m_queue->ExecuteCommandLists(1, &list);
+}
+
+void DeviceDX12::FlushPending() {
+  if (m_pendingLists.empty()) return;
+  m_queue->ExecuteCommandLists(UINT(m_pendingLists.size()), m_pendingLists.data());
+  m_pendingLists.clear();
 }
 
 void DeviceDX12::StopWorker() {
@@ -1472,6 +1493,7 @@ void DeviceDX12::StopWorker() {
 
 void DeviceDX12::Mark(const char* point) {
   if (!m_gpuTimer) return;
+  if (Defer([this, point] { Mark(point); })) return;
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   UINT& count = m_gpuTimer->marks[m_frame];
   if (count >= GpuTimer::maxMarks) return;
@@ -1543,6 +1565,11 @@ bool DeviceDX12::Flush() {
 }
 
 HRESULT DeviceDX12::Present() {
+  if (Deferring()) {
+    HRESULT result = E_FAIL;
+    SyncCall([&] { result = Present(); });
+    return result;
+  }
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost || !CheckWorker()) {
     return DXGI_ERROR_DEVICE_REMOVED;
@@ -1673,6 +1700,7 @@ void DeviceDX12::BindTarget() {
 }
 
 void DeviceDX12::Clear(bool color, bool depth, DWORD argb) {
+  if (Defer([this, color, depth, argb] { Clear(color, depth, argb); })) return;
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   BindTarget();
@@ -1690,8 +1718,7 @@ void DeviceDX12::Clear(bool color, bool depth, DWORD argb) {
 }
 
 GpuResource* DeviceDX12::Bound(UINT stage) {
-  CTextureDX12* texture = state.textures[stage];
-  GpuResource* resource = texture ? texture->Resource() : nullptr;
+  GpuResource* resource = state.textures[stage];
   return resource && resource->resource ? resource : &m_white;
 }
 
@@ -1758,7 +1785,7 @@ void DeviceDX12::Draw(D3DPRIMITIVETYPE type, UINT primitiveCount, const void* ve
   const bool textureTarget = m_target != nullptr;
   const GpuResource& target = textureTarget ? *m_target : m_scene;
   DerivedState& derived = m_derived;
-  if (derived.version != state.version || derived.target != &target || derived.lightmapped != lightmapped ||
+  if (!m_optimized || derived.version != state.version || derived.target != &target || derived.lightmapped != lightmapped ||
       derived.targetWidth != target.width || derived.targetHeight != target.height) {
     derived.version = state.version;
     derived.target = &target;
@@ -1816,7 +1843,7 @@ void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void
                          GpuResource* texture1) {
   // Consecutive draws mostly share their pipeline: the last one found is kept instead of hashing the key again.
   ID3D12PipelineState* pipeline;
-  if (key == m_lastPipelineKey) {
+  if (m_optimized && key == m_lastPipelineKey) {
     pipeline = m_lastPipeline;
   } else {
     pipeline = Pipeline(key);
@@ -1944,10 +1971,9 @@ void DeviceDX12::RunStageCallbacks(unsigned stage) {
   RebindAfterCallback();
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE DeviceDX12::TextureSrv(CTextureDX12* texture) {
+D3D12_CPU_DESCRIPTOR_HANDLE DeviceDX12::TextureSrv(GpuResource* resource) {
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return {};
-  GpuResource* resource = texture ? texture->Resource() : nullptr;
   if (!resource || !resource->resource) resource = &m_white;
   Transition(*resource, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
   D3D12_CPU_DESCRIPTOR_HANDLE srv = m_cpuSrvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -1958,7 +1984,8 @@ D3D12_CPU_DESCRIPTOR_HANDLE DeviceDX12::TextureSrv(CTextureDX12* texture) {
 bool DeviceDX12::RunDrawCallbacks(const void* command) {
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return false;
-  if (!HasDrawCallbacksDX12() || m_target || !DrawWantedDX12(command)) {
+  // With the render thread, only the queues of a frame: the published state callbacks read belongs to it.
+  if ((m_renderThread && !drawing.active) || !HasDrawCallbacksDX12() || m_target || !DrawWantedDX12(command)) {
     return false;
   }
   // Still bound in the callback's list when the previous command was drawn by a callback and nothing since.
@@ -2025,6 +2052,8 @@ void DeviceDX12::ForgetInputBindings() {
 }
 
 void DeviceDX12::Blit(GpuResource& source, const RECT& from, const RECT& to) {
+  GpuResource* const pointer = &source;
+  if (Defer([this, pointer, from, to] { Blit(*pointer, from, to); })) return;
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   struct Vertex {
@@ -2103,6 +2132,10 @@ void DeviceDX12::FillTextureReserve() {
 }
 
 bool DeviceDX12::CreateTexture(UINT textureWidth, UINT textureHeight, bool renderTarget, GpuResource& output) {
+  // A failure shows on the render thread: the texture then has no resource and samples white.
+  GpuResource* const pointer = &output;
+  if (Defer([this, textureWidth, textureHeight, renderTarget, pointer] { CreateTexture(textureWidth, textureHeight, renderTarget, *pointer); }))
+    return true;
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return false;
   if (&output != &m_scene) {
@@ -2199,6 +2232,146 @@ void DeviceDX12::ReleaseTexture(GpuResource& texture) {
   texture = GpuResource();
 }
 
+void DeviceDX12::RetireTexture(const void* owner, GpuResource* texture) {
+  const auto retire = [this, owner, texture] {
+    ReleaseTexture(*texture);
+    if (owner) {
+      const auto found = m_textureMap.find(owner);
+      if (found != m_textureMap.end() && found->second == texture) m_textureMap.erase(found);
+    }
+    delete texture;
+  };
+  if (!DeferAfter(retire)) retire();
+}
+
+void DeviceDX12::MapTexture(const void* owner, GpuResource* texture) {
+  if (!Defer([this, owner, texture] { m_textureMap[owner] = texture; })) m_textureMap[owner] = texture;
+}
+
+GpuResource* DeviceDX12::ResolveTexture(const void* owner) {
+  if (!owner) return nullptr;
+  if (!m_renderThread) return static_cast<CTextureDX12*>(static_cast<CTexture*>(const_cast<void*>(owner)))->Resource();
+  const auto found = m_textureMap.find(owner);
+  return found != m_textureMap.end() ? found->second : nullptr;
+}
+
+void DeviceDX12::StartRenderThread() {
+  if (m_renderThread) return;
+  m_renderStop = false;
+  m_renderThread = CreateThread(nullptr, 0, &RenderThreadMain, this, 0, &m_renderThreadId);
+  if (!m_renderThread) LogDX12("RendererDX12: the render thread could not start; frames are drawn on the game's thread");
+}
+
+DWORD WINAPI DeviceDX12::RenderThreadMain(void* self) {
+  static_cast<DeviceDX12*>(self)->RenderLoop();
+  return 0;
+}
+
+void DeviceDX12::RenderLoop() {
+  for (;;) {
+    AcquireSRWLockExclusive(&m_packetLock);
+    while (m_packets.empty() && !m_renderStop) SleepConditionVariableSRW(&m_packetWake, &m_packetLock, INFINITE, 0);
+    if (m_packets.empty()) {
+      ReleaseSRWLockExclusive(&m_packetLock);
+      return;
+    }
+    Packet packet = std::move(m_packets.front());
+    m_packets.pop_front();
+    ReleaseSRWLockExclusive(&m_packetLock);
+    for (auto& op : packet.ops) op();
+    for (auto& op : packet.after) op();
+    AcquireSRWLockExclusive(&m_packetLock);
+    --m_inFlight;
+    ReleaseSRWLockExclusive(&m_packetLock);
+    WakeAllConditionVariable(&m_packetDone);
+  }
+}
+
+void DeviceDX12::StopRenderThread() {
+  if (!m_renderThread) return;
+  SubmitPacket();
+  AcquireSRWLockExclusive(&m_packetLock);
+  m_renderStop = true;
+  ReleaseSRWLockExclusive(&m_packetLock);
+  WakeAllConditionVariable(&m_packetWake);
+  WaitForSingleObject(m_renderThread, INFINITE);
+  CloseHandle(m_renderThread);
+  m_renderThread = nullptr;
+  m_renderThreadId = 0;
+}
+
+bool DeviceDX12::Defer(std::function<void()> op) {
+  if (!Deferring()) return false;
+  AcquireSRWLockExclusive(&m_buildLock);
+  m_building.ops.push_back(std::move(op));
+  // A map load uploads hundreds of textures between two frames: they go on without waiting for the next Present.
+  const bool full = m_building.ops.size() >= 4096;
+  ReleaseSRWLockExclusive(&m_buildLock);
+  if (full) SubmitPacket();
+  return true;
+}
+
+bool DeviceDX12::DeferAfter(std::function<void()> op) {
+  if (!Deferring()) return false;
+  AcquireSRWLockExclusive(&m_buildLock);
+  m_building.after.push_back(std::move(op));
+  ReleaseSRWLockExclusive(&m_buildLock);
+  return true;
+}
+
+void DeviceDX12::FrameDrawn(unsigned sequence) {
+  AcquireSRWLockExclusive(&m_packetLock);
+  m_drawnFrames = sequence + 1;
+  ReleaseSRWLockExclusive(&m_packetLock);
+  WakeAllConditionVariable(&m_packetDone);
+}
+
+void DeviceDX12::WaitDrawn(unsigned frames) {
+  if (!m_renderThread) return;
+  AcquireSRWLockExclusive(&m_packetLock);
+  const bool waiting = m_drawnFrames < frames;
+  ReleaseSRWLockExclusive(&m_packetLock);
+  if (!waiting) return;
+  // The frame may still be in the packet being built (two draws before a Present): hand it over first.
+  SubmitPacket();
+  AcquireSRWLockExclusive(&m_packetLock);
+  while (m_drawnFrames < frames && !m_renderStop) SleepConditionVariableSRW(&m_packetDone, &m_packetLock, INFINITE, 0);
+  ReleaseSRWLockExclusive(&m_packetLock);
+}
+
+void DeviceDX12::SubmitPacket() {
+  if (!m_renderThread) return;
+  // Packets are handed over in the order they were taken: both under m_packetLock.
+  AcquireSRWLockExclusive(&m_packetLock);
+  while (m_inFlight >= 2 && !m_renderStop) SleepConditionVariableSRW(&m_packetDone, &m_packetLock, INFINITE, 0);
+  AcquireSRWLockExclusive(&m_buildLock);
+  Packet packet = std::move(m_building);
+  m_building = Packet();
+  ReleaseSRWLockExclusive(&m_buildLock);
+  const bool empty = packet.ops.empty() && packet.after.empty();
+  if (!empty) {
+    m_packets.push_back(std::move(packet));
+    ++m_inFlight;
+  }
+  ReleaseSRWLockExclusive(&m_packetLock);
+  if (!empty) WakeConditionVariable(&m_packetWake);
+}
+
+void DeviceDX12::SyncCall(const std::function<void()>& call) {
+  if (!Deferring()) {
+    call();
+    return;
+  }
+  const HANDLE done = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+  Defer([&call, done] {
+    call();
+    SetEvent(done);
+  });
+  SubmitPacket();
+  WaitForSingleObject(done, INFINITE);
+  CloseHandle(done);
+}
+
 void DeviceDX12::DropRetired(Frame& frame) {
   for (const GpuResource& texture : frame.retired) FreeTextureDescriptors(texture);
   frame.retired.clear();
@@ -2210,6 +2383,19 @@ void DeviceDX12::FreeTextureDescriptors(const GpuResource& texture) {
 }
 
 void DeviceDX12::UploadTexture(GpuResource& texture, const std::uint32_t* pixels, UINT pitchPixels, UINT x, UINT y, UINT copyWidth, UINT copyHeight) {
+  if (Deferring()) {
+    if (copyWidth == 0 || copyHeight == 0) return;
+    // The pixels are the caller's: copied now, uploaded in order on the render thread.
+    std::vector<std::uint32_t> copy(SIZE_T(copyWidth) * copyHeight);
+    for (UINT row = 0; row < copyHeight; ++row) {
+      std::memcpy(copy.data() + SIZE_T(row) * copyWidth, pixels + SIZE_T(row) * pitchPixels, copyWidth * 4);
+    }
+    GpuResource* const pointer = &texture;
+    Defer([this, pointer, copy = std::move(copy), x, y, copyWidth, copyHeight] {
+      UploadTexture(*pointer, copy.data(), copyWidth, x, y, copyWidth, copyHeight);
+    });
+    return;
+  }
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   if (!texture.resource || copyWidth == 0 || copyHeight == 0) {
@@ -2237,6 +2423,9 @@ void DeviceDX12::UploadTexture(GpuResource& texture, const std::uint32_t* pixels
 }
 
 void DeviceDX12::CopyTexture(GpuResource& destination, GpuResource& source) {
+  GpuResource* const to = &destination;
+  GpuResource* const from = &source;
+  if (Defer([this, to, from] { CopyTexture(*to, *from); })) return;
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
   if (!destination.resource || !source.resource || &destination == &source) {
@@ -2260,6 +2449,11 @@ void DeviceDX12::CopyTexture(GpuResource& destination, GpuResource& source) {
 }
 
 std::vector<std::uint32_t> DeviceDX12::ReadScene() {
+  if (Deferring()) {
+    std::vector<std::uint32_t> pixels;
+    SyncCall([&] { pixels = ReadScene(); });
+    return pixels;
+  }
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return {};
   const UINT rowPitch = (width * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
@@ -2297,6 +2491,10 @@ std::vector<std::uint32_t> DeviceDX12::ReadScene() {
 }
 
 void DeviceDX12::WriteScene(const std::uint32_t* pixels) {
+  if (Deferring()) {
+    SyncCall([&] { WriteScene(pixels); });
+    return;
+  }
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   UploadTexture(m_scene, pixels, width, 0, 0, width, height);
 }

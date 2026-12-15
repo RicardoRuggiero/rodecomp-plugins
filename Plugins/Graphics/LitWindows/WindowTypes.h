@@ -1,9 +1,11 @@
 #pragma once
 #include <cmath>
+#include <memory>
 #include <vector>
-class CTexture;
 
 namespace litwindows {
+  struct WindowMask;
+
   inline float Random(unsigned model, unsigned ordinal, unsigned channel) {
     unsigned x = model * 0x9e3779b9u + ordinal * 0x85ebca6bu + channel * 0xc2b2ae35u;
     x ^= x >> 16;
@@ -44,7 +46,7 @@ namespace litwindows {
     float u, v;
   };
   struct Piece {
-    const CTexture* texture;
+    std::shared_ptr<const WindowMask> mask;
     std::vector<Vertex> vertices;
   };
   struct Window {
@@ -54,6 +56,6 @@ namespace litwindows {
     unsigned mapRevision = 0;
     int slot = -1;
     bool fresh = true;
-    std::vector<Piece> pieces;
+    std::shared_ptr<const std::vector<Piece>> pieces;
   };
 }

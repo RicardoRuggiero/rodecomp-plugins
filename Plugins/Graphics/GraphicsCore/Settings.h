@@ -13,8 +13,9 @@ namespace enhanced {
     Weather weather = Weather::Off;
     float weatherStrength = 0;
     bool PostProcessing() const;
-    bool Bloom() const;
+    bool Bloom(bool skyRays) const;
   };
+  // Main-thread controls and change counter. Draw callbacks use copies published for their frame.
   extern Settings g_settings;
   extern unsigned g_settingsRevision;
   bool HasGrayProvider();

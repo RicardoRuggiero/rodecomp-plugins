@@ -30,6 +30,7 @@
 // also loads the skill_upbar_mid bitmap once before its tiling loop instead of on every pass and null-guards
 // skill_botbar_mid.
 #include "RoPlugin.h"
+#include "OptimizeSwitchApi.h"
 
 #include "Client/Session/Session.h"
 #include "Contents/Tables/MessageTable.h"
@@ -218,6 +219,7 @@ namespace {
     return hash;
   }
   std::uint64_t g_chatSignature;
+  std::uint32_t g_chatGeneration;
   bool g_chatPainted;
 
   // [start, end) of UIWindowMgr::ProcessMouse in the exe: end is the lowest exported address above its start.
@@ -249,9 +251,10 @@ namespace {
   struct WindowHook : UIWindow {
     void InvalidateDetour() {
       const bool fromProcessMouse = g_processMouseDepth != 0 && g_handlerDepth == 0;
-      if (fromProcessMouse && g_chatPainted && g_mouseEnd && InChatWindow(this)) {
+      if (fromProcessMouse && g_chatPainted && g_mouseEnd) {
         const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-        if (caller > g_mouseStart && caller < g_mouseEnd && ChatSignature() == g_chatSignature) {
+        if (caller > g_mouseStart && caller < g_mouseEnd && OptimizeSwitch_Enabled() &&
+            g_chatGeneration == OptimizeSwitch_Generation() && InChatWindow(this) && ChatSignature() == g_chatSignature) {
           return;
         }
       }
@@ -295,13 +298,17 @@ namespace {
   struct ChatHook : UINewChatWnd {
     void PaintDetour() {
       (this->*g_chatPaint)();
-      g_chatSignature = ChatSignature();
-      g_chatPainted = true;
+      if (OptimizeSwitch_Enabled()) {
+        g_chatSignature = ChatSignature();
+        g_chatGeneration = OptimizeSwitch_Generation();
+        g_chatPainted = true;
+      }
     }
   };
 
   struct MgrHook : UIWindowMgr {
     int ProcessMouseDetour() {
+      // Skill and equipment invalidations still need this scope with the chat optimization off.
       ++g_processMouseDepth;
       const int handled = (this->*g_processMouse)();
       --g_processMouseDepth;

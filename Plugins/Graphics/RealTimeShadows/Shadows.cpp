@@ -49,9 +49,14 @@
 #include "Render/Renderer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <utility>
 
 namespace enhanced {
   namespace {
@@ -67,33 +72,48 @@ namespace enhanced {
 
     struct ModelRange {
       float x, z, radius;      // on the ground plane
-      unsigned first, count;   // in State::batches
+      unsigned first, count;   // in Building::batches
     };
 
-    struct State {
+    struct FrameInputs {
+      std::vector<Card> cards;
+      ShadowCasters casters;
+      ShadowView view{};
+      bool ready = false;
+    };
+
+    struct Building {
+      FrameInputs frame;
+      bool gathering = false;  // between BeginShadowFrame and FinishShadowFrame, with the shadows turned on
+      bool unavailable = false;  // the fallback decision is the same for every actor this frame
       const GroundGeometry* ground = nullptr;  // the map the fixed casters were built for
+      bool terrainBuilt = false;
       int built = 0;                           // world.models[0, built) are in them
       bool full = false;
       std::vector<ShadowBatch> batches;        // every model's, in model order
       std::vector<ModelRange> models;
       std::vector<vector3d> scratch;
-      std::vector<Card> cards;
-      ShadowCasters casters;
-      // What casters.fixedBatches was chosen for: the same models near the same point within the same radius give the
-      // same batches, so they are chosen, sorted and merged again only when one of these changes.
-      unsigned batchesRevision = ~0u;
+      std::shared_ptr<ShadowGeometry> fixed;
+      unsigned geometryRevision = 0;
+      const std::vector<ShadowBatch>* fixedBatches = nullptr;
+      // Choose, sort and merge batches again only when the geometry, centre or radius changes.
+      unsigned selectedGeometry = 0;
       float batchesTarget[2] = {};
       float batchesRadius = 0.0f;
-      ShadowView view{};
-      bool gathering = false;  // between BeginShadowFrame and FinishShadowFrame, with the shadows turned on
-      bool ready = false;      // casters and view are this frame's, not drawn yet
-      bool drawn = false;      // the opaque stage drew them this frame: the alpha stage shades the sprites
-      bool unavailable = false;  // the device refused the last frame's shadows: the game's own are kept
-    } g_state;
+    } g_building;
 
+    struct PublishedFrame {
+      FrameInputs inputs;
+      std::shared_ptr<const ShadowGeometry> fixed;
+      const std::vector<ShadowBatch>* fixedBatches = nullptr;
+    } g_published[2];
+
+    // Publish and the builder share the main thread. Both published slots may hold the same selection; a third
+    // buffer gives the builder somewhere to write a new one without changing either published frame.
+    std::vector<ShadowBatch> g_fixedBatchBuffers[3];
+    std::optional<unsigned> g_drawnIndex;      // render side: the opaque stage drew shadows for this publish
+    std::atomic<bool> g_unavailable{false};   // render result used by the game to decide whether to keep its shadows
     const CRenderObject* g_caster;
-
-    bool g_terrainBuilt;  // the ground of State::ground is in the fixed casters
 
     void (CRenderObject::*g_objectShadow)(int, float);
     RenderPrimitive* (CCharacterRender::*g_characterShadow)(const float*, float) const;
@@ -101,10 +121,10 @@ namespace enhanced {
     decltype(&CGndRes::Lightmap) g_lightmap;
 
     void AddModel(C3dActor& model) {
-      State& s = g_state;
+      Building& s = g_building;
       ModelRange range;
       range.first = static_cast<unsigned>(s.batches.size());
-      std::vector<ShadowVertex>& out = s.casters.fixed;
+      std::vector<ShadowVertex>& out = s.fixed->vertices;
       VisitModelFaces(model, s.scratch, [&](const C3dNode& node, int index, const vector3d& a, const vector3d& b, const vector3d& c) {
         if (out.size() + 3 > kMaxFixedVertices) {
           s.full = true;
@@ -137,9 +157,9 @@ namespace enhanced {
     // The ground as a caster: every cell's top and its two walls, in blocks of cells that are drawn into the depth map
     // only near the view, like the models.
     void AddTerrain(const GroundGeometry& ground) {
-      State& s = g_state;
+      Building& s = g_building;
       constexpr int kBlock = 16;
-      std::vector<ShadowVertex>& out = s.casters.fixed;
+      std::vector<ShadowVertex>& out = s.fixed->vertices;
       const auto add = [&](const GroundQuad* quad, bool wall) {
         if (!quad) return;
         const GroundVertex* v = quad->vertices;
@@ -180,16 +200,15 @@ namespace enhanced {
     }
 
     void ResetWorld(const GroundGeometry* ground) {
-      State& s = g_state;
+      Building& s = g_building;
       s.ground = ground;
       s.built = 0;
       s.full = false;
-      g_terrainBuilt = false;
+      s.terrainBuilt = false;
       s.batches.clear();
       s.models.clear();
-      s.casters.fixed.clear();
-      s.casters.fixedBatches.clear();
-      ++s.casters.fixedRevision;
+      s.fixed.reset();
+      s.fixedBatches = nullptr;
     }
 
     bool GroundUsable(const GroundGeometry& ground) {
@@ -220,7 +239,7 @@ namespace enhanced {
     // the terrain for the same reason), so a card whose actor is under the ground is lifted onto it, and its foot
     // follows the ground's slope across the card.
     void BuildCards(const GroundGeometry& ground) {
-      State& s = g_state;
+      FrameInputs& s = g_building.frame;
       const ShadowView& view = s.view;
       const float* m = view.view;
       std::vector<ShadowVertex>& out = s.casters.moving;
@@ -313,7 +332,7 @@ namespace enhanced {
 
     // The game's round shadows: with Shadow Display on and these shadows not drawn in this frame.
     bool GameShadows() {
-      return ServiceOptions::Get(TT_LIGHTMAP_ON_OFF) && !(g_state.gathering && !g_state.unavailable);
+      return ServiceOptions::Get(TT_LIGHTMAP_ON_OFF) && !(g_building.gathering && !g_building.unavailable);
     }
 
     struct RenderObjectHook : CRenderObject {
@@ -321,7 +340,7 @@ namespace enhanced {
         // Sprite cells only: no additive or custom-blend overlays (auras, flashes, outlines), nothing half faded, and
         // only objects the game gives a shadow (render.shadowVisible: actors and items; effects such as a warp's
         // sparkles leave it off, as their particles are light, not bodies).
-        const bool cast = g_state.gathering && (blend & (RSF_ADDITIVE | RSF_CUSTOM_BLEND)) == 0 && (quad.color >> 24) >= 0x80 &&
+        const bool cast = g_building.gathering && (blend & (RSF_ADDITIVE | RSF_CUSTOM_BLEND)) == 0 && (quad.color >> 24) >= 0x80 &&
                           this->render.visible != 0 && this->render.shadowVisible != 0;
         const CRenderObject* previous = g_caster;
         g_caster = cast ? this : nullptr;
@@ -341,41 +360,63 @@ namespace enhanced {
       }
     };
 
+    void Publish(void*) {
+      Building& s = g_building;
+      PublishedFrame& out = g_published[RenderLayer_PublishIndex() & 1];
+      out.inputs.ready = std::exchange(s.frame.ready, false);
+      if (!out.inputs.ready) {
+        out.fixed.reset();
+        out.fixedBatches = nullptr;
+        return;
+      }
+      // Swap with the retired slot to reuse its sprite storage for the next frame.
+      out.inputs.cards.swap(s.frame.cards);
+      std::swap(out.inputs.casters, s.frame.casters);
+      out.inputs.view = s.frame.view;
+      if (out.fixed != s.fixed) out.fixed = s.fixed;
+      out.fixedBatches = s.fixedBatches;
+    }
+
     void Stage(const RenderLayerFrame& frame, RenderLayerStage stage, void*) {
-      State& s = g_state;
+      const PublishedFrame& published = g_published[frame.publishedIndex & 1];
+      const FrameInputs& inputs = published.inputs;
       if (stage == RenderLayerStage_Opaque) {
-        s.drawn = s.ready && DrawShadows(frame, s.view, s.casters);
-        if (s.ready) s.unavailable = !s.drawn;
-        s.ready = false;
-      } else if (s.drawn) {
-        s.drawn = false;
-        DrawSpriteShadows(frame, s.view, s.casters);
+        g_drawnIndex.reset();
+        if (!inputs.ready) return;
+        const bool drawn = DrawShadows(frame, inputs.view, inputs.casters, *published.fixed, *published.fixedBatches);
+        if (drawn) g_drawnIndex = frame.publishedIndex;
+        g_unavailable.store(!drawn, std::memory_order_relaxed);
+      } else if (g_drawnIndex == frame.publishedIndex) {
+        g_drawnIndex.reset();
+        DrawSpriteShadows(frame, inputs.view, inputs.casters);
       }
     }
 
     void Release(reshade::api::device* device, void*) {
       ReleaseShadowEffect(device);
-      g_state.unavailable = false;
+      g_drawnIndex.reset();
+      g_unavailable.store(false, std::memory_order_relaxed);
     }
 
     struct GroundResourceHook : CGndRes {
       void LightmapDetour(int index, unsigned char* decoded) const {
         (this->*g_lightmap)(index, decoded);
         // Maps load on the active renderer; a device that refused the shadows keeps the game's.
-        if (!g_state.unavailable && RenderLayer_Active()) std::memset(decoded, 255, 64);
+        if (!g_unavailable.load(std::memory_order_relaxed) && RenderLayer_Active()) std::memset(decoded, 255, 64);
       }
     };
   }
 
   void BeginShadowFrame() {
-    State& s = g_state;
+    FrameInputs& s = g_building.frame;
     s.cards.clear();
     s.casters.moving.clear();
     s.casters.movingBatches.clear();
     s.casters.receivers.clear();
     s.casters.receiverBatches.clear();
     s.ready = false;
-    s.gathering = ServiceOptions::Get(TT_LIGHTMAP_ON_OFF);
+    g_building.gathering = ServiceOptions::Get(TT_LIGHTMAP_ON_OFF);
+    g_building.unavailable = g_unavailable.load(std::memory_order_relaxed);
   }
 
   void OnShadowSubmit(RenderCommand* command, int flags) {
@@ -390,35 +431,46 @@ namespace enhanced {
       const RenderVertex& v = command->vertices[i];
       card.corner[i] = {v.x, v.y, v.z, v.rhw, v.u, v.v};
     }
-    g_state.cards.push_back(card);
+    g_building.frame.cards.push_back(card);
   }
 
   void FinishShadowFrame(const CView& view, const float towards[3], float strength) {
-    State& s = g_state;
+    Building& s = g_building;
     if (!s.gathering) return;
     s.gathering = false;
     CWorld* world = view.scene;
     if (!world || !world->ground || !g_renderer) return;
     if (s.ground != world->ground) ResetWorld(world->ground);
     const GroundGeometry& ground = *world->ground;
-    if (!g_terrainBuilt && ground.width > 0 && ground.cells.size() == static_cast<std::size_t>(ground.width) * ground.height) {
-      AddTerrain(ground);
-      g_terrainBuilt = true;
-      ++s.casters.fixedRevision;
-      if (s.full) g_host->Log("%s: this map has more ground than the shadows hold; part of it casts none", kName);
-    }
+    const bool addTerrain = !s.terrainBuilt && ground.width > 0 && ground.cells.size() == static_cast<std::size_t>(ground.width) * ground.height;
     // Models load on a worker thread; the game publishes them in order (CWorld::OnProcess), and only those are safe.
     const int published = std::min(world->published, static_cast<int>(world->models.size()));
-    if (s.built < published) {
+    if (!s.fixed || addTerrain || s.built < published) {
+      // A preceding frame may still be drawing the old revision. Clone only to extend geometry it shares.
+      if (!s.fixed) {
+        s.fixed = std::make_shared<ShadowGeometry>();
+      } else if (s.fixed.use_count() > 1) {
+        auto next = std::make_shared<ShadowGeometry>();
+        const auto& old = s.fixed->vertices;
+        // Leave the usual growth room so the first append does not copy the same vertices again.
+        next->vertices.reserve(std::min(kMaxFixedVertices, std::max(old.capacity(), old.size() + old.size() / 2)));
+        next->vertices.assign(old.begin(), old.end());
+        s.fixed = std::move(next);
+      }
+      if (addTerrain) {
+        AddTerrain(ground);
+        s.terrainBuilt = true;
+        if (s.full) g_host->Log("%s: this map has more ground than the shadows hold; part of it casts none", kName);
+      }
       const bool wasFull = s.full;
       for (; s.built < published; ++s.built) {
         if (C3dActor* model = world->models[s.built]) AddModel(*model);
       }
-      ++s.casters.fixedRevision;
       if (s.full && !wasFull) g_host->Log("%s: this map has more model geometry than the shadows hold; some models cast none", kName);
+      s.fixed->revision = ++s.geometryRevision;
     }
 
-    ShadowView& out = s.view;
+    ShadowView& out = s.frame.view;
     std::copy_n(view.frame.view.values, 12, out.view);
     const RendererViewport& viewport = g_renderer->viewport;
     out.scaleX = viewport.scaleX;
@@ -445,21 +497,24 @@ namespace enhanced {
     out.opacity = g_opacity * strength;
     out.softness = g_softness;
 
-    if (s.batchesRevision != s.casters.fixedRevision || s.batchesTarget[0] != target.x || s.batchesTarget[1] != target.z ||
+    if (!s.fixedBatches || s.selectedGeometry != s.fixed->revision || s.batchesTarget[0] != target.x || s.batchesTarget[1] != target.z ||
         s.batchesRadius != out.radius) {
-      s.batchesRevision = s.casters.fixedRevision;
+      s.selectedGeometry = s.fixed->revision;
       s.batchesTarget[0] = target.x, s.batchesTarget[1] = target.z;
       s.batchesRadius = out.radius;
+      auto& fixed = *std::find_if(std::begin(g_fixedBatchBuffers), std::end(g_fixedBatchBuffers), [](const auto& buffer) {
+        return &buffer != g_published[0].fixedBatches && &buffer != g_published[1].fixedBatches;
+      });
+      s.fixedBatches = &fixed;
       // A model up to one radius outside the area still reaches into it with its shadow.
-      s.casters.fixedBatches.clear();
+      fixed.clear();
       for (const ModelRange& model : s.models) {
         const float dx = model.x - target.x, dz = model.z - target.z, reach = 2.0f * out.radius + model.radius;
         if (dx * dx + dz * dz > reach * reach) continue;
-        s.casters.fixedBatches.insert(s.casters.fixedBatches.end(), s.batches.begin() + model.first, s.batches.begin() + model.first + model.count);
+        fixed.insert(fixed.end(), s.batches.begin() + model.first, s.batches.begin() + model.first + model.count);
       }
       // The depth map keeps the nearest caster whatever the order: drawn grouped by texture, a texture is bound once
       // per frame instead of at every change between models, and batches that touch in the buffer merge into one draw.
-      std::vector<ShadowBatch>& fixed = s.casters.fixedBatches;
       std::sort(fixed.begin(), fixed.end(), [](const ShadowBatch& a, const ShadowBatch& b) {
         return a.texture != b.texture ? std::less<const void*>()(a.texture, b.texture) : a.first < b.first;
       });
@@ -474,13 +529,13 @@ namespace enhanced {
       fixed.resize(merged);
     }
     BuildCards(ground);
-    s.ready = true;
+    s.frame.ready = true;
     RenderLayer_RequestDepth();
   }
 
   void ForgetShadowWorld() {
     ResetWorld(nullptr);
-    g_state.ready = false;
+    g_building.frame.ready = false;
   }
 
   bool InstallShadows(const RoHostApi* host) {
@@ -488,6 +543,7 @@ namespace enhanced {
            ro::Hook(host, &CRenderObject::DrawQuad, &RenderObjectHook::DrawQuadDetour, g_drawQuad, kName) &&
            ro::Hook(host, &CRenderObject::DrawShadow, &RenderObjectHook::DrawShadowDetour, g_objectShadow, kName) &&
            ro::Hook(host, &CCharacterRender::DrawShadow, &CharacterRenderHook::DrawShadowDetour, g_characterShadow, kName) &&
-           RenderLayer_AddStageCallback(&Stage, nullptr) && RenderLayer_AddReleaseCallback(&Release, nullptr);
+           RenderLayer_AddPublishCallback(&Publish, nullptr) && RenderLayer_AddStageCallback(&Stage, nullptr) &&
+           RenderLayer_AddReleaseCallback(&Release, nullptr);
   }
 }

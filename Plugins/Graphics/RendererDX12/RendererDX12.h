@@ -6,8 +6,95 @@
 #include "DeviceDX12.h"
 #include "TextureDX12.h"
 
+#include <cstdint>
 #include <list>
+#include <memory>
 #include <vector>
+
+// The addresses of a pool's elements, for a membership test of one probe. Each pool element is its own deque block
+// (40 bytes and more), so no address range covers a pool; its elements never move, and it only grows, so the table
+// is built again only when the pool's size changed.
+struct PoolIndexDX12 {
+  std::vector<const void*> slots;
+  std::size_t built = ~std::size_t(0);
+
+  template <class Deque>
+  void Update(const Deque& pool) {
+    if (pool.size() == this->built) return;
+    this->built = pool.size();
+    std::size_t capacity = 16;
+    while (capacity < pool.size() * 2) capacity <<= 1;
+    this->slots.assign(capacity, nullptr);
+    for (const auto& element : pool) {
+      std::size_t i = Hash(&element) & (capacity - 1);
+      while (this->slots[i]) i = (i + 1) & (capacity - 1);
+      this->slots[i] = &element;
+    }
+  }
+  bool Contains(const void* address) const {
+    if (this->slots.empty()) return false;
+    const std::size_t mask = this->slots.size() - 1;
+    for (std::size_t i = Hash(address) & mask; this->slots[i]; i = (i + 1) & mask) {
+      if (this->slots[i] == address) return true;
+    }
+    return false;
+  }
+  static std::size_t Hash(const void* address) {
+    return (reinterpret_cast<std::uintptr_t>(address) >> 3) * 2654435761u >> 7;
+  }
+};
+
+// What CRendererDX12::DrawQueues reads of a frame: the game's queues, swapped in. Without the render thread they are
+// swapped back after the draw. With it (CRendererDX12::Snapshot) the frame keeps them, and the game's four pools
+// too: the game gets this frame's previous queues and pools (drawn by then) for its next frame, so the commands and
+// vertices it took from its pools are drawn where they are. Only what the game owns elsewhere (commands that are
+// members of effects and windows, vertices of effects' triangles) is copied. Commands keep the game's CTexture*
+// (DeviceDX12::ResolveTexture).
+struct FrameQueuesDX12 {
+  FrameQueuesDX12() = default;
+  FrameQueuesDX12(const FrameQueuesDX12&) = delete;
+  FrameQueuesDX12& operator=(const FrameQueuesDX12&) = delete;
+  ~FrameQueuesDX12();
+
+  std::vector<RenderCommand*> opaque, preOpaque, postOpaque, secondaryOpaque, customBlend, topmostCustomBlend;
+  std::vector<DepthPrimitive> depthSortedAlpha, alphaTested, noDepthAlpha, alpha, secondaryAlpha, depthSortedAdditive, additive,
+    noDepthAdditive, topmostAlpha, highAlphaRef, noDepthCustomBlend;
+  std::vector<LightmappedPrimitive*> lightmapped;
+  std::vector<LightmappedCommand*> auxiliary;
+
+  // The game's pools while the frame holds them (RenderThread).
+  decltype(RenderCommandPool::m_commands) commandPool;
+  decltype(RenderPrimitivePool::m_commands) primitivePool;
+  decltype(LightmappedPrimitivePool::m_commands) lightmappedPool;
+  decltype(RenderVertexPool::m_active) vertexActive;
+  PoolIndexDX12 commandIndex, primitiveIndex;  // of commandPool and primitivePool, moved with them
+
+  bool fogDirty = false;
+  int fogEnabled = 0;
+  std::uint32_t fogColor = 0, fogRange = 0, fogVertexMode = 0;
+  float fogStart = 0, fogEnd = 0, fogDensity = 0;
+  unsigned char twoPass = 0;
+  bool lightmapOn = false;
+  unsigned char multitexture = 0;
+  unsigned sequence = 0;
+
+  // Copies of what the game owns outside its pools, sized before they are filled (pointers into them stay valid).
+  // Depth ties sort by the game's command address (originals), as the game's renderer orders them.
+  std::vector<RenderCommand> commands;
+  std::vector<const RenderCommand*> originals;
+  std::vector<LightmappedCommand> lightmappedCommands;
+  std::vector<RenderVertex> vertices;
+  std::vector<LightmappedVertex> lightmappedVertices;
+  std::vector<std::uint16_t> indices;
+  // The vertex pool's blocks the frame holds: vertices there are drawn in place.
+  std::vector<std::pair<const RenderVertex*, const RenderVertex*>> vertexRanges;
+
+  // The address depth ties sort by: the game's command for a copy.
+  const RenderCommand* OrderKey(const RenderCommand* command) const {
+    const RenderCommand* const first = this->commands.data();
+    return command >= first && command < first + this->commands.size() ? this->originals[command - first] : command;
+  }
+};
 
 // CRendererDX9 on DeviceDX12. The CRenderer base is untouched: the game calls
 // static_cast<CRendererDX9*>(g_renderer)->Submit(...), which only uses base queues and fog.
@@ -44,8 +131,13 @@ public:
   void DrawAlphaQueues();
   void DrawAuxiliaryQueue();
   void DrawBaseQueue();
-  void DrawQueues();
+  // The frame `queues` (m_queues while it draws), as CRendererDX9::DrawQueues.
+  void DrawQueues(FrameQueuesDX12& queues);
   void ApplyFog();
+  // The GPU side a queued CTexture* stands for in the frame being drawn.
+  GpuResource* Texture(const CTexture* texture) {
+    return this->device->ResolveTexture(texture);
+  }
   bool SaveScreenshot(const char* filename, int format, CTexture* overlay, const tagRECT* rectangle);
 
   DeviceDX12* device;
@@ -57,6 +149,19 @@ public:
 private:
   bool SaveBitmapResource(const char* filename, int format, CBitmapRes* overlay);
   void Draw(D3DPRIMITIVETYPE type, const void* vertices, int vertexCount, UINT stride, const std::uint16_t* indices, UINT indexCount, bool lightmapped);
+  void DrawLightmapped(const LightmappedCommand* primitive);
+  // The fog and options of this frame, read on the game's thread.
+  void CaptureState(FrameQueuesDX12& queues);
+  // Moves the frame's queues and pools into `queues` and copies what lives outside the pools (RenderThread).
+  void Snapshot(FrameQueuesDX12& queues);
+  PoolIndexDX12 m_commandIndex, m_primitiveIndex;  // of the pools the game holds now
+
+  FrameQueuesDX12* m_queues = nullptr;   // the frame DrawQueues draws
+  FrameQueuesDX12 m_direct;              // RenderThread off: the game's queues, swapped in for the draw
+  // RenderThread: copied frames the render thread has drawn, kept for their capacity (under m_freeLock).
+  std::vector<std::unique_ptr<FrameQueuesDX12>> m_free;
+  SRWLOCK m_freeLock = SRWLOCK_INIT;
+  unsigned m_sequence = 0;               // frames drawn, for RendererDX12_AddPublishCallback
 
   std::vector<std::uint32_t> m_captured;
   std::vector<std::uint32_t> m_lockedBackBuffer;

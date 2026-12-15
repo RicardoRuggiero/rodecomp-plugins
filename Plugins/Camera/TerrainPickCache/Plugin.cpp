@@ -9,6 +9,7 @@
 //   result the original returned for that exact ray, terrain and world, and calls the original otherwise. A new map
 //   (CWorld::InitWorld) forgets the result.
 #include "RoPlugin.h"
+#include "OptimizeSwitchApi.h"
 
 #include "Client/Input/Mouse.h"
 #include "Client/Mode/CGameMode.h"
@@ -26,6 +27,7 @@ namespace {
 
   struct Pick {
     bool valid = false;
+    std::uint32_t generation = 0;
     const CWorld* world = nullptr;
     const C3dAttr* terrain = nullptr;
     float ray[6] = {};
@@ -35,11 +37,13 @@ namespace {
 
   struct GameModeHook : CGameMode {
     bool PickScreenTerrainDetour(int& column, int& row) {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_pick)(column, row);
+      const auto generation = OptimizeSwitch_Generation();
       float ray[6];
       g_renderer->Ray(g_mouse.x, g_mouse.y, &this->camera->frame.eye.x, this->camera->frame.inverse.values, ray);
       const CWorld* world = this->scene;
-      if (g_last.valid && g_last.world == world && g_last.terrain == world->terrain &&
-          std::memcmp(g_last.ray, ray, sizeof(ray)) == 0) {
+      if (g_last.valid && g_last.generation == generation && g_last.world == world &&
+          g_last.terrain == world->terrain && std::memcmp(g_last.ray, ray, sizeof(ray)) == 0) {
         // The original writes the cell only when it found one: unchanged otherwise.
         if (g_last.found) {
           column = g_last.column;
@@ -52,6 +56,7 @@ namespace {
       column = pickedColumn;
       row = pickedRow;
       g_last.valid = true;
+      g_last.generation = generation;
       g_last.world = world;
       g_last.terrain = world->terrain;
       std::memcpy(g_last.ray, ray, sizeof(ray));

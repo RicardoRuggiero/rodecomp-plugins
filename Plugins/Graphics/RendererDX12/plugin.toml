@@ -1,5 +1,14 @@
 name = "RendererDX12"
 category = "Graphics"
-version = "1.11.1"
+version = "2.0.0"
 description = "Direct3D 12 render system, offered as \"DirectX 12\" next to the game's DirectX 7 and DirectX 9 backends."
 libs = ["d3d12.lib", "dxgi.lib", "d3dcompiler.lib", "user32.lib", "gdi32.lib", "winmm.lib"]
+
+[dependencies]
+OptimizeSwitch = "^1.0.0"
+
+[settings.RenderThread]
+type = "bool"
+label = "Draw on a separate thread"
+description = "Draws each frame on its own thread while the game prepares the next one, for a higher frame rate on busy maps. The picture shows one frame later. Off by default."
+default = false

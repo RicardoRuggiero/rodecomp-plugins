@@ -9,6 +9,7 @@
 //   colours, icon, frame, monster type, size, font height). The surface still holds that picture. An animated .gif
 //   icon is always repainted.
 #include "RoPlugin.h"
+#include "OptimizeSwitchApi.h"
 
 #include "Contents/Configuration/ServiceConfiguration.h"
 #include "Render/DeviceContext/DCBitmap.h"
@@ -30,6 +31,7 @@ namespace {
   UIWindow* g_building;  // the balloon whose SetName/SetIcon is running
 
   struct Painted {
+    std::uint32_t generation = 0;
     const UIWindow* window = nullptr;
     const void* surface = nullptr;
     std::vector<std::string> lines;
@@ -42,7 +44,8 @@ namespace {
 
   struct WindowHook : UIWindow {
     void ResizeDetour(int width, int height) {
-      if (g_building == this && this->geometry.surface && this->geometry.width == width && this->geometry.height == height) {
+      if (g_building == this && OptimizeSwitch_Enabled() && this->geometry.surface &&
+          this->geometry.width == width && this->geometry.height == height) {
         this->Invalidate();
         return;
       }
@@ -52,6 +55,7 @@ namespace {
 
   struct BalloonHook : UINameBalloonText {
     void SetNameDetour(const CActorNameCard& card, bool stripHash, unsigned char monsterType) {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_setName)(card, stripHash, monsterType);
       UIWindow* const outer = g_building;
       g_building = this;
       (this->*g_setName)(card, stripHash, monsterType);
@@ -59,6 +63,7 @@ namespace {
     }
 
     void SetIconDetour(const char* name, unsigned char framed) {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_setIcon)(name, framed);
       UIWindow* const outer = g_building;
       g_building = this;
       (this->*g_setIcon)(name, framed);
@@ -74,10 +79,13 @@ namespace {
     }
 
     void PaintDetour() {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_paint)();
+      const auto generation = OptimizeSwitch_Generation();
       const bool animated = this->iconName.find(".gif") != std::string::npos;
-      if (!animated && SameAsPainted()) return;
+      if (!animated && g_painted.generation == generation && SameAsPainted()) return;
       (this->*g_paint)();
       Painted& p = g_painted;
+      p.generation = generation;
       p.window = this;
       p.surface = this->geometry.surface;
       p.lines = this->m_lines;

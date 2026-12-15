@@ -4,11 +4,14 @@
 #include "FrameState.h"
 #include "PassConstants.h"
 #include "Settings.h"
+#include "Sun.h"
 #include "WindowIntegration.h"
 
 #include "RenderLayerApi.h"
 
 #include "RoPlugin.h"
+
+#include <windows.h>
 
 #include <cstdint>
 #include <cstring>
@@ -297,6 +300,27 @@ technique Post {
     // Half-float levels: the glow is kept in a range above 1 until the final pass.
     constexpr format kBloomFormat = format::r16g16b16a16_float;
 
+    PostFrame g_published[2];
+
+    void Publish(void*) {
+      // Publish can overlap the previous frame's World callback, which reads the other slot.
+      PostFrame& post = g_published[RenderLayer_PublishIndex() & 1];
+      if (!g_frame.pending) {
+        post.view.pending = false;
+        return;
+      }
+      post.view = g_frame;
+      g_frame.pending = false;
+      post.settings = g_settings;
+      post.settingsRevision = g_settingsRevision;
+      post.skyActive = SkyActive();
+      if (post.skyActive) post.skyLook = GraphicsCore_SkyLook();
+      post.skyNight = SkyNight();
+      const auto now = GetTickCount64();
+      static const auto start = now;
+      post.seconds = static_cast<float>(now - start) * 0.001f;
+    }
+
     struct State {
       device* owner = nullptr;
       bool failed = false;
@@ -388,13 +412,13 @@ technique Post {
       return true;
     }
 
-    bool Prepare(const RenderLayerFrame& frame, bool bloom) {
+    bool Prepare(const RenderLayerFrame& frame, const PostFrame& post, bool bloom) {
       if (g_state.owner != frame.device) {
         ReleaseAll(g_state.owner);
         g_state.owner = frame.device;
       }
       if (g_state.failed) return false;
-      const bool updateLuts = !g_state.program || g_state.revision != g_settingsRevision;
+      const bool updateLuts = !g_state.program || g_state.revision != post.settingsRevision;
       if (!g_state.program) {
         std::string errors;
         const char* source = HasWindowLighting() ? kSource : std::strchr(kSource, '\n');
@@ -411,10 +435,10 @@ technique Post {
       }
       if (updateLuts) {
         // A slider edit should only rebuild the transform it changes, never an inactive one.
-        const Settings& s = g_settings;
+        const Settings& s = post.settings;
         const auto upload = [&](Lut which) {
           static std::uint32_t texels[LutSize * LutSize * LutSize];
-          BuildLut(which, texels);
+          BuildLut(which, s, texels);
           return RenderLayer_UpdateTexture(frame, g_state.luts[static_cast<int>(which)], texels, LutSize * 4, LutSize * LutSize * 4);
         };
         if (s.weather != Weather::Off && s.weatherStrength > 0 && (g_state.weather != s.weather || g_state.weatherStrength != s.weatherStrength)) {
@@ -427,7 +451,7 @@ technique Post {
           g_state.grade = s.grade;
           g_state.gradeStrength = s.gradeStrength;
         }
-        g_state.revision = g_settingsRevision;
+        g_state.revision = post.settingsRevision;
       }
       if (g_state.width != frame.width || g_state.height != frame.height || g_state.copyFormat != frame.format) {
         if (!CreateSized(frame)) {
@@ -463,14 +487,14 @@ technique Post {
     }
 
     void World(const RenderLayerFrame& frame, void*) {
-      if (!g_frame.pending) return;
-      g_frame.pending = false;
-      const bool bloom = g_settings.Bloom();
-      if (!Prepare(frame, bloom)) return;
+      const PostFrame& post = g_published[frame.publishedIndex & 1];
+      if (!post.view.pending) return;
+      const bool bloom = post.settings.Bloom(post.skyActive && post.skyLook.rays > 0.0f);
+      if (!Prepare(frame, post, bloom)) return;
       const WindowTargets targets = GetWindowTargets(frame);
       const resource_view glass = targets.glass ? RenderLayer_TargetTexture(frame, targets.glass) : resource_view{0};
       const resource_view pool = targets.pool ? RenderLayer_TargetTexture(frame, targets.pool) : resource_view{0};
-      const resource_view depth = g_settings.tiltShift > 0.0f || glass != 0 || pool != 0 ? RenderLayer_ReadDepth(frame) : resource_view{0};
+      const resource_view depth = post.settings.tiltShift > 0.0f || glass != 0 || pool != 0 ? RenderLayer_ReadDepth(frame) : resource_view{0};
       if (!RenderLayer_CopyTarget(frame, g_state.copy)) return;
 
       Constants constants;
@@ -498,12 +522,12 @@ technique Post {
         }
       }
 
-      FillFinalConstants(constants, frame.width, frame.height);
+      FillFinalConstants(constants, frame.width, frame.height, post);
       if (depth != 0) {
         constants.k[7][0] = glass != 0 ? 1.0f : 0.0f;
         constants.k[7][1] = pool != 0 ? 1.0f : 0.0f;
-        constants.k[8][3] = g_frame.depthDecode[0];
-        constants.k[9][3] = g_frame.depthDecode[1];
+        constants.k[8][3] = post.view.depthDecode[0];
+        constants.k[9][3] = post.view.depthDecode[1];
       }
       SetConstants(constants);
       Run(frame, kFinal, nullptr, g_state.copyView, bloom ? RenderLayer_TargetTexture(frame, g_state.up[0]) : resource_view{0}, depth, glass, pool);
@@ -515,6 +539,7 @@ technique Post {
   }
 
   bool InstallPostEffect() {
-    return RenderLayer_AddWorldCallback(&World, nullptr) && RenderLayer_AddReleaseCallback(&Release, nullptr);
+    return RenderLayer_AddPublishCallback(&Publish, nullptr) && RenderLayer_AddWorldCallback(&World, nullptr) &&
+           RenderLayer_AddReleaseCallback(&Release, nullptr);
   }
 }

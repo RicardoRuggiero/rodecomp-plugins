@@ -15,9 +15,13 @@
 //   CSession::GetOptionInteger / WriteOptionInteger
 //                             RENDERSYSTEM 3 is kept in plugins\RendererDX12.ini; the game's own option file says 2, so
 //                             without this plugin the game starts on its DX9 renderer instead of failing on backend 3.
+// RenderThread (off by default): CRendererDX12::Draw hands the frame's queues to a render thread, which draws and
+//   presents them while the game builds the next frame; nothing more is hooked. Only while OptimizeSwitch's /optimize
+//   is on, which also turns on the draw-state and pipeline caches and executing each command list once closed.
 #include "RoPlugin.h"
 
 #include "RenderSystemDX12.h"
+#include "RendererDX12Api.h"
 
 #include "Client/Session/Session.h"
 #include "File/File.h"
@@ -256,6 +260,10 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_host = host;
   SetLogDX12(host->Log);
   constexpr const char* name = "RendererDX12";
+  if (host->version >= 6 && host->SettingBool(name, "RenderThread")) {
+    SetRenderThreadDX12(true);
+    host->Log("%s: frames are drawn on a render thread", name);
+  }
   return host->Replace(FunctionAddress(&EnumerateRenderBackends), FunctionAddress(&EnumerateRenderBackendsDX12), name) &&
          host->Replace(FunctionAddress(&EnumerateRenderAdapters), FunctionAddress(&EnumerateRenderAdaptersDX12), name) &&
          host->Replace(FunctionAddress(&EnumerateDisplayModes), FunctionAddress(&EnumerateDisplayModesDX12), name) &&

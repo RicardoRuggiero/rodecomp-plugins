@@ -1,38 +1,32 @@
 #include "PassConstants.h"
 
-#include "FrameState.h"
-#include "Settings.h"
-#include "Sun.h"
-
-#include <windows.h>
-
 #include <algorithm>
 
 namespace enhanced {
-  void FillFinalConstants(Constants& constants, unsigned width, unsigned height) {
-    const Settings& s = g_settings;
+  void FillFinalConstants(Constants& constants, unsigned width, unsigned height, const PostFrame& post) {
+    const Settings& s = post.settings;
+    const FrameState& view = post.view;
     FillPassConstants(constants, width, height, 0.0f, 0.0f);
     // Sharpening is tuned for 720 lines: higher resolutions have finer detail per pixel and get proportionally less,
     // so the same setting looks the same at any size.
     constants.k[1][0] = s.sharpen * std::clamp(720.0f / static_cast<float>(height), 0.5f, 1.5f);
     constants.k[1][1] = s.diffusion;
     constants.k[1][3] = s.vignette;
-    constants.k[2][0] = g_frame.gray;
+    constants.k[2][0] = view.gray;
+    constants.k[2][1] = post.seconds;
     constants.k[2][2] = s.tiltShift;
-    constants.k[2][3] = g_frame.focusDepth;
-    std::copy_n(g_frame.focusAlong, 4, constants.k[10]);
-    static const ULONGLONG start = GetTickCount64();
-    constants.k[2][1] = static_cast<float>(GetTickCount64() - start) * 0.001f;
-    constants.k[4][3] = g_frame.groundDepth[0];
-    constants.k[5][3] = g_frame.groundDepth[1];
-    constants.k[6][3] = g_frame.groundDepth[2];
-    std::copy_n(g_frame.focus, 3, constants.k[9]);
+    constants.k[2][3] = view.focusDepth;
+    std::copy_n(view.focusAlong, 4, constants.k[10]);
+    constants.k[4][3] = view.groundDepth[0];
+    constants.k[5][3] = view.groundDepth[1];
+    constants.k[6][3] = view.groundDepth[2];
+    std::copy_n(view.focus, 3, constants.k[9]);
     const bool weather = s.weather != Weather::Off && s.weatherStrength > 0.0f;
-    const float night = SkyNight();
+    const float night = post.skyNight;
     constants.k[7][2] = s.grade != Grade::Off && s.gradeStrength > 0.0f ? 1.0f - s.gradeNightFade * night : 0.0f;
     constants.k[7][3] = weather ? 1.0f : 0.0f;
-    const DayLook& day = GraphicsCore_SkyLook();
-    if (SkyActive()) {
+    const DayLook& day = post.skyLook;
+    if (post.skyActive) {
       // The authored gains are display-space ratios. Square them for the shader's gamma-2 working space.
       for (int i = 0; i < 3; ++i) {
         const float gain = day.light[i] * day.scale[i];
@@ -47,7 +41,7 @@ namespace enhanced {
     }
     float fog = 0.0f;
     float fogColor[3] = {0.0f, 0.0f, 0.0f};
-    if (SkyActive() && day.rays > 0.0f) {
+    if (post.skyActive && day.rays > 0.0f) {
       constants.k[8][0] = day.raysX;
       constants.k[8][1] = 0.08f;
       constants.k[8][2] = day.rays;
@@ -88,7 +82,7 @@ namespace enhanced {
         break;
     }
     fog *= s.weatherStrength;
-    if (fog == 0.0f && SkyActive()) {
+    if (fog == 0.0f && post.skyActive) {
       fog = day.veil;
       std::copy_n(day.veilColor, 3, fogColor);
     }

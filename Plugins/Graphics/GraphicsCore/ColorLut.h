@@ -5,11 +5,12 @@
 #include "GraphicsCoreApi.h"
 
 namespace enhanced {
+  struct Settings;
   extern GradeLutBuilder g_buildGrade;
 
   enum class Lut { Weather, Grade };
-  // Fills LutSize^3 RGBA8 texels (bytes R, G, B, A) for the current settings.
-  void BuildLut(Lut which, std::uint32_t* texels);
+  // Fills LutSize^3 RGBA8 texels (bytes R, G, B, A) for the published settings.
+  void BuildLut(Lut which, const Settings& settings, std::uint32_t* texels);
 }
 
 #endif

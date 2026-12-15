@@ -12,9 +12,16 @@
 #include "Resource/Bitmap/IJL15Runtime.h"
 #include "Resource/Bitmap/TextureNames.h"
 #include "UI/Window/UIWindowMgr.h"
+#include "Contents/Configuration/ServiceOptions.h"
+#include "UI/GameSettings/TalkType.h"
+
+#include "RendererDX12Api.h"
+
+#include "OptimizeSwitchApi.h"
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -128,7 +135,10 @@ namespace {
 CRendererDX12::CRendererDX12(DeviceDX12& owner) : device(&owner) {
 }
 
-CRendererDX12::~CRendererDX12() = default;
+// The render thread may still draw a copied frame.
+CRendererDX12::~CRendererDX12() {
+  this->device->SyncCall([] {});
+}
 
 void CRendererDX12::SetCamera(const float*, const float*, const float*) {
 }
@@ -169,6 +179,11 @@ void CRendererDX12::Draw(
 }
 
 void CRendererDX12::DrawPrimitive(RenderCommand* primitive) {
+  // A draw the game makes outside the queues reads its memory now: on the render thread, waited for.
+  if (this->device->Deferring()) {
+    this->device->SyncCall([&] { this->DrawPrimitive(primitive); });
+    return;
+  }
   if (primitive->vertexCount <= 0 || this->device->RunDrawCallbacks(primitive)) {
     return;
   }
@@ -179,7 +194,11 @@ void CRendererDX12::DrawPrimitive(RenderCommand* primitive) {
   );
 }
 
-void CRendererDX12::DrawLightmappedPrimitive(LightmappedPrimitive* primitive) {
+void CRendererDX12::DrawLightmapped(const LightmappedCommand* primitive) {
+  if (this->device->Deferring()) {
+    this->device->SyncCall([&] { this->DrawLightmapped(primitive); });
+    return;
+  }
   if (primitive->vertexCount <= 0) {
     return;
   }
@@ -188,39 +207,30 @@ void CRendererDX12::DrawLightmappedPrimitive(LightmappedPrimitive* primitive) {
     static_cast<D3DPRIMITIVETYPE>(primitive->primitiveType), primitive->vertices, primitive->vertexCount, sizeof(LightmappedVertex),
     primitive->indices, primitive->indexCount, true
   );
+}
+
+void CRendererDX12::DrawLightmappedPrimitive(LightmappedPrimitive* primitive) {
+  this->DrawLightmapped(primitive);
 }
 
 void CRendererDX12::DrawAuxiliaryPrimitive(LightmappedCommand* primitive) {
-  if (primitive->vertexCount <= 0) {
-    return;
-  }
-
-  this->Draw(
-    static_cast<D3DPRIMITIVETYPE>(primitive->primitiveType), primitive->vertices, primitive->vertexCount, sizeof(LightmappedVertex),
-    primitive->indices, primitive->indexCount, true
-  );
-}
-
-static bool operator<(const DepthPrimitive& left, const DepthPrimitive& right) {
-  if (left.depth < right.depth) {
-    return true;
-  }
-
-  if (right.depth < left.depth) {
-    return false;
-  }
-
-  return left.depth == right.depth && std::less<RenderCommand*>{}(left.primitive, right.primitive);
+  this->DrawLightmapped(primitive);
 }
 
 void CRendererDX12::DrawDepthQueue(bool sort, std::vector<DepthPrimitive>& queue) {
   if (sort) {
-    std::sort(queue.begin(), queue.end());
+    const FrameQueuesDX12& frame = *this->m_queues;
+    std::sort(queue.begin(), queue.end(), [&](const DepthPrimitive& left, const DepthPrimitive& right) {
+      if (left.depth < right.depth) return true;
+      if (right.depth < left.depth) return false;
+      return left.depth == right.depth &&
+             std::less<const RenderCommand*>{}(frame.OrderKey(left.primitive), frame.OrderKey(right.primitive));
+    });
   }
 
   for (const DepthPrimitive& entry : queue) {
     RenderCommand* command = entry.primitive;
-    this->device->state.SetTexture(0, static_cast<CTextureDX12*>(command->texture));
+    this->device->state.SetTexture(0, this->Texture(command->texture));
     this->DrawPrimitive(command);
   }
 }
@@ -235,29 +245,260 @@ void CRendererDX12::SetFog(int enabled) {
 }
 
 // DX9 also sets world/view/projection transforms, which have no effect on pre-transformed vertices.
+// The fog as CaptureState read it from the game when the frame was queued.
 void CRendererDX12::ApplyFog() {
-  if (this->fog.dirty == 1) {
-    const float start = g_depthStart * 1490.0f + 10.0f;
-    const float end = g_depthEnd * 1490.0f + 10.0f;
-    this->device->state.SetRenderState(D3DRS_FOGCOLOR, g_worldOverlayColor);
-    this->device->state.SetRenderState(D3DRS_RANGEFOGENABLE, g_fogRange);
-    this->device->state.SetRenderState(D3DRS_FOGSTART, FtoDW(start));
-    this->device->state.SetRenderState(D3DRS_FOGEND, FtoDW(end));
-    this->device->state.SetRenderState(D3DRS_FOGDENSITY, FtoDW(g_fogDensity));
+  const FrameQueuesDX12& q = *this->m_queues;
+  if (q.fogDirty) {
+    this->device->state.SetRenderState(D3DRS_FOGCOLOR, q.fogColor);
+    this->device->state.SetRenderState(D3DRS_RANGEFOGENABLE, q.fogRange);
+    this->device->state.SetRenderState(D3DRS_FOGSTART, FtoDW(q.fogStart));
+    this->device->state.SetRenderState(D3DRS_FOGEND, FtoDW(q.fogEnd));
+    this->device->state.SetRenderState(D3DRS_FOGDENSITY, FtoDW(q.fogDensity));
     this->device->state.SetRenderState(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
-    this->device->state.SetRenderState(D3DRS_FOGVERTEXMODE, g_fogVertexMode);
-    this->fog.dirty = 0;
+    this->device->state.SetRenderState(D3DRS_FOGVERTEXMODE, q.fogVertexMode);
   }
 
-  this->device->state.SetRenderState(D3DRS_FOGENABLE, this->fog.enabled);
+  this->device->state.SetRenderState(D3DRS_FOGENABLE, q.fogEnabled);
 }
 
-bool CRendererDX12::Draw() {
-  this->device->state.Begin();
-  this->DrawQueues();
-  this->ClearFrame();
-  this->device->state.End();
+void CRendererDX12::CaptureState(FrameQueuesDX12& q) {
+  q.fogDirty = this->fog.dirty == 1;
+  if (q.fogDirty) {
+    q.fogStart = g_depthStart * 1490.0f + 10.0f;
+    q.fogEnd = g_depthEnd * 1490.0f + 10.0f;
+    q.fogColor = g_worldOverlayColor;
+    q.fogRange = g_fogRange;
+    q.fogDensity = g_fogDensity;
+    q.fogVertexMode = g_fogVertexMode;
+    this->fog.dirty = 0;
+  }
+  q.fogEnabled = this->fog.enabled;
+  q.twoPass = this->twoPass;
+  q.lightmapOn = g_serviceOptions.Get(TT_LIGHTMAP_ON_OFF) != 0;
+  q.multitexture = g_multitexture;
+  q.sequence = this->m_sequence++;
+}
 
+namespace {
+  void SwapQueues(CRenderer& game, FrameQueuesDX12& q) {
+    game.opaqueQueue.swap(q.opaque);
+    game.preOpaqueQueue.swap(q.preOpaque);
+    game.postOpaqueQueue.swap(q.postOpaque);
+    game.secondaryOpaqueQueue.swap(q.secondaryOpaque);
+    game.customBlendQueue.swap(q.customBlend);
+    game.topmostCustomBlendQueue.swap(q.topmostCustomBlend);
+    game.depthSortedAlphaQueue.swap(q.depthSortedAlpha);
+    game.alphaTestedQueue.swap(q.alphaTested);
+    game.noDepthAlphaQueue.swap(q.noDepthAlpha);
+    game.alphaQueue.swap(q.alpha);
+    game.secondaryAlphaQueue.swap(q.secondaryAlpha);
+    game.depthSortedAdditiveQueue.swap(q.depthSortedAdditive);
+    game.additiveQueue.swap(q.additive);
+    game.noDepthAdditiveQueue.swap(q.noDepthAdditive);
+    game.topmostAlphaQueue.swap(q.topmostAlpha);
+    game.highAlphaRefQueue.swap(q.highAlphaRef);
+    game.noDepthCustomBlendQueue.swap(q.noDepthCustomBlend);
+    game.auxiliaryQueue.swap(q.auxiliary);
+  }
+}
+
+FrameQueuesDX12::~FrameQueuesDX12() {
+  // The vertex pool's blocks are the game's type: deleted as RenderVertexPool deletes them.
+  for (auto* block : this->vertexActive) delete block;
+}
+
+void CRendererDX12::Snapshot(FrameQueuesDX12& q) {
+  SwapQueues(*this, q);
+  this->lightmappedFirst.swap(q.lightmapped);
+
+  // What the frame will hold of the game's pools: commands and vertices there need no copy.
+  this->m_commandIndex.Update(this->commands.m_commands);
+  this->m_primitiveIndex.Update(this->primitives.m_commands);
+  q.vertexRanges.clear();
+  for (const auto* block : this->vertices.m_active) q.vertexRanges.emplace_back(block->data(), block->data() + block->size());
+  std::sort(q.vertexRanges.begin(), q.vertexRanges.end());
+  const auto inVertexPool = [&](const RenderVertex* vertices) {
+    auto it = std::upper_bound(q.vertexRanges.begin(), q.vertexRanges.end(), vertices,
+                               [](const RenderVertex* v, const auto& range) { return v < range.first; });
+    return it != q.vertexRanges.begin() && vertices < (--it)->second;
+  };
+
+  // Pass 1: what must be copied. Commands from the pools are drawn in place unless their vertices are elsewhere (a
+  // triangle of an effect, SubmitTriangle, rewritten next frame) or they have indices (plugins' per-frame buffers):
+  // those are patched in place, as each is one pool element. A command outside the pools (a member of an effect or a
+  // window) is copied whole, once however many queues hold it: marked in padding_0016, which the game never writes.
+  struct Work {
+    RenderCommand* command;  // the game's
+    bool whole;              // copied into q.commands
+    bool vertices, indices;
+  };
+  thread_local std::vector<Work> work;
+  thread_local std::vector<std::pair<RenderCommand**, std::size_t>> rewrite;  // queue slot -> its whole copy
+  work.clear();
+  rewrite.clear();
+  q.originals.clear();
+  const std::uint16_t tag = static_cast<std::uint16_t>(0x8000u | (q.sequence & 0x7FFFu));
+  std::size_t vertexCount = 0, indexCount = 0;
+  const auto visit = [&](RenderCommand*& slot) {
+    RenderCommand* const command = slot;
+    if (!command) return;
+    const bool primitive = this->m_primitiveIndex.Contains(command);
+    const bool pooled = primitive || this->m_commandIndex.Contains(command);
+    const bool ownVertices = command->vertexCount <= 0 || (primitive && command->vertices == static_cast<RenderPrimitive*>(command)->quad) ||
+                             inVertexPool(command->vertices);
+    if (pooled) {
+      if (ownVertices && !command->indices) return;
+    } else {
+      if (command->padding_0016 == tag) {
+        const auto found = std::find(q.originals.begin(), q.originals.end(), command);
+        if (found != q.originals.end()) {
+          rewrite.emplace_back(&slot, found - q.originals.begin());
+          return;
+        }
+      }
+      command->padding_0016 = tag;
+      rewrite.emplace_back(&slot, q.originals.size());
+      q.originals.push_back(command);
+    }
+    const Work item{command, !pooled, !ownVertices, command->indices != nullptr};
+    if (item.vertices) vertexCount += command->vertexCount;
+    if (item.indices) indexCount += command->indexCount;
+    work.push_back(item);
+  };
+  for (auto* queue : {&q.opaque, &q.preOpaque, &q.postOpaque, &q.secondaryOpaque, &q.customBlend, &q.topmostCustomBlend}) {
+    for (RenderCommand*& slot : *queue) visit(slot);
+  }
+  for (auto* queue : {&q.depthSortedAlpha, &q.alphaTested, &q.noDepthAlpha, &q.alpha, &q.secondaryAlpha, &q.depthSortedAdditive,
+                      &q.additive, &q.noDepthAdditive, &q.topmostAlpha, &q.highAlphaRef, &q.noDepthCustomBlend}) {
+    for (DepthPrimitive& entry : *queue) visit(entry.primitive);
+  }
+  // Auxiliary commands are members of effects (NyanggrassEffect): copied whole with their vertices.
+  std::size_t lightmappedVertexCount = 0;
+  for (const LightmappedCommand* command : q.auxiliary) {
+    if (command->vertexCount > 0) lightmappedVertexCount += command->vertexCount;
+    if (command->indices) indexCount += command->indexCount;
+  }
+
+  // Pass 2: sized once, then filled (pointers into the arrays stay valid).
+  q.commands.resize(q.originals.size());
+  q.vertices.resize(vertexCount);
+  q.indices.resize(indexCount);
+  q.lightmappedCommands.resize(q.auxiliary.size());
+  q.lightmappedVertices.resize(lightmappedVertexCount);
+  RenderCommand* whole = q.commands.data();
+  RenderVertex* vertices = q.vertices.data();
+  std::uint16_t* indices = q.indices.data();
+  for (const Work& item : work) {
+    RenderCommand* target = item.command;
+    if (item.whole) {
+      std::memcpy(whole, item.command, sizeof(RenderCommand));
+      target = whole++;
+    }
+    if (item.vertices) {
+      std::memcpy(vertices, target->vertices, target->vertexCount * sizeof(RenderVertex));
+      target->vertices = vertices;
+      vertices += target->vertexCount;
+    }
+    if (item.indices) {
+      std::memcpy(indices, target->indices, target->indexCount * sizeof(std::uint16_t));
+      target->indices = indices;
+      indices += target->indexCount;
+    }
+  }
+  for (const auto& entry : rewrite) *entry.first = &q.commands[entry.second];
+
+  LightmappedVertex* lightmappedVertices = q.lightmappedVertices.data();
+  for (std::size_t i = 0; i < q.auxiliary.size(); ++i) {
+    LightmappedCommand& copy = q.lightmappedCommands[i];
+    std::memcpy(&copy, q.auxiliary[i], sizeof(LightmappedCommand));
+    if (copy.vertexCount > 0) {
+      std::memcpy(lightmappedVertices, copy.vertices, copy.vertexCount * sizeof(LightmappedVertex));
+      copy.vertices = lightmappedVertices;
+      lightmappedVertices += copy.vertexCount;
+    }
+    if (copy.indices) {
+      std::memcpy(indices, copy.indices, copy.indexCount * sizeof(std::uint16_t));
+      copy.indices = indices;
+      indices += copy.indexCount;
+    }
+    q.auxiliary[i] = &copy;
+  }
+
+  // The pools go with the frame; the game gets the ones this frame object held before (drawn, or empty: Acquire
+  // grows them). Their positions point into the pools given away until ClearFrame rewinds them, right after.
+  this->commands.m_commands.swap(q.commandPool);
+  this->primitives.m_commands.swap(q.primitivePool);
+  this->lightmapped.m_commands.swap(q.lightmappedPool);
+  this->vertices.m_active.swap(q.vertexActive);
+  std::swap(this->m_commandIndex, q.commandIndex);
+  std::swap(this->m_primitiveIndex, q.primitiveIndex);
+}
+
+// RenderThread off: the game's own queues are drawn here, as before (swapped in and back for ClearFrame). On: they
+// are moved into a frame packet (Snapshot), which the render thread draws while the game builds the next.
+bool CRendererDX12::Draw() {
+  DeviceDX12* const device = this->device;
+  // /optimize (OptimizeSwitch) takes effect here, between two frames: stopping the render thread draws every frame
+  // handed over first.
+  const bool optimized = OptimizeSwitch_Enabled();
+  device->SetOptimized(optimized);
+  const bool threaded = optimized && RenderThreadDX12();
+  if (threaded != device->Threaded()) {
+    if (threaded) {
+      device->StartRenderThread();
+    } else {
+      device->StopRenderThread();
+    }
+  }
+  if (!device->Threaded()) {
+    FrameQueuesDX12& q = this->m_direct;
+    this->CaptureState(q);
+    SwapQueues(*this, q);
+    this->lightmappedFirst.swap(q.lightmapped);
+    PublishFrameDX12(q.sequence);
+    device->state.Begin();
+    device->drawing = {true, q.sequence, nullptr, nullptr, nullptr};
+    this->DrawQueues(q);
+    device->drawing.active = false;
+    device->FrameDrawn(q.sequence);
+    this->m_queues = nullptr;
+    SwapQueues(*this, q);
+    this->lightmappedFirst.swap(q.lightmapped);
+    this->ClearFrame();
+    device->state.End();
+    return true;
+  }
+
+  AcquireSRWLockExclusive(&this->m_freeLock);
+  std::unique_ptr<FrameQueuesDX12> taken;
+  if (!this->m_free.empty()) {
+    taken = std::move(this->m_free.back());
+    this->m_free.pop_back();
+  }
+  ReleaseSRWLockExclusive(&this->m_freeLock);
+  if (!taken) taken = std::make_unique<FrameQueuesDX12>();
+  FrameQueuesDX12& q = *taken;
+  this->CaptureState(q);
+  this->Snapshot(q);
+  this->ClearFrame();
+  // Publishers keep two copies picked by index parity: the frame two back used the copy this publish overwrites, so
+  // it must be drawn first.
+  if (q.sequence >= 2) device->WaitDrawn(q.sequence - 1);
+  PublishFrameDX12(q.sequence);
+  FrameQueuesDX12* const frame = taken.release();
+  device->Defer([this, device, frame] {
+    device->state.Begin();
+    const RenderCommand* const begin = frame->commands.data();
+    device->drawing = {true, frame->sequence, begin, begin + frame->commands.size(), frame->originals.data()};
+    this->DrawQueues(*frame);
+    device->drawing.active = false;
+    device->FrameDrawn(frame->sequence);
+    this->m_queues = nullptr;
+    device->state.End();
+    AcquireSRWLockExclusive(&this->m_freeLock);
+    this->m_free.emplace_back(frame);
+    ReleaseSRWLockExclusive(&this->m_freeLock);
+  });
   return true;
 }
 
@@ -277,7 +518,14 @@ void CRendererDX12::Present(bool) {
   static constexpr char source[] = "RendererDX12.cpp";
   g_renderDiagnosticLine = __LINE__;
   g_renderDiagnosticFile = source;
-  this->device->Present();
+  if (this->device->Threaded()) {
+    // The frame is presented on the render thread; this one waits only while two frames are in flight.
+    DeviceDX12* const device = this->device;
+    device->Defer([device] { device->Present(); });
+    device->SubmitPacket();
+  } else {
+    this->device->Present();
+  }
   g_renderDiagnosticLine = __LINE__;
   g_renderDiagnosticFile = source;
 }
@@ -296,6 +544,12 @@ void CRendererDX12::RestoreBackBuffer() {
 }
 
 bool CRendererDX12::RenderToTexture(int width, int height, const std::list<RenderCommand*>& primitives, CTexture*& texture) {
+  // Draws the game's commands as they are now: on the render thread after every frame queued so far, waited for.
+  if (this->device->Deferring()) {
+    bool drawn = false;
+    this->device->SyncCall([&] { drawn = this->RenderToTexture(width, height, primitives, texture); });
+    return drawn;
+  }
   CTextureDX12* target;
   if (texture) {
     target = static_cast<CTextureDX12*>(texture);
@@ -329,7 +583,7 @@ bool CRendererDX12::RenderToTexture(int width, int height, const std::list<Rende
     this->device->Clear(true, false, 0);
 
     for (const auto& primitive : primitives) {
-      this->device->state.SetTexture(0, static_cast<CTextureDX12*>(primitive->texture));
+      this->device->state.SetTexture(0, this->Texture(primitive->texture));
       this->DrawPrimitive(primitive);
     }
   }
@@ -339,6 +593,12 @@ bool CRendererDX12::RenderToTexture(int width, int height, const std::list<Rende
 }
 
 bool CRendererDX12::SaveScreenshot(const char* filename, int format, CTexture* overlay, const tagRECT* rectangle) {
+  // The overlay is drawn onto the last frame: on the render thread once every frame queued so far is drawn.
+  if (this->device->Deferring()) {
+    bool saved = false;
+    this->device->SyncCall([&] { saved = this->SaveScreenshot(filename, format, overlay, rectangle); });
+    return saved;
+  }
   if (overlay) {
     unsigned x = rectangle ? static_cast<unsigned>(rectangle->right) : this->device->width;
     unsigned y = rectangle ? static_cast<unsigned>(rectangle->bottom) : this->device->height;
@@ -357,7 +617,7 @@ bool CRendererDX12::SaveScreenshot(const char* filename, int format, CTexture* o
       this->device->state.SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
 
       for (RenderCommand* command : drawing.Primitives()) {
-        this->device->state.SetTexture(0, static_cast<CTextureDX12*>(command->texture));
+        this->device->state.SetTexture(0, this->Texture(command->texture));
         this->DrawPrimitive(command);
       }
     }

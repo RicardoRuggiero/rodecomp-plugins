@@ -12,6 +12,12 @@ namespace {
   std::vector<DrawEntry> g_draw;
   Registry<RenderLayerReleaseCallback> g_release;
   Registry<RenderLayerStageCallback> g_stage;
+  Registry<RenderLayerPublishCallback> g_publish;
+  unsigned g_nextPublish;
+  unsigned g_publishing;
+  bool g_inPublish;
+  unsigned g_drawing;
+  const void* (*g_original)(const void*);
   bool g_depthRequested;
   std::pair<RenderLayerDrawCallback, void*> g_lastDrawer;
 
@@ -43,6 +49,12 @@ void RenderLayer_RemoveReleaseCallback(RenderLayerReleaseCallback callback, void
 bool RenderLayer_AddStageCallback(RenderLayerStageCallback callback, void* user) { return Add(g_stage, callback, user); }
 void RenderLayer_RemoveStageCallback(RenderLayerStageCallback callback, void* user) { Remove(g_stage, callback, user); }
 
+bool RenderLayer_AddPublishCallback(RenderLayerPublishCallback callback, void* user) { return Add(g_publish, callback, user); }
+void RenderLayer_RemovePublishCallback(RenderLayerPublishCallback callback, void* user) { Remove(g_publish, callback, user); }
+unsigned RenderLayer_PublishIndex() { return g_inPublish ? g_publishing : g_nextPublish; }
+unsigned RenderLayer_DrawingIndex() { return g_drawing; }
+const void* RenderLayer_OriginalCommand(const void* command) { return g_original ? g_original(command) : command; }
+
 bool RenderLayer_Active() { return renderlayer::Active(); }
 void RenderLayer_RequestDepth() { g_depthRequested = true; }
 reshade::api::resource_view RenderLayer_WorldDepth() { return renderlayer::WorldDepthDX9(); }
@@ -62,6 +74,15 @@ namespace renderlayer {
   bool HasWorldCallbacks() { return !g_world.empty(); }
   bool HasDrawCallbacks() { return !g_draw.empty(); }
   bool HasStageCallbacks() { return !g_stage.empty(); }
+  unsigned Publish() {
+    g_publishing = g_nextPublish;
+    g_inPublish = true;
+    for (const auto& entry : g_publish) entry.first(entry.second);
+    g_inPublish = false;
+    return g_nextPublish++;
+  }
+  void SetDrawing(unsigned index) { g_drawing = index; }
+  void SetOriginalCommand(const void* (*original)(const void*)) { g_original = original; }
   bool TakeDepthRequest() {
     const bool requested = g_depthRequested;
     g_depthRequested = false;

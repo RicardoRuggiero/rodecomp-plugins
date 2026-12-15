@@ -16,7 +16,7 @@ namespace litwindows {
   namespace {
     constexpr int kSide = 64;
     constexpr float kHalf = kSide * .5f;
-    std::vector<vector3d> g_points;  // VisitModelFaces scratch, shared between windows on the render thread
+    std::vector<vector3d> g_points;  // VisitModelFaces scratch, shared between windows on the main thread
 
     Vec Local(const Window& w, Vec p) {
       p = p - w.origin;
@@ -238,9 +238,9 @@ namespace litwindows {
     }
   }
 
-  void ClipShutters(C3dActor& model, Window& window) {
+  void ClipShutters(C3dActor& model, const Window& window, std::vector<Piece>& pieces) {
     float left = window.size, right = -left, bottom = left, top = right;
-    for (const Piece& piece : window.pieces) {
+    for (const Piece& piece : pieces) {
       for (const Vertex& v : piece.vertices) {
         const Vec p = Local(window, v.p);
         left = std::min(left, p.x);
@@ -275,7 +275,6 @@ namespace litwindows {
     });
     if (keepLeft == left && keepRight == right) return;
     std::vector<Vertex> out;
-    auto& pieces = window.pieces;
     pieces.erase(std::remove_if(pieces.begin(), pieces.end(), [&](Piece& piece) {
       if (keepLeft > left) Trim(piece, window, keepLeft, 1, out);
       if (keepRight < right && piece.vertices.size() >= 3) Trim(piece, window, keepRight, -1, out);

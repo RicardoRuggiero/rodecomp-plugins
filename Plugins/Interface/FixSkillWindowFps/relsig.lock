@@ -55,7 +55,7 @@
 ?SendMsg@UINewSkillListWnd@@UAEHPAVUIWindow@@HHHHH@Z 5799c53e83d75d3e
 ?StringFormat@@YAHPADIIPBDZZ 6625f176c01e5647
 ?TextWidth@UIWindow@@QAEHPBDIHHEE@Z ae0fcdd4ba883a60
-# source 2272c6e48932033b
+# source 319aefd2115c4b8a
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$Address@P8UIEquipWnd@@AEHPAVUIWindow@@HHHHH@Z@ro@@YAPAXP8UIEquipWnd@@AEHPAVUIWindow@@HHHHH@Z@Z 93e56a5b52f24625
 @ ??$Address@P8UIEquipWnd@@AEXH@Z@ro@@YAPAXP8UIEquipWnd@@AEXH@Z@Z 93e56a5b52f24625
@@ -227,7 +227,7 @@
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init 8cc9610e3689d9ff
+@ _RoPlugin_Init af0a60188b21ea6f
 @ ___local_stdio_printf_options a431d737766799e3
 @ __vsnprintf_l 35357b6c05e7a4b6
 @ __vsprintf_l b21d07dc306b8679
@@ -277,7 +277,7 @@
 @ static:?FindProcessMouse@?A@@YAXPBURoHostApi@@@Z ed50fa313ac980dc
 @ static:?InChatWindow@?A@@YA_NPAVUIWindow@@@Z 9b0a804fcab64d31
 @ static:?InvalidateChildrenDetour@WindowHook@?A@@QAEXXZ 17020eeaaf32a05d
-@ static:?InvalidateDetour@WindowHook@?A@@QAEXXZ eb3c017270fd22d7
+@ static:?InvalidateDetour@WindowHook@?A@@QAEXXZ ef8a8429af37e52c
 @ static:?LoadBitmapA@?A@@YAPAVCBitmapRes@@PBD@Z 60a80482cf16adb9
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?OnCreateDetour@EquipHook@?A@@QAEXHH@Z c9ce499fb77e84f0
@@ -295,7 +295,7 @@
 @ static:?OnRBtnUpDetour@SkillListHook@?A@@QAEXHH@Z 0970fbd3901c1f8b
 @ static:?OnWheelDetour@EquipHook@?A@@QAEXH@Z c6ae4d022850e049
 @ static:?OnWheelDetour@SkillListHook@?A@@QAEXH@Z 46ceeb3d8571bd4a
-@ static:?PaintDetour@ChatHook@?A@@QAEXXZ 19cdfc4b6e77c836
+@ static:?PaintDetour@ChatHook@?A@@QAEXXZ 32d2c0970d1e12bb
 @ static:?PaintDetour@EquipHook@?A@@QAEXXZ c3c98b69641a14da
 @ static:?PaintDetour@SkillListHook@?A@@QAEXXZ 4ad26aae1cb2198b
 @ static:?Painted@PaintCache@?A@@QAEXPAVUIWindow@@@Z fb4bc9fa9e802057

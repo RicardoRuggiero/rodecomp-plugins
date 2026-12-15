@@ -73,6 +73,7 @@ namespace renderlayer {
     std::unique_ptr<Device> g_device;
     std::unique_ptr<reshade::d3d9::state_block> g_state;
     CRendererDX9* g_renderer;  // during a draw callback
+    bool g_inQueues;  // inside CRendererDX9::DrawQueues: draw callbacks run for its commands only (published state)
     bool g_continued;          // the last DrawPrimitive was drawn by a callback
 
     // A callback's state is on the device, not the game's (Flush puts the game's back).
@@ -311,7 +312,7 @@ namespace renderlayer {
       // A render target view of a Direct3D 9 surface is the surface itself.
       const uintptr_t handle = reinterpret_cast<uintptr_t>(target);
       frame = {g_device.get(), g_device.get(), {handle}, {handle}, reshade::d3d9::convert_format(description.Format),
-               description.Width, description.Height, &backend, nullptr};
+               description.Width, description.Height, &backend, nullptr, RenderLayer_DrawingIndex()};
       return true;
     }
 
@@ -328,8 +329,11 @@ namespace renderlayer {
 
     struct RendererHook : CRendererDX9 {
       void DrawQueuesDetour() {
+        SetDrawing(Publish());
+        g_inQueues = true;
         const bool bound = TakeDepthRequest() && BeginSceneDepth(this->nativeDevice);
         (this->*g_drawQueues)();
+        g_inQueues = false;
         Flush();
         if (bound) EndSceneDepth(this->nativeDevice);
       }
@@ -355,7 +359,7 @@ namespace renderlayer {
       }
 
       void DrawPrimitiveDetour(RenderCommand* command) {
-        if (command->vertexCount > 0 && HasDrawCallbacks() && WantsDraw(command) && Ensure(this->nativeDevice)) {
+        if (g_inQueues && command->vertexCount > 0 && HasDrawCallbacks() && WantsDraw(command) && Ensure(this->nativeDevice)) {
           RenderLayerFrame frame;
           IDirect3DSurface9* target;
           if (Frame(this->nativeDevice, kDraw, frame, target)) {

@@ -589,6 +589,8 @@ RenderDocCapture.Frames.description=Consecutive frames to record per shortcut pr
 
 # RendererDX12
 RendererDX12.description=Direct3D 12 render system, offered as "DirectX 12" next to the game's DirectX 7 and DirectX 9 backends.
+RendererDX12.RenderThread.label=Draw on a separate thread
+RendererDX12.RenderThread.description=Draws each frame on its own thread while the game prepares the next one, for a higher frame rate on busy maps. The picture shows one frame later. Off by default.
 
 # RenderLayer
 RenderLayer.description=Base plugin: lets graphics effect plugins work the same way on every renderer. It draws nothing itself.
@@ -1278,6 +1280,13 @@ ExtraDlls.Dlls.description=Loaded in this order once the game has started. The g
 # FastObsoleteCheck
 FastObsoleteCheck.description=Starts the game several seconds faster: the check for obsolete minimap images in data.grf, done before the window appears, only looks at the archive's minimap images instead of every file. The same files are removed.
 
+# GameControl
+GameControl.description=Development tool for automated testing. Lets local tools control the game without clicking or typing. Off by default.
+GameControl.Enabled.label=Enable game control
+GameControl.Enabled.description=Lets programs on this computer issue game commands through MCP. Enable only on a test client.
+GameControl.Port.label=Local port
+GameControl.Port.description=Tools connect to http://127.0.0.1:<port>/mcp. If the port is taken, the first free one of the next nine is used.
+
 # LuaFiles
 LuaFiles.description=Base for plugins that load extra Lua files: lets them replace a Lua file the client loads by another, load more files right after it, or ignore a failed load of a file.
 
@@ -1289,6 +1298,9 @@ LuaOverrides.LoadBefore.label=Files loaded before
 LuaOverrides.LoadBefore.description=Original=Extra, both under Lua Files\\ without extension: the extra file is loaded right before the original.
 LuaOverrides.LoadAfter.label=Files loaded after
 LuaOverrides.LoadAfter.description=Original=Extra, both under Lua Files\\ without extension: the extra file is loaded right after the original. A name starting with \\ is taken from the data folder instead, e.g. \\system\\OngoingQuestInfoList_True=\\system\\MyQuests for custom quests.
+
+# OptimizeSwitch
+OptimizeSwitch.description=Type /optimize in chat to turn performance optimizations on or off while playing and compare your frame rate. Optimizations start on; /optimize on and /optimize off set them directly.
 
 # PerfMonitor
 PerfMonitor.description=Measures how the game performs while you play: frames per second, what each frame spends its time on, a flame graph of the game's code, its threads and the connection's latency. Open the page it serves in a browser on this computer, or connect an AI tool to it. Nothing is sent anywhere else.

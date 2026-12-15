@@ -41,6 +41,8 @@ struct RenderLayerFrame {
   unsigned width, height;
   const RenderLayerBackend* backend;      // RenderLayer's, for the functions below
   const void* backendData;
+  // (0.5.0) The publish (RenderLayer_AddPublishCallback) whose frame this is: read the state published then.
+  unsigned publishedIndex;
 };
 
 // One command the game is about to draw in the world.
@@ -86,6 +88,27 @@ RENDERLAYER_API bool RenderLayer_AddReleaseCallback(RenderLayerReleaseCallback c
 RENDERLAYER_API void RenderLayer_RemoveReleaseCallback(RenderLayerReleaseCallback callback, void* user);
 RENDERLAYER_API bool RenderLayer_AddStageCallback(RenderLayerStageCallback callback, void* user);
 RENDERLAYER_API void RenderLayer_RemoveStageCallback(RenderLayerStageCallback callback, void* user);
+
+// (0.5.0) Frame publishing. The callbacks above may run on another thread than the game's, while the game already
+// builds the next frame (RendererDX12's RenderThread setting): they must only read state handed over by a publish
+// callback. A publish callback runs on the game's thread once per frame the renderer draws (DirectX 12: each
+// CRendererDX12::Draw; DirectX 9: each CRendererDX9::DrawQueues; login and loading frames included), after the game
+// queued everything for that frame and before any callback of that frame runs. The previous frame's callbacks may
+// still be running meanwhile: keep two published copies and pick one by index parity.
+// Indices are 0-based: the first publish is 0, each publish adds 1, and they never reset (not on a device or renderer
+// change). RenderLayerFrame::publishedIndex is the index of the frame being drawn.
+using RenderLayerPublishCallback = void (*)(void* user);
+RENDERLAYER_API bool RenderLayer_AddPublishCallback(RenderLayerPublishCallback callback, void* user);
+RENDERLAYER_API void RenderLayer_RemovePublishCallback(RenderLayerPublishCallback callback, void* user);
+// Inside a publish callback: the index being published. Elsewhere: the index the next publish will get.
+RENDERLAYER_API unsigned RenderLayer_PublishIndex();
+// Inside a world, stage or draw callback or a draw filter: the published index of the frame being drawn (the same as
+// RenderLayerFrame::publishedIndex). Draw filters and draw callbacks run only for the commands of a published frame's
+// queues, never for the renderer's immediate draws (render-to-texture, screenshots).
+RENDERLAYER_API unsigned RenderLayer_DrawingIndex();
+// The game's RenderCommand a draw callback's or filter's command was copied from: with RendererDX12's RenderThread
+// the renderer draws copies made when the frame was published. Otherwise (and for anything not a copy) `command`.
+RENDERLAYER_API const void* RenderLayer_OriginalCommand(const void* command);
 
 // RenderLayer draws on the renderer in use (DirectX 9, or DirectX 12 with RendererDX12); false on DirectX 7 or before
 // a renderer is chosen.

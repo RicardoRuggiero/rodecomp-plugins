@@ -19,16 +19,16 @@ namespace enhanced {
   extern float g_opacity, g_softness;
   // Hooks CRenderObject::DrawQuad (which sprite is being drawn) and DrawShadow (the game's round shadow) and
   // CGndRes::Lightmap (the painted ground shadows); registers with RenderLayer's stages (the shadow passes once the
-  // ground and the models are drawn, the shadows on the sprites once they are).
+  // ground and the models are drawn, the shadows on the sprites once they are) and publishes each frame's casters.
   bool InstallShadows(const RoHostApi* host);
   // From CView::Render on DirectX 9 or 12, before the world is submitted: starts gathering this frame's sprites.
   void BeginShadowFrame();
   // After the world is submitted: adds the ground and the map models published since, and readies the frame's
-  // casters and camera.
+  // casters and camera for publication.
   void FinishShadowFrame(const CView& view, const float towards[3], float strength);
   // Called by the shared CRenderer::Submit hook, before the original, for world draws.
   void OnShadowSubmit(RenderCommand* command, int flags);
-  // The map is being unloaded: its models and textures are about to be deleted.
+  // The map is being unloaded: discard its geometry from the frame being built.
   void ForgetShadowWorld();
 }
 

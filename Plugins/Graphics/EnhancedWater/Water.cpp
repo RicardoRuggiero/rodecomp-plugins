@@ -26,7 +26,9 @@
 #include "Render/Renderer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <optional>
 #include <unordered_map>
 #include <windows.h>
 
@@ -43,36 +45,50 @@ namespace enhanced {
     constexpr double kTickSeconds = (1000 / 60) * 0.001;
     double g_secondsPerCount;
     LARGE_INTEGER g_updated;
-    unsigned g_sampleFrame;
-    bool g_sampled;
-    float g_fraction, g_rippleA, g_rippleB, g_seconds;
+    // Fraction and ripple phases become part of the queued vertices; only seconds is needed by the shader.
+    struct RippleClock {
+      unsigned frame;
+      bool sampled;
+      float fraction, rippleA, rippleB, seconds;
+    } g_clock;
 
     struct Corners {
       float world[4][3];
     };
-    // This frame's water quads, by the command the renderer will draw.
-    std::unordered_map<const RenderCommand*, Corners> g_quads;
-    unsigned g_quadFrame;
-    WaterFrame g_waterFrame;
-    float g_view[12];
-    float g_tile;
-    int g_runs;
-    bool g_refused;      // this frame: past kMaxRuns, or the pass failed
-    bool g_unavailable;  // the pass cannot run on this device: ripples instead
+    // The map's key is the original command's address, even when the draw uses a packet copy.
+    using QuadMap = std::unordered_map<const RenderCommand*, Corners>;
+
+    struct BuildingFrame {
+      QuadMap quads;
+      std::optional<unsigned> frame;
+      float view[12];
+      float tile;
+      bool useRipples;
+    } g_building;
+
+    struct PublishedFrame {
+      QuadMap quads;
+      WaterFrame water;
+      int runs;
+      bool refused;  // past kMaxRuns, or the pass failed
+    } g_published[2];
+
+    // Draw and release report device failures to the next frame built on the game thread.
+    std::atomic<bool> g_unavailable{false};
 
     void SampleFrame(unsigned frame) {
-      if (g_sampled && frame == g_sampleFrame) return;
-      g_sampled = true;
-      g_sampleFrame = frame;
+      if (g_clock.sampled && frame == g_clock.frame) return;
+      g_clock.sampled = true;
+      g_clock.frame = frame;
       LARGE_INTEGER now;
       QueryPerformanceCounter(&now);
       const double elapsed = (now.QuadPart - g_updated.QuadPart) * g_secondsPerCount;
-      g_fraction = static_cast<float>(std::clamp(elapsed / kTickSeconds, 0.0, 1.0));
+      g_clock.fraction = static_cast<float>(std::clamp(elapsed / kTickSeconds, 0.0, 1.0));
       const double seconds = now.QuadPart * g_secondsPerCount;
       constexpr double turn = 6.283185307179586;
-      g_rippleA = static_cast<float>(std::fmod(seconds * 1.24, turn));
-      g_rippleB = static_cast<float>(std::fmod(seconds * 0.83, turn));
-      g_seconds = static_cast<float>(std::fmod(seconds, 3600.0));
+      g_clock.rippleA = static_cast<float>(std::fmod(seconds * 1.24, turn));
+      g_clock.rippleB = static_cast<float>(std::fmod(seconds * 0.83, turn));
+      g_clock.seconds = static_cast<float>(std::fmod(seconds, 3600.0));
     }
 
     struct CellScope {
@@ -86,7 +102,7 @@ namespace enhanced {
       void UpdateDetour() {
         (this->*g_update)();
         QueryPerformanceCounter(&g_updated);
-        g_sampled = false;
+        g_clock.sampled = false;
       }
 
       void DrawDetour(int column, int row, GroundCell& cell, const float* matrix, const float* ambient) {
@@ -94,14 +110,14 @@ namespace enhanced {
           (this->*g_draw)(column, row, cell, matrix, ambient);
           return;
         }
-        SampleFrame(g_renderer->frame);
-        if (g_quadFrame != g_renderer->frame) {
-          g_quads.clear();
-          g_quadFrame = g_renderer->frame;
-          g_runs = 0;
-          g_refused = false;
-          std::copy_n(matrix, 12, g_view);
-          g_tile = 4.0f * this->cellSize;  // SetWaterTextureCoordinates: one repeat over 4 cells
+        const unsigned frame = g_renderer->frame;
+        SampleFrame(frame);
+        if (g_building.frame != frame) {
+          g_building.quads.clear();
+          g_building.frame = frame;
+          std::copy_n(matrix, 12, g_building.view);
+          g_building.tile = 4.0f * this->cellSize;  // SetWaterTextureCoordinates: one repeat over 4 cells
+          g_building.useRipples = g_unavailable.load(std::memory_order_relaxed);
         }
         int partition = 0;
         if (waterPartitioned) {
@@ -114,7 +130,7 @@ namespace enhanced {
         const float phase = surface.phase;
         // Sample between the last two native phases. Subtract the actual step instead of lerping
         // wrapped angles: +179 -> -179 must move two degrees, not spin backwards a full turn.
-        surface.phase = phase - (1.0f - g_fraction) * surface.parameters.speed * g_water;
+        surface.phase = phase - (1.0f - g_clock.fraction) * surface.parameters.speed * g_water;
         const CellScope scope{column, row, surface.texture, &cell};
         const auto* previous = g_cell;
         g_cell = &scope;
@@ -163,8 +179,8 @@ namespace enhanced {
       std::copy_n(sun, 3, frame.sun);
     }
 
-    WaterFrame Frame() {
-      const float* m = g_view;
+    WaterFrame CaptureFrame() {
+      const float* m = g_building.view;
       WaterFrame frame{};
       // view = B p + t with B a rotation: the eye is where view is zero.
       frame.eye[0] = -(m[0] * m[9] + m[1] * m[10] + m[2] * m[11]);
@@ -175,57 +191,71 @@ namespace enhanced {
       frame.numerator = g_projectionDepthNumerator;
       frame.depthDecode[0] = g_projectionDepthOffset;
       frame.depthDecode[1] = 1.0067114f * g_projectionDepthNumerator;
-      frame.seconds = g_seconds;
+      // Use the time sampled while queuing the water, not the time when it reaches the draw callback.
+      frame.seconds = g_clock.seconds;
       frame.strength = g_water;
-      frame.tile = g_tile;
+      frame.tile = g_building.tile;
       Reflections(frame);
-      // The game's fog (CRendererDX9::ApplyFog, RendererDX12 alike): per vertex, in the specular colour's alpha.
-      frame.fog = g_renderer->fog.enabled == 1;
+      // Fog is per vertex, in the specular colour's alpha. DX9's ApplyFog also disables it on unsupported devices.
+      frame.fog = g_renderer->fog.enabled == 1 && g_renderer->fog.supported;
       frame.fogColor[0] = ((g_worldOverlayColor >> 16) & 255) / 255.0f;
       frame.fogColor[1] = ((g_worldOverlayColor >> 8) & 255) / 255.0f;
       frame.fogColor[2] = (g_worldOverlayColor & 255) / 255.0f;
       return frame;
     }
 
+    void Publish(void*) {
+      auto& published = g_published[RenderLayer_PublishIndex() & 1];
+      // Swap, rather than copy, the map and reuse its bucket storage for the next frame.
+      if (!g_building.quads.empty() && g_building.frame != g_renderer->frame) g_building.quads.clear();
+      published.quads.swap(g_building.quads);
+      g_building.quads.clear();
+      g_building.frame.reset();
+      if (!published.quads.empty()) published.water = CaptureFrame();
+      published.runs = 0;
+      published.refused = false;
+    }
+
     bool IsQuad(const void* command, void*) {
-      return !g_quads.empty() && g_renderer && g_quadFrame == g_renderer->frame && g_quads.count(static_cast<const RenderCommand*>(command));
+      const auto& quads = g_published[RenderLayer_DrawingIndex() & 1].quads;
+      return !quads.empty() && quads.count(static_cast<const RenderCommand*>(RenderLayer_OriginalCommand(command)));
     }
 
     bool DrawQuad(const RenderLayerDraw& draw, void*) {
+      auto& published = g_published[draw.frame->publishedIndex & 1];
       const auto* command = static_cast<const RenderCommand*>(draw.command);
-      if (g_refused || command->vertexCount != 4) return false;
-      if (!draw.continued && ++g_runs > kMaxRuns) {
-        g_refused = true;
+      if (published.refused || command->vertexCount != 4) return false;
+      if (!draw.continued && ++published.runs > kMaxRuns) {
+        published.refused = true;
         return false;
       }
-      // The sky, weather and light are common to every water cell in this frame.
-      if (!draw.continued && g_runs == 1) g_waterFrame = Frame();
-      const auto found = g_quads.find(command);
+      const auto* original = static_cast<const RenderCommand*>(RenderLayer_OriginalCommand(command));
+      const auto& corners = published.quads.find(original)->second;
       WaterVertex quad[4];
       for (int i = 0; i < 4; ++i) {
         const RenderVertex& v = command->vertices[i];
-        const float* p = found->second.world[i];
+        const float* p = corners.world[i];
         quad[i] = {v.x, v.y, v.z, v.rhw, v.diffuse, v.specular, v.u, v.v, p[0], p[1], p[2]};
       }
-      if (DrawWaterQuad(draw, g_waterFrame, quad)) return true;
-      g_refused = true;
-      g_unavailable = WaterEffectFailed();
+      if (DrawWaterQuad(draw, published.water, quad)) return true;
+      published.refused = true;
+      g_unavailable.store(WaterEffectFailed(), std::memory_order_relaxed);
       return false;
     }
 
     void Release(reshade::api::device* device, void*) {
       ReleaseWaterEffect(device);
-      g_unavailable = false;
+      g_unavailable.store(false, std::memory_order_relaxed);
     }
   }
 
   void OnWaterSubmit(CRenderer&, RenderCommand* command, int flags) {
     if (!g_cell || flags != RSF_ALPHA || command->vertexCount != 4 || command->texture != g_cell->texture) return;
-    if (!g_unavailable) {
+    if (!g_building.useRipples) {
       // BuildWaterPrimitive projected these corners (their heights are the cell's wave).
       Corners corners;
       for (int i = 0; i < 4; ++i) std::copy_n(g_cell->cell->corners[i], 3, corners.world[i]);
-      g_quads[command] = corners;
+      g_building.quads[command] = corners;
       RenderLayer_RequestDepth();
       return;
     }
@@ -234,8 +264,8 @@ namespace enhanced {
       auto& v = command->vertices[i];
       const int x = g_cell->column + (i & 1);
       const int z = g_cell->row + (i >> 1);
-      const float a = std::sin(x * 0.87f + z * 0.44f - g_rippleA);
-      const float b = std::sin(z * 0.96f - x * 0.37f + g_rippleB);
+      const float a = std::sin(x * 0.87f + z * 0.44f - g_clock.rippleA);
+      const float b = std::sin(z * 0.96f - x * 0.37f + g_clock.rippleB);
       // Both cells sharing an edge evaluate the same two corners. Pin only the texture's
       // periodic borders so that clamp samplers also keep their original 4-cell tiling.
       if (x & 3) v.u += (0.024f * a + 0.009f * b) * strength;
@@ -254,6 +284,7 @@ namespace enhanced {
     g_secondsPerCount = 1.0 / frequency.QuadPart;
     return ro::HookVirtual<&GroundGeometry::UpdateWater>(host, &GroundHook::UpdateDetour, g_update, kName) &&
            ro::Hook(host, &GroundGeometry::DrawWaterCell, &GroundHook::DrawDetour, g_draw, kName) &&
-           RenderLayer_AddDrawCallback(&DrawQuad, nullptr, &IsQuad) && RenderLayer_AddReleaseCallback(&Release, nullptr);
+           RenderLayer_AddPublishCallback(&Publish, nullptr) && RenderLayer_AddDrawCallback(&DrawQuad, nullptr, &IsQuad) &&
+           RenderLayer_AddReleaseCallback(&Release, nullptr);
   }
 }

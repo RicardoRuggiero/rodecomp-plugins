@@ -98,6 +98,9 @@ namespace renderlayer {
     };
     std::vector<Slot> g_slots;
     const RendererDX12WorldContext* g_context;
+    using SequenceFn = unsigned (*)();
+    SequenceFn g_sequence;  // RendererDX12_DrawingSequence: the frame being drawn
+    unsigned g_lastSlot = ~0u;
     // The vertex buffer Draw last bound: forgotten when RendererDX12 records in between (Begin) or a kept buffer is
     // bound (ForgetVertexBinding, RenderLayer_DrawBuffer).
     struct BoundVertices {
@@ -221,9 +224,11 @@ namespace renderlayer {
         g_slots.assign(context.frameCount, Slot());
       }
       Slot& slot = g_slots[context.frameIndex];
-      // A new frame in this slot: the GPU has finished its previous one.
-      if (g_renderer && slot.frame != g_renderer->frame) {
-        slot.frame = g_renderer->frame;
+      // A new frame in this slot: the GPU has finished its previous one. RendererDX12 moves to the next slot at each
+      // Present only, so a change of slot is a new frame (several draws of the queues may share one).
+      if (g_lastSlot != context.frameIndex || slot.frame == ~0u) {
+        g_lastSlot = context.frameIndex;
+        slot.frame = 0;
         slot.used = 0;
         slot.page = slot.next = 0;
         g_viewsFailed = false;
@@ -403,13 +408,21 @@ namespace renderlayer {
 
     RenderLayerBackend kBackend = {Begin, End, CopyTargetCommon, ReadDepth, Draw, WorldDepth, ClearCommon, GameTexture, Upload, UpdateTexture, {0}, BindViews, &g_viewsFailed};
 
+    // RendererDX12 frame sequence -> RenderLayer publish index, for the frames that may still be drawn.
+    unsigned g_published[4];
+
+    void PublishDX12(unsigned sequence, void*) {
+      g_published[sequence % 4] = Publish();
+    }
+
     RenderLayerFrame Frame(const RendererDX12WorldContext& context) {
+      SetDrawing(g_published[g_sequence() % 4]);
       // The null view belongs to the attached device (Attach makes it).
       kBackend.nullTexture = {static_cast<uint64_t>(g_nullSrv.ptr)};
       // A render target view on Direct3D 12 is its CPU descriptor handle.
       return {g_device.get(), g_list, {static_cast<uint64_t>(context.sceneRtv.ptr)},
               {reinterpret_cast<uintptr_t>(context.scene)}, reshade::d3d12::convert_format(context.format), context.width,
-              context.height, &kBackend, &context};
+              context.height, &kBackend, &context, g_published[g_sequence() % 4]};
     }
 
     void WorldStage(const RendererDX12WorldContext& context, void*) {
@@ -423,6 +436,7 @@ namespace renderlayer {
     }
 
     bool DrawWanted(const void* command, void*) {
+      SetDrawing(g_published[g_sequence() % 4]);
       return HasDrawCallbacks() && WantsDraw(command);
     }
 
@@ -453,7 +467,14 @@ namespace renderlayer {
     const auto addDraw = reinterpret_cast<AddFilteredDraw>(GetProcAddress(module, "RendererDX12_AddFilteredDrawCallback"));
     const auto addStage = reinterpret_cast<AddStage>(GetProcAddress(module, "RendererDX12_AddStageCallback"));
     g_textureSrv = reinterpret_cast<TextureSrvFn>(GetProcAddress(module, "RendererDX12_TextureSrv"));
+    using AddPublish = bool (*)(void (*)(unsigned, void*), void*);
+    using Original = const void* (*)(const void*);
+    const auto addPublish = reinterpret_cast<AddPublish>(GetProcAddress(module, "RendererDX12_AddPublishCallback"));
+    g_sequence = reinterpret_cast<SequenceFn>(GetProcAddress(module, "RendererDX12_DrawingSequence"));
+    const auto original = reinterpret_cast<Original>(GetProcAddress(module, "RendererDX12_OriginalCommand"));
+    if (!addPublish || !g_sequence || !original) return false;
+    SetOriginalCommand(original);
     return addWorld && addDraw && addStage && g_textureSrv && addWorld(&WorldStage, nullptr) && addDraw(&DrawStage, &DrawWanted, nullptr) &&
-           addStage(&Stage, nullptr);
+           addStage(&Stage, nullptr) && addPublish(&PublishDX12, nullptr);
   }
 }

@@ -39,11 +39,14 @@ namespace enhanced {
     float worldX, worldY, worldZ;
   };
 
+  // The map: immutable while a published frame holds it, and uploaded to the GPU when its revision changes.
+  // Its batch textures repeat; which batches to draw depends on the frame's view.
+  struct ShadowGeometry {
+    unsigned revision = 0;
+    std::vector<ShadowVertex> vertices;
+  };
+
   struct ShadowCasters {
-    // The map: uploaded to the GPU again only when `fixedRevision` changes. Texture coordinates repeat.
-    std::vector<ShadowVertex> fixed;
-    std::vector<ShadowBatch> fixedBatches;
-    unsigned fixedRevision = 0;
     // This frame's sprites; their texture coordinates are clamped.
     std::vector<ShadowVertex> moving;
     std::vector<ShadowBatch> movingBatches;
@@ -68,7 +71,8 @@ namespace enhanced {
 
   // RenderLayerStage_Opaque, with this frame's readable depth requested: draws the shadows onto frame.target. False
   // when the device cannot (no readable depth buffer, or the passes failed; logged): nothing was drawn.
-  bool DrawShadows(const RenderLayerFrame& frame, const ShadowView& view, const ShadowCasters& casters);
+  bool DrawShadows(const RenderLayerFrame& frame, const ShadowView& view, const ShadowCasters& casters,
+                   const ShadowGeometry& fixed, const std::vector<ShadowBatch>& fixedBatches);
   // RenderLayerStage_Alpha, after DrawShadows drew this frame: darkens the sprites' pixels the sun does not reach
   // through the map and its models.
   void DrawSpriteShadows(const RenderLayerFrame& frame, const ShadowView& view, const ShadowCasters& casters);

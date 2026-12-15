@@ -14,6 +14,7 @@
 // the budget off for the rest of that frame, so loading behaves as before. Replays read their own records and are
 // left alone.
 #include "RoPlugin.h"
+#include "OptimizeSwitchApi.h"
 
 #include "Client/Mode/CGameMode.h"
 #include "Client/Replay/Replay.h"
@@ -38,6 +39,7 @@ namespace {
 
   struct GameModeHook : CGameMode {
     void ProcessIncomingPacketsDetour() {
+      if (!OptimizeSwitch_Enabled()) return (this->*g_processIncomingPackets)();
       LARGE_INTEGER now;
       QueryPerformanceCounter(&now);
       g_start = now.QuadPart;
@@ -51,7 +53,8 @@ namespace {
 
   struct ConnectionHook : CConnection {
     bool ReadPacketDetour(void* output, unsigned short* bytes) {
-      if (g_inLoop && !g_unlimited && !g_first) {
+      if (!g_inLoop || !OptimizeSwitch_Enabled()) return (this->*g_readPacket)(output, bytes);
+      if (!g_unlimited && !g_first) {
         LARGE_INTEGER now;
         QueryPerformanceCounter(&now);
         if ((now.QuadPart - g_start) * 1000.0 >= kBudgetMs * g_frequency.QuadPart) {

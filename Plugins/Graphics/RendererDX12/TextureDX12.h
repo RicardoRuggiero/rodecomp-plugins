@@ -30,9 +30,10 @@ public:
   // An exact-size A8R8G8B8 render target, as RenderToTexture's D3DUSAGE_RENDERTARGET texture.
   bool CreateRenderTarget(int width, int height);
 
-  // The GPU texture, or nullptr when none exists (DeviceDX12 then samples white).
+  // The GPU texture, or nullptr when none exists (DeviceDX12 then samples white). With the render thread its
+  // resource is created there, in order: read it only on that thread.
   GpuResource* Resource() {
-    return this->m_gpu.resource ? &this->m_gpu : nullptr;
+    return this->m_gpu;
   }
 
   bool IsRenderTarget() const {
@@ -54,7 +55,8 @@ private:
   bool m_allowDynamic = false;
   bool m_renderTarget = false;
   bool m_locked = false;
-  GpuResource m_gpu;
+  // Allocated per Create and handed to DeviceDX12::RetireTexture on release: a frame queued before may still draw it.
+  GpuResource* m_gpu = nullptr;
   std::vector<std::uint8_t> m_pixels;
   UINT m_pitch = 0;
   std::vector<std::uint32_t> m_scratch;

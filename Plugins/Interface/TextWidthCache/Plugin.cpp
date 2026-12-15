@@ -9,6 +9,7 @@
 //   when italic), the inline charset markers are part of the text, and nothing in the game changes a DC's mapping
 //   mode or character spacing. A width of 0 for a non-empty string (no DC) is not remembered.
 #include "RoPlugin.h"
+#include "OptimizeSwitchApi.h"
 
 #include "Render/Text/TextContext.h"
 #include "UI/Window/UIWindow.h"
@@ -26,6 +27,7 @@ namespace {
 
   std::unordered_map<std::string, int> g_widths;
   std::string g_key;
+  std::uint32_t g_generation;
 
   // TextContext::SetFont only writes the context's fields: a zeroed context receives the resolved font.
   union ScratchContext {
@@ -41,9 +43,15 @@ namespace {
 
   struct WindowHook : UIWindow {
     int TextWidthDetour(const char* text, unsigned bytes, int family, int height, unsigned char bold, unsigned char italic) {
-      if (!text) return (this->*g_textWidth)(text, bytes, family, height, bold, italic);
+      if (!text || !OptimizeSwitch_Enabled()) return (this->*g_textWidth)(text, bytes, family, height, bold, italic);
       const unsigned length = bytes ? bytes : static_cast<unsigned>(std::strlen(text));
       if (!length) return 0;
+
+      const auto generation = OptimizeSwitch_Generation();
+      if (g_generation != generation) {
+        g_widths.clear();
+        g_generation = generation;
+      }
 
       ScratchContext scratch;
       TextContext& font = scratch.context;

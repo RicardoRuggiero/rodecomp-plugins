@@ -2,7 +2,7 @@
 # relsig-id v2-msvc14.29.30133-968a3e817ad4
 ??0RenderTriangleVertex@@QAE@XZ 580340342cb81ab8
 ??_H@YGXPAXIIP6EPAX0@Z@Z d73ec0f7fa80cd8f
-# source 5beea4757e41370f
+# source 11df2f2a4d26956b
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$Address@P6GXPAXII0@Z@ro@@YAPAXP6GXPAXII0@Z@Z 93e56a5b52f24625
 @ ??$HookNamed@P6GXPAXII0@ZP6GX0II0@Z@ro@@YA_NPBURoHostApi@@PBDP6GXPAXII2@ZAAP6GX2II2@Z1@Z 8e91c3d762e32e15
@@ -111,7 +111,7 @@
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init bd220058daadc633
+@ _RoPlugin_Init 1251cea93531b970
 @ _wmemcpy 5bcc5c06d718b520
 @ static:??0VertexTemplate@?A@@QAE@XZ c2d837c973127d37
 @ static:??__Eg_bound@?A@@YAXXZ ec61d4c9c9663221
@@ -119,7 +119,7 @@
 @ static:?FillVertices@?A@@YAXPAEII@Z 2f26f37778cc80ce
 @ static:?FreeDetour@?A@@YAXPAX@Z dfeae2ccd8013658
 @ static:?Give@?A@@YAXPAXI@Z c201dc1a52c691bc
-@ static:?MallocDetour@?A@@YAPAXI@Z 2f7048b913e15024
+@ static:?MallocDetour@?A@@YAPAXI@Z 4e55b2591d19f463
 @ static:?MsizeDetour@?A@@YAIPAX@Z 7b9a93d3ace132ad
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?OwnerOf@?A@@YAIPBX@Z 7f68d656169d1fe3
@@ -127,9 +127,9 @@
 @ static:?PublishChunk@?A@@YA_NPAE@Z 11667b916775acd3
 @ static:?ReallocDetour@?A@@YAPAXPAXI@Z f26d38bd72c8c262
 @ static:?ReleaseChunk@?A@@YAXI@Z 097fcb232ed76149
-@ static:?Sweeper@?A@@YGKPAX@Z 2a56de8123cd9352
+@ static:?Sweeper@?A@@YGKPAX@Z 38934d411d3c5921
 @ static:?Take@?A@@YAPAXXZ e7a95688bb51dd4d
-@ static:?VectorConstructDetour@?A@@YGXPAXII0@Z e3a736c02162dc7d
+@ static:?VectorConstructDetour@?A@@YGXPAXII0@Z 563092aea32e0d20
 @ static:__ehhandler$??$_Deallocate@$07$0A@@std@@YAXPAXI@Z 181c3af07ec6dfac
 @ static:__ehhandler$??0bad_alloc@std@@AAE@QBD@Z c224bd148281feab
 @ static:__ehhandler$??0bad_alloc@std@@QAE@ABV01@@Z 1e676d94890876ae

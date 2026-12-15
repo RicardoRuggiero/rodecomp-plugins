@@ -13,9 +13,10 @@
 #include <vector>
 
 namespace {
-  // Ordered by depth, then by pointer for equal depths (the game's order), sorted on one integer per entry: the depth's bits made monotonic (-0 counts as +0, as the
-  // float comparison does), then the pointer, so the comparison is a single inlined 64-bit compare.
-  void SortByDepth(std::vector<DepthPrimitive>& queue) {
+  // Ordered by depth, then by the game's command address for equal depths (its order; a copy in
+  // FrameQueuesDX12::commands counts as the command it copies). The depth's bits are made monotonic (-0 counts as +0,
+  // as the float comparison does) so most comparisons are one integer compare.
+  void SortByDepth(const FrameQueuesDX12& frame, std::vector<DepthPrimitive>& queue) {
     if (queue.size() < 2) return;
     thread_local std::vector<std::uint64_t> keys;
     keys.resize(queue.size());
@@ -24,15 +25,18 @@ namespace {
       std::uint32_t bits;
       std::memcpy(&bits, &depth, sizeof(bits));
       bits = (bits & 0x80000000u) ? ~bits : (bits | 0x80000000u);
-      keys[i] = (std::uint64_t(bits) << 32) | reinterpret_cast<std::uintptr_t>(queue[i].primitive);
+      keys[i] = (std::uint64_t(bits) << 32) | i;
     }
-    std::sort(keys.begin(), keys.end());
-    for (std::size_t i = 0; i < queue.size(); ++i) {
-      const std::uint32_t bits = std::uint32_t(keys[i] >> 32);
-      const std::uint32_t raw = (bits & 0x80000000u) ? (bits & 0x7FFFFFFFu) : ~bits;
-      std::memcpy(&queue[i].depth, &raw, sizeof(raw));
-      queue[i].primitive = reinterpret_cast<RenderCommand*>(std::uintptr_t(std::uint32_t(keys[i])));
-    }
+    // The index stands in for the address: ties are broken by the game's address below, in a stable pass.
+    std::sort(keys.begin(), keys.end(), [&](std::uint64_t a, std::uint64_t b) {
+      if ((a >> 32) != (b >> 32)) return (a >> 32) < (b >> 32);
+      return std::less<const RenderCommand*>()(frame.OrderKey(queue[std::uint32_t(a)].primitive),
+                                               frame.OrderKey(queue[std::uint32_t(b)].primitive));
+    });
+    thread_local std::vector<DepthPrimitive> sorted;
+    sorted.resize(queue.size());
+    for (std::size_t i = 0; i < queue.size(); ++i) sorted[i] = queue[std::uint32_t(keys[i])];
+    queue.swap(sorted);
   }
 
   bool WritesDepth(const RenderCommand& command) {
@@ -242,7 +246,7 @@ void CRendererDX12::SetTextureMode(int mode) {
 }
 
 void CRendererDX12::DrawAuxiliaryQueue() {
-  auto& queue = this->auxiliaryQueue;
+  auto& queue = this->m_queues->auxiliary;
 
   if (queue.empty()) {
     return;
@@ -276,22 +280,23 @@ void CRendererDX12::DrawAuxiliaryQueue() {
 
   for (LightmappedCommand*& command : queue) {
     if (command->vertexCount > 0) {
-      this->device->state.SetTexture(0, command->texture ? static_cast<CTextureDX12*>(command->texture) : nullptr);
-      this->device->state.SetTexture(1, command->lightmap ? static_cast<CTextureDX12*>(command->lightmap) : nullptr);
-      this->DrawAuxiliaryPrimitive(command);
+      this->device->state.SetTexture(0, this->Texture(command->texture));
+      this->device->state.SetTexture(1, this->Texture(command->lightmap));
+      this->DrawLightmapped(command);
     }
   }
 }
 
-void CRendererDX12::DrawQueues() {
+void CRendererDX12::DrawQueues(FrameQueuesDX12& queues) {
+  this->m_queues = &queues;
   // One lock for the whole pass: each of its thousands of draws then only nests in it instead of taking it.
   const DeviceDX12::Lock pass = this->device->HoldLock();
   if (this->device->Timing()) {
-    const std::size_t sizes[] = {this->opaqueQueue.size(), this->depthSortedAlphaQueue.size(), this->alphaTestedQueue.size(),
-                                 this->noDepthAlphaQueue.size(), this->alphaQueue.size(), this->secondaryAlphaQueue.size(),
-                                 this->depthSortedAdditiveQueue.size(), this->additiveQueue.size(), this->noDepthAdditiveQueue.size(),
-                                 this->customBlendQueue.size(), this->topmostAlphaQueue.size(), this->highAlphaRefQueue.size(),
-                                 this->noDepthCustomBlendQueue.size()};
+    const std::size_t sizes[] = {this->m_queues->opaque.size(), this->m_queues->depthSortedAlpha.size(), this->m_queues->alphaTested.size(),
+                                 this->m_queues->noDepthAlpha.size(), this->m_queues->alpha.size(), this->m_queues->secondaryAlpha.size(),
+                                 this->m_queues->depthSortedAdditive.size(), this->m_queues->additive.size(), this->m_queues->noDepthAdditive.size(),
+                                 this->m_queues->customBlend.size(), this->m_queues->topmostAlpha.size(), this->m_queues->highAlphaRef.size(),
+                                 this->m_queues->noDepthCustomBlend.size()};
     this->device->CountQueues(sizes, sizeof(sizes) / sizeof(sizes[0]));
   }
   this->ApplyFog();
@@ -315,7 +320,7 @@ void CRendererDX12::DrawQueues() {
   this->device->Mark("opaque callbacks (shadows)");
 
   const auto drawCommand = [&](RenderCommand& command) {
-    this->device->state.SetTexture(0, command.texture ? static_cast<CTextureDX12*>(command.texture) : nullptr);
+    this->device->state.SetTexture(0, this->Texture(command.texture));
     this->SetTextureMode(command.textureMode);
     this->device->state.SetRenderState(D3DRS_SRCBLEND, command.sourceBlend);
     this->device->state.SetRenderState(D3DRS_DESTBLEND, command.destinationBlend);
@@ -369,7 +374,7 @@ void CRendererDX12::DrawQueues() {
         std::memcpy(out, queue[k]->vertices, sizeof(RenderVertex) * queue[k]->vertexCount);
         out += queue[k]->vertexCount;
       }
-      this->device->state.SetTexture(0, first->texture ? static_cast<CTextureDX12*>(first->texture) : nullptr);
+      this->device->state.SetTexture(0, this->Texture(first->texture));
       this->SetTextureMode(first->textureMode);
       this->device->state.SetRenderState(D3DRS_SRCBLEND, first->sourceBlend);
       this->device->state.SetRenderState(D3DRS_DESTBLEND, first->destinationBlend);
@@ -383,34 +388,34 @@ void CRendererDX12::DrawQueues() {
     this->device->state.SetRenderState(D3DRS_FOGENABLE, 0);
     this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
 
-    drawCommands(this->topmostCustomBlendQueue);
+    drawCommands(this->m_queues->topmostCustomBlend);
   }
 
   {
     ScopedDeviceStateDX12 restore(this->device->state);
     this->device->state.SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
-    this->DrawDepthQueue(true, this->topmostAlphaQueue);
+    this->DrawDepthQueue(true, this->m_queues->topmostAlpha);
   }
 
   {
     ScopedDeviceStateDX12 restore(this->device->state);
-    SortByDepth(this->depthSortedAlphaQueue);
+    SortByDepth(*this->m_queues, this->m_queues->depthSortedAlpha);
     this->device->state.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
     this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 1);
     this->device->state.SetRenderState(D3DRS_ALPHAREF, 159);
     this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
-    this->DrawDepthQueue(false, this->depthSortedAlphaQueue);
+    this->DrawDepthQueue(false, this->m_queues->depthSortedAlpha);
     this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
     this->device->state.SetRenderState(D3DRS_ALPHAREF, 159);
     this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_LESS);
-    this->DrawDepthQueue(false, this->depthSortedAlphaQueue);
+    this->DrawDepthQueue(false, this->m_queues->depthSortedAlpha);
   }
 
   {
     ScopedDeviceStateDX12 restore(this->device->state);
     this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
     this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
-    this->DrawDepthQueue(true, this->depthSortedAdditiveQueue);
+    this->DrawDepthQueue(true, this->m_queues->depthSortedAdditive);
   }
 
   this->device->Mark("sorted alpha");
@@ -423,7 +428,7 @@ void CRendererDX12::DrawQueues() {
   {
     ScopedDeviceStateDX12 restore(this->device->state);
     this->device->state.SetRenderState(D3DRS_ALPHAREF, 207);
-    this->DrawDepthQueue(true, this->highAlphaRefQueue);
+    this->DrawDepthQueue(true, this->m_queues->highAlphaRef);
   }
 
   this->device->state.SetRenderState(D3DRS_FOGENABLE, 0);
@@ -432,7 +437,7 @@ void CRendererDX12::DrawQueues() {
     ScopedDeviceStateDX12 restore(this->device->state);
     this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
     this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
-    this->DrawDepthQueue(true, this->additiveQueue);
+    this->DrawDepthQueue(true, this->m_queues->additive);
   }
 
   {
@@ -442,7 +447,7 @@ void CRendererDX12::DrawQueues() {
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
 
-    drawCommands(this->customBlendQueue);
+    drawCommands(this->m_queues->customBlend);
   }
 
   this->device->Mark("additive");
@@ -456,22 +461,22 @@ void CRendererDX12::DrawQueues() {
     ScopedDeviceStateDX12 restore(this->device->state);
     this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
     this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
-    this->DrawDepthQueue(true, this->noDepthAdditiveQueue);
+    this->DrawDepthQueue(true, this->m_queues->noDepthAdditive);
   }
 
   {
     ScopedDeviceStateDX12 restore(this->device->state);
     this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
     this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
-    this->DrawDepthQueue(false, this->noDepthAlphaQueue);
+    this->DrawDepthQueue(false, this->m_queues->noDepthAlpha);
   }
 
   {
     ScopedDeviceStateDX12 restore(this->device->state);
 
-    for (const DepthPrimitive& entry : this->noDepthCustomBlendQueue) {
+    for (const DepthPrimitive& entry : this->m_queues->noDepthCustomBlend) {
       RenderCommand& command = *entry.primitive;
-      this->device->state.SetTexture(0, command.texture ? static_cast<CTextureDX12*>(command.texture) : nullptr);
+      this->device->state.SetTexture(0, this->Texture(command.texture));
       this->SetTextureMode(command.textureMode);
 
       const bool selected = !(entry.depth >= 0.99f);
@@ -489,22 +494,22 @@ void CRendererDX12::DrawOpaqueQueues() {
   const auto before = [](const RenderCommand* left, const RenderCommand* right) {
     return reinterpret_cast<std::uintptr_t>(left->texture) < reinterpret_cast<std::uintptr_t>(right->texture);
   };
-  std::sort(this->opaqueQueue.begin(), this->opaqueQueue.end(), before);
+  std::sort(this->m_queues->opaque.begin(), this->m_queues->opaque.end(), before);
 
-  for (RenderCommand* command : this->opaqueQueue) {
+  for (RenderCommand* command : this->m_queues->opaque) {
     if (command) {
-      this->device->state.SetTexture(0, command->texture ? static_cast<CTextureDX12*>(command->texture) : nullptr);
+      this->device->state.SetTexture(0, this->Texture(command->texture));
       this->DrawPrimitive(command);
     }
   }
 
   this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
   this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-  std::sort(this->secondaryOpaqueQueue.begin(), this->secondaryOpaqueQueue.end(), before);
+  std::sort(this->m_queues->secondaryOpaque.begin(), this->m_queues->secondaryOpaque.end(), before);
 
-  for (RenderCommand* command : this->secondaryOpaqueQueue) {
+  for (RenderCommand* command : this->m_queues->secondaryOpaque) {
     if (command) {
-      this->device->state.SetTexture(0, command->texture ? static_cast<CTextureDX12*>(command->texture) : nullptr);
+      this->device->state.SetTexture(0, this->Texture(command->texture));
       this->DrawPrimitive(command);
     }
   }
@@ -512,12 +517,12 @@ void CRendererDX12::DrawOpaqueQueues() {
 
 void CRendererDX12::DrawBaseQueue() {
   ScopedDeviceStateDX12 restore(this->device->state);
-  std::sort(this->preOpaqueQueue.begin(), this->preOpaqueQueue.end(), [](const RenderCommand* left, const RenderCommand* right) {
+  std::sort(this->m_queues->preOpaque.begin(), this->m_queues->preOpaque.end(), [](const RenderCommand* left, const RenderCommand* right) {
     return reinterpret_cast<std::uintptr_t>(left->texture) < reinterpret_cast<std::uintptr_t>(right->texture);
   });
 
-  for (RenderCommand* command : this->preOpaqueQueue) {
-    this->device->state.SetTexture(0, command->texture ? static_cast<CTextureDX12*>(command->texture) : nullptr);
+  for (RenderCommand* command : this->m_queues->preOpaque) {
+    this->device->state.SetTexture(0, this->Texture(command->texture));
     this->DrawPrimitive(command);
   }
 }
@@ -527,12 +532,12 @@ void CRendererDX12::DrawGroundQueues() {
   this->device->state.SetRenderState(D3DRS_AMBIENT, 0xFFFFFFFFu);
   this->device->state.SetRenderState(D3DRS_CULLMODE, D3DCULL_CW);
 
-  if (g_serviceOptions.Get(TT_LIGHTMAP_ON_OFF) != 0) {
-    if (g_multitexture == 1) {
+  if (this->m_queues->lightmapOn) {
+    if (this->m_queues->multitexture == 1) {
       ScopedDeviceStateDX12 restoreDual(this->device->state);
       this->device->state.SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_MODULATEALPHA_ADDCOLOR);
-      auto& queue = this->lightmappedFirst;
-      std::sort(queue.begin(), queue.end(), [](const LightmappedPrimitive* left, const LightmappedPrimitive* right) {
+      auto& queue = this->m_queues->lightmapped;
+      std::sort(queue.begin(), queue.end(), [](const LightmappedCommand* left, const LightmappedCommand* right) {
         const auto first = reinterpret_cast<std::uintptr_t>(left->texture);
         const auto second = reinterpret_cast<std::uintptr_t>(right->texture);
 
@@ -543,11 +548,11 @@ void CRendererDX12::DrawGroundQueues() {
         return reinterpret_cast<std::uintptr_t>(left->lightmap) < reinterpret_cast<std::uintptr_t>(right->lightmap);
       });
 
-      for (LightmappedPrimitive* command : queue) {
+      for (LightmappedCommand* command : queue) {
         if (command->vertexCount > 0) {
-          this->device->state.SetTexture(0, command->texture ? static_cast<CTextureDX12*>(command->texture) : nullptr);
-          this->device->state.SetTexture(1, command->lightmap ? static_cast<CTextureDX12*>(command->lightmap) : nullptr);
-          this->DrawLightmappedPrimitive(command);
+          this->device->state.SetTexture(0, this->Texture(command->texture));
+          this->device->state.SetTexture(1, this->Texture(command->lightmap));
+          this->DrawLightmapped(command);
         }
       }
 
@@ -561,12 +566,12 @@ void CRendererDX12::DrawGroundQueues() {
       this->device->state.SetRenderState(D3DRS_ALPHAREF, 1);
       this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
       this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCALPHA);
-      std::sort(this->postOpaqueQueue.begin(), this->postOpaqueQueue.end(), [](const RenderCommand* left, const RenderCommand* right) {
+      std::sort(this->m_queues->postOpaque.begin(), this->m_queues->postOpaque.end(), [](const RenderCommand* left, const RenderCommand* right) {
         return reinterpret_cast<std::uintptr_t>(left->texture) < reinterpret_cast<std::uintptr_t>(right->texture);
       });
 
-      for (RenderCommand* command : this->postOpaqueQueue) {
-        this->device->state.SetTexture(0, command->texture ? static_cast<CTextureDX12*>(command->texture) : nullptr);
+      for (RenderCommand* command : this->m_queues->postOpaque) {
+        this->device->state.SetTexture(0, this->Texture(command->texture));
         this->DrawPrimitive(command);
       }
     }
@@ -580,8 +585,8 @@ void CRendererDX12::DrawGroundQueues() {
 
 void CRendererDX12::DrawAlphaQueues() {
   ScopedDeviceStateDX12 restore(this->device->state);
-  SortByDepth(this->alphaTestedQueue);
-  SortByDepth(this->secondaryAlphaQueue);
+  SortByDepth(*this->m_queues, this->m_queues->alphaTested);
+  SortByDepth(*this->m_queues, this->m_queues->secondaryAlpha);
   this->device->state.SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
   this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
   this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
@@ -589,11 +594,11 @@ void CRendererDX12::DrawAlphaQueues() {
   this->device->state.SetRenderState(D3DRS_ALPHAREF, 1);
   this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
 
-  if (this->twoPass == 1) {
+  if (this->m_queues->twoPass == 1) {
     const auto drawAlphaTested = [this](const DepthPrimitive& entry) {
       RenderCommand* command = entry.primitive;
       this->device->state.SetRenderState(D3DRS_ALPHAREF, WritesDepth(*command) ? 1 : 240);
-      this->device->state.SetTexture(0, command->texture ? static_cast<CTextureDX12*>(command->texture) : nullptr);
+      this->device->state.SetTexture(0, this->Texture(command->texture));
       this->DrawPrimitive(command);
     };
 
@@ -601,36 +606,36 @@ void CRendererDX12::DrawAlphaQueues() {
     this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    std::for_each(this->alphaTestedQueue.begin(), this->alphaTestedQueue.end(), drawAlphaTested);
+    std::for_each(this->m_queues->alphaTested.begin(), this->m_queues->alphaTested.end(), drawAlphaTested);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-    std::for_each(this->secondaryAlphaQueue.begin(), this->secondaryAlphaQueue.end(), drawAlphaTested);
+    std::for_each(this->m_queues->secondaryAlpha.begin(), this->m_queues->secondaryAlpha.end(), drawAlphaTested);
 
     this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
     this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_LESS);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    std::for_each(this->alphaTestedQueue.begin(), this->alphaTestedQueue.end(), drawAlphaTested);
+    std::for_each(this->m_queues->alphaTested.begin(), this->m_queues->alphaTested.end(), drawAlphaTested);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-    std::for_each(this->secondaryAlphaQueue.begin(), this->secondaryAlphaQueue.end(), drawAlphaTested);
+    std::for_each(this->m_queues->secondaryAlpha.begin(), this->m_queues->secondaryAlpha.end(), drawAlphaTested);
 
     this->device->state.SetRenderState(D3DRS_ALPHAREF, 1);
     this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
-    this->DrawDepthQueue(true, this->alphaQueue);
+    this->DrawDepthQueue(true, this->m_queues->alpha);
   } else {
     const auto drawDepthWriting = [this](const DepthPrimitive& entry) {
       RenderCommand* command = entry.primitive;
       this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, WritesDepth(*command));
-      this->device->state.SetTexture(0, command->texture ? static_cast<CTextureDX12*>(command->texture) : nullptr);
+      this->device->state.SetTexture(0, this->Texture(command->texture));
       this->DrawPrimitive(command);
     };
 
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    std::for_each(this->alphaTestedQueue.begin(), this->alphaTestedQueue.end(), drawDepthWriting);
+    std::for_each(this->m_queues->alphaTested.begin(), this->m_queues->alphaTested.end(), drawDepthWriting);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-    std::for_each(this->secondaryAlphaQueue.begin(), this->secondaryAlphaQueue.end(), drawDepthWriting);
+    std::for_each(this->m_queues->secondaryAlpha.begin(), this->m_queues->secondaryAlpha.end(), drawDepthWriting);
   }
 }

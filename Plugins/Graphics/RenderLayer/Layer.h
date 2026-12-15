@@ -61,6 +61,12 @@ namespace renderlayer {
   bool HasWorldCallbacks();
   bool HasDrawCallbacks();
   bool HasStageCallbacks();
+  // Runs the publish callbacks on the game's thread; returns the index published.
+  unsigned Publish();
+  // The published index of the frame whose callbacks run now (RenderLayer_DrawingIndex).
+  void SetDrawing(unsigned index);
+  // RendererDX12's map from a drawn copy to the game's command (RenderLayer_OriginalCommand).
+  void SetOriginalCommand(const void* (*original)(const void*));
   // Some draw callback's filter accepts `command`.
   bool WantsDraw(const void* command);
   void RunWorldCallbacks(const RenderLayerFrame& frame);

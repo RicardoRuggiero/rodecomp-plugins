@@ -84,9 +84,8 @@ namespace enhanced {
            (weather != Weather::Off && weatherStrength > 0) || SkyActive();
   }
 
-  bool Settings::Bloom() const {
-    return diffusion > 0 || (weatherStrength > 0 && (weather == Weather::Sunrise || weather == Weather::Sunset)) ||
-           (SkyActive() && GraphicsCore_SkyLook().rays > 0);
+  bool Settings::Bloom(bool skyRays) const {
+    return diffusion > 0 || (weatherStrength > 0 && (weather == Weather::Sunrise || weather == Weather::Sunset)) || skyRays;
   }
 
   bool HasGrayProvider() { return g_gray != nullptr; }

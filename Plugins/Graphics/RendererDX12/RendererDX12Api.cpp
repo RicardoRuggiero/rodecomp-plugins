@@ -2,6 +2,8 @@
 
 #include "RenderSystemDX12.h"
 
+#include "Render/Primitives/RenderPrimitive.h"
+
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -17,6 +19,54 @@ namespace {
   // One per draw callback, in the same order; null: the callback wants every command.
   std::vector<RendererDX12DrawFilter> g_drawFilters;
   std::vector<std::pair<RendererDX12StageCallback, void*>> g_stageCallbacks;
+  std::vector<std::pair<RendererDX12PublishCallback, void*>> g_publishCallbacks;
+  bool g_renderThread;
+}
+
+bool RendererDX12_AddPublishCallback(RendererDX12PublishCallback callback, void* user) {
+  const std::pair<RendererDX12PublishCallback, void*> entry(callback, user);
+  if (!callback || std::find(g_publishCallbacks.begin(), g_publishCallbacks.end(), entry) != g_publishCallbacks.end()) {
+    return false;
+  }
+  g_publishCallbacks.push_back(entry);
+  return true;
+}
+
+void RendererDX12_RemovePublishCallback(RendererDX12PublishCallback callback, void* user) {
+  const auto found = std::find(g_publishCallbacks.begin(), g_publishCallbacks.end(), std::make_pair(callback, user));
+  if (found != g_publishCallbacks.end()) {
+    g_publishCallbacks.erase(found);
+  }
+}
+
+unsigned RendererDX12_DrawingSequence() {
+  return g_device ? g_device->drawing.sequence : 0;
+}
+
+const void* RendererDX12_OriginalCommand(const void* command) {
+  if (!g_device) return command;
+  const DeviceDX12::Drawing& drawing = g_device->drawing;
+  const auto* copy = static_cast<const RenderCommand*>(command);
+  if (!drawing.begin || copy < drawing.begin || copy >= drawing.end) return command;
+  return drawing.originals[copy - drawing.begin];
+}
+
+bool RendererDX12_RenderThread() {
+  return g_device && g_device->Threaded();
+}
+
+void PublishFrameDX12(unsigned sequence) {
+  for (std::size_t i = 0; i < g_publishCallbacks.size(); ++i) {
+    g_publishCallbacks[i].first(sequence, g_publishCallbacks[i].second);
+  }
+}
+
+void SetRenderThreadDX12(bool enabled) {
+  g_renderThread = enabled;
+}
+
+bool RenderThreadDX12() {
+  return g_renderThread;
 }
 
 DeviceDX12* RendererDX12_Device() {
@@ -106,7 +156,7 @@ bool RendererDX12_TextureSrv(const void* texture, D3D12_CPU_DESCRIPTOR_HANDLE* s
   if (!g_device) {
     return false;
   }
-  *srv = g_device->TextureSrv(static_cast<CTextureDX12*>(const_cast<CTexture*>(static_cast<const CTexture*>(texture))));
+  *srv = g_device->TextureSrv(g_device->ResolveTexture(texture));
   return true;
 }
 
@@ -158,7 +208,7 @@ void RunFrameCallbacksDX12(DeviceDX12& device) {
     return;
   }
   device.SetRenderTarget(nullptr);
-  CTextureDX12* const textures[2] = {device.state.textures[0], device.state.textures[1]};
+  GpuResource* const textures[2] = {device.state.textures[0], device.state.textures[1]};
   for (std::size_t i = 0; i < g_frameCallbacks.size(); ++i) {
     ScopedDeviceStateDX12 restore(device.state);
     g_frameCallbacks[i].first(device, device.state, g_frameCallbacks[i].second);

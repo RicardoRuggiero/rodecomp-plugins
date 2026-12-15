@@ -11,6 +11,8 @@
 #include "RendererDX12Api.h"
 
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -56,6 +58,7 @@ private:
 };
 
 class CTextureDX12;
+struct RenderCommand;
 
 struct GpuResource {
   ComPtr<ID3D12Resource> resource;
@@ -72,7 +75,8 @@ struct RENDERERDX12_API DeviceStateDX12 {
   DWORD render[210];
   DWORD textureStage[2][33];
   DWORD sampler[2][14];
-  CTextureDX12* textures[2];
+  // The GPU textures of stages 0 and 1 (CTextureDX12::Resource), null for none.
+  GpuResource* textures[2];
   // Changes whenever render, textureStage or sampler may have changed: DeviceDX12::Draw derives its pipeline key and
   // constants again only then.
   std::uint32_t version = 0;
@@ -82,7 +86,7 @@ struct RENDERERDX12_API DeviceStateDX12 {
   void End();
   void SetRenderState(D3DRENDERSTATETYPE state, DWORD value);
   void SetSamplerState(UINT stage, D3DSAMPLERSTATETYPE state, DWORD value);
-  void SetTexture(UINT stage, CTextureDX12* texture);
+  void SetTexture(UINT stage, GpuResource* texture);
   void SetTextureStageState(UINT stage, D3DTEXTURESTAGESTATETYPE state, DWORD value);
 };
 
@@ -142,7 +146,7 @@ public:
   void RunStageCallbacks(unsigned stage);
   // A texture of this device (the white one for none) as a shader resource for a callback: its descriptor in the
   // non-shader-visible heap, the texture transitioned to D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.
-  D3D12_CPU_DESCRIPTOR_HANDLE TextureSrv(CTextureDX12* texture);
+  D3D12_CPU_DESCRIPTOR_HANDLE TextureSrv(GpuResource* texture);
   // Offers a command the game is about to draw to the draw callbacks (RendererDX12World.h): true when one drew it.
   // Only for the scene with its depth buffer as the target; the device's own state is bound again after a callback.
   bool RunDrawCallbacks(const void* command);
@@ -151,6 +155,14 @@ public:
 
   bool CreateTexture(UINT width, UINT height, bool renderTarget, GpuResource& output);
   void ReleaseTexture(GpuResource& texture);
+  // A texture's or surface's GPU side, allocated with new, that its owner no longer uses: released and deleted, with
+  // the render thread after every packet op queued so far (a frame queued before may still draw it).
+  // `owner`: the CTexture it belonged to (ResolveTexture), or null.
+  void RetireTexture(const void* owner, GpuResource* texture);
+  // `texture` is the GPU side of the CTexture `owner` from now on, for ResolveTexture on the render thread.
+  void MapTexture(const void* owner, GpuResource* texture);
+  // On the render thread: the GPU side the CTexture `owner` had when the frame being drawn was queued; null for none.
+  GpuResource* ResolveTexture(const void* owner);
   bool CreateTextureResource(UINT width, UINT height, bool renderTarget, GpuResource& output);  // a new one, no pool
   void FillTextureReserve();
   // 32-bit BGRA rows into texture rectangle (x, y, width, height).
@@ -163,6 +175,42 @@ public:
   GpuResource& Scene() {
     return m_scene;
   }
+
+  // RenderThread (RendererDX12's setting): one thread records every frame, its uploads and its Present while the
+  // game builds the next. Any other thread's request that records GPU work (Clear, uploads, copies, blits, texture
+  // releases, the renderer's queued frames and Present) becomes an op of the packet being built, run in call order
+  // on the render thread; what must answer at once (ReadScene, Resize, Present outside a frame) waits for it (Sync).
+  void StartRenderThread();
+  // Draws every packet handed over, then records on the calling thread again (the game's).
+  void StopRenderThread();
+  // OptimizeSwitch_Enabled, read once per frame by CRendererDX12::Draw: off records as before these optimizations
+  // (state and pipeline derived for every draw, a frame's lists executed together at Submit).
+  void SetOptimized(bool enabled) { m_optimized = enabled; }
+  bool Threaded() const { return m_renderThread != nullptr; }
+  // Threaded and called off the render thread: requests must be deferred or synchronous.
+  bool Deferring() const { return m_renderThread && GetCurrentThreadId() != m_renderThreadId; }
+  // When Deferring: queues `op` into the packet being built and returns true; false otherwise (run it now).
+  bool Defer(std::function<void()> op);
+  // As Defer, after the packet's other ops (texture releases: a draw queued in the same packet may still use it).
+  bool DeferAfter(std::function<void()> op);
+  // Hands the packet built so far to the render thread; waits first while two are in flight.
+  void SubmitPacket();
+  // The frame with this publish sequence is drawn: every frame before it too.
+  void FrameDrawn(unsigned sequence);
+  // Waits until the frames with sequence below `frames` are drawn, handing over the packet being built if needed.
+  void WaitDrawn(unsigned frames);
+  // Runs `call` on the render thread after everything queued so far, and waits for it; at once when not Deferring.
+  void SyncCall(const std::function<void()>& call);
+
+  // The frame the render thread is drawing (CRendererDX12::DrawQueues): its publish sequence, and where its command
+  // copies are (RendererDX12_OriginalCommand). Render thread only.
+  struct Drawing {
+    bool active = false;                       // inside CRendererDX12::DrawQueues
+    unsigned sequence = 0;                     // RendererDX12_AddPublishCallback's sequence of the frame
+    const RenderCommand* begin = nullptr;      // the frame's command copies, null when it draws the game's own
+    const RenderCommand* end = nullptr;
+    const RenderCommand* const* originals = nullptr;  // the game's command of each copy
+  } drawing;
 
   DeviceStateDX12 state;
   HWND window = nullptr;
@@ -338,6 +386,28 @@ private:
   void RunJob(const Job& job);
   // A failure the worker met (closing, signalling, presenting) reported as a device loss, on the main thread.
   bool CheckWorker();
+  struct Packet {
+    std::vector<std::function<void()>> ops, after;
+  };
+  Packet m_building;                     // (under m_buildLock): the game's thread and the map loader append
+  SRWLOCK m_buildLock = SRWLOCK_INIT;
+  std::deque<Packet> m_packets;          // handed over, not run yet (under m_packetLock)
+  UINT m_inFlight = 0;                   // handed over and not finished (under m_packetLock)
+  unsigned m_drawnFrames = 0;            // frames drawn: sequences below it are finished (under m_packetLock)
+  bool m_renderStop = false;             // (under m_packetLock)
+  SRWLOCK m_packetLock = SRWLOCK_INIT;
+  CONDITION_VARIABLE m_packetWake = CONDITION_VARIABLE_INIT;  // a packet was handed over, or stop
+  CONDITION_VARIABLE m_packetDone = CONDITION_VARIABLE_INIT;  // m_inFlight went down
+  HANDLE m_renderThread = nullptr;
+  DWORD m_renderThreadId = 0;
+  // The CTexture -> GPU side map ResolveTexture reads with the render thread: kept on the recording thread always, so
+  // the render thread can start at any frame (RenderThread switched on live).
+  std::unordered_map<const void*, GpuResource*> m_textureMap;
+  static DWORD WINAPI RenderThreadMain(void* self);
+  void RenderLoop();
+  void FlushPending();
+  volatile bool m_optimized = true;
+  std::vector<ID3D12CommandList*> m_pendingLists;  // closed, not executed yet (worker only; m_optimized off)
   static DWORD WINAPI WorkerMain(void* self);
   void WorkerLoop();
   void StopWorker();

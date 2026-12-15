@@ -589,6 +589,8 @@ RenderDocCapture.Frames.description=Fotogramas consecutivos por utilização do 
 
 # RendererDX12
 RendererDX12.description=Sistema de renderização Direct3D 12, oferecido como "DirectX 12" ao lado dos modos DirectX 7 e DirectX 9 do jogo.
+RendererDX12.RenderThread.label=Desenhar numa thread separada
+RendererDX12.RenderThread.description=Desenha cada fotograma na sua própria thread enquanto o jogo prepara o seguinte, para mais fotogramas por segundo em mapas movimentados. A imagem aparece um fotograma mais tarde. Desativado por predefinição.
 
 # RenderLayer
 RenderLayer.description=Plugin base: permite que os plugins de efeitos gráficos funcionem da mesma forma em todos os renderizadores. Não desenha nada por si só.
@@ -1278,6 +1280,13 @@ ExtraDlls.Dlls.description=Carregadas por esta ordem depois de o jogo arrancar. 
 # FastObsoleteCheck
 FastObsoleteCheck.description=Inicia o jogo vários segundos mais depressa: a verificação de imagens de minimapa obsoletas no data.grf, feita antes de a janela aparecer, só olha para as imagens de minimapa do arquivo em vez de todos os ficheiros. São removidos os mesmos ficheiros.
 
+# GameControl
+GameControl.description=Ferramenta de desenvolvimento para testes automatizados. Permite que ferramentas locais controlem o jogo sem clicar ou escrever. Desativada por predefinição.
+GameControl.Enabled.label=Ativar o controlo do jogo
+GameControl.Enabled.description=Permite que programas neste computador enviem comandos ao jogo por MCP. Ative apenas num cliente de testes.
+GameControl.Port.label=Porta local
+GameControl.Port.description=As ferramentas ligam-se a http://127.0.0.1:<port>/mcp. Se a porta estiver ocupada, é usada a primeira livre das nove seguintes.
+
 # LuaFiles
 LuaFiles.description=Base para plugins que carregam ficheiros Lua extra: permite-lhes substituir um ficheiro Lua que o cliente carrega por outro, carregar mais ficheiros logo a seguir ou ignorar uma falha ao carregar um ficheiro.
 
@@ -1289,6 +1298,9 @@ LuaOverrides.LoadBefore.label=Ficheiros carregados antes
 LuaOverrides.LoadBefore.description=Original=Extra, ambos dentro de Lua Files\\ sem extensão: o ficheiro extra é carregado imediatamente antes do original.
 LuaOverrides.LoadAfter.label=Ficheiros carregados depois
 LuaOverrides.LoadAfter.description=Original=Extra, ambos dentro de Lua Files\\ sem extensão: o ficheiro extra é carregado imediatamente depois do original. Um nome que comece por \\ é obtido da pasta data, p. ex. \\system\\OngoingQuestInfoList_True=\\system\\MyQuests para missões personalizadas.
+
+# OptimizeSwitch
+OptimizeSwitch.description=Escreva /optimize no chat para ativar ou desativar as otimizações de desempenho durante o jogo e comparar os fotogramas por segundo. Começam ativadas; use /optimize on para as ativar e /optimize off para as desativar.
 
 # PerfMonitor
 PerfMonitor.description=Mede o desempenho do jogo enquanto joga: fotogramas por segundo, em que é que cada fotograma gasta o tempo, um gráfico de chamas do código do jogo, as suas threads e a latência da ligação. Abra a página que disponibiliza num navegador deste computador, ou ligue uma ferramenta de IA. Nada é enviado para mais lado nenhum.

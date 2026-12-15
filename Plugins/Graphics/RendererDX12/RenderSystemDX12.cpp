@@ -1,6 +1,7 @@
 #include "RenderSystemDX12.h"
 
 #include "RendererDX12.h"
+#include "RendererDX12Api.h"
 
 #include "Render/DX7/RenderSystemDX7.h"
 

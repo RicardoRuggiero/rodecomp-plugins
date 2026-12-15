@@ -18,6 +18,7 @@
 //   original.
 // - Idle chunks are kept for the next burst; beyond kKeptChunks an empty one is released, at most one per second.
 #include "RoPlugin.h"
+#include "OptimizeSwitchApi.h"
 
 #include "Contents/Effects/Primitives/EffectPrim.h"
 #include "Render/Primitives/RenderPrimitive.h"
@@ -207,8 +208,8 @@ namespace {
     static Taken taken[kMaxChunks];
     for (;;) {
       WaitForSingleObject(g_sweepWake, INFINITE);
-      // A burst is under way while the stock is low: add prepared chunks until it is back.
-      for (;;) {
+      // Replenish stock only while enabled; restore blocks already owned by the pool either way.
+      while (OptimizeSwitch_Enabled()) {
         AcquireSRWLockShared(&g_lock);
         const bool low = g_totalFree < kStock && g_chunkCount < kMaxChunks;
         ReleaseSRWLockShared(&g_lock);
@@ -216,6 +217,11 @@ namespace {
         std::uint8_t* base = PrepareChunk();
         if (!base) break;
         AcquireSRWLockExclusive(&g_lock);
+        if (!OptimizeSwitch_Enabled()) {
+          ReleaseSRWLockExclusive(&g_lock);
+          VirtualFree(base, 0, MEM_RELEASE);
+          break;
+        }
         const bool published = PublishChunk(base);
         ReleaseSRWLockExclusive(&g_lock);
         if (!published) break;
@@ -283,7 +289,7 @@ namespace {
   void* __cdecl MallocDetour(std::size_t size) {
     if (size == kSize) {
       const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-      if (caller >= g_exeStart && caller < g_exeEnd) {
+      if (caller >= g_exeStart && caller < g_exeEnd && OptimizeSwitch_Enabled()) {
         if (void* block = Take()) return block;
       }
     }
@@ -316,7 +322,8 @@ namespace {
 
   // `vector constructor iterator`: constructs `count` elements of `size` bytes at `p` with `constructor`.
   void __stdcall VectorConstructDetour(void* p, unsigned size, unsigned count, void* constructor) {
-    if (constructor == g_vertexConstructor && count == 3 && size == sizeof(RenderVertex) && OwnerOf(p)) {
+    if (constructor == g_vertexConstructor && count == 3 && size == sizeof(RenderVertex) && OwnerOf(p) &&
+        OptimizeSwitch_Enabled()) {
       const std::size_t offset = reinterpret_cast<std::uintptr_t>(p) & (kBlock - 1);
       if (offset >= kTriangles && (offset - kTriangles) % kTriangleStride == 0 &&
           (offset - kTriangles) / kTriangleStride < kTriangleCount) {

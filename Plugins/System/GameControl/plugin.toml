@@ -1,0 +1,19 @@
+name = "GameControl"
+category = "System"
+version = "1.1.0"
+description = "Development tool for automated testing. Lets local tools control the game without clicking or typing. Off by default."
+libs = ["ws2_32.lib"]
+
+[settings.Enabled]
+type = "bool"
+label = "Enable game control"
+description = "Lets programs on this computer issue game commands through MCP. Enable only on a test client."
+default = false
+
+[settings.Port]
+type = "int"
+label = "Local port"
+description = "Tools connect to http://127.0.0.1:<port>/mcp. If the port is taken, the first free one of the next nine is used."
+default = 27191
+min = 1024
+max = 65526

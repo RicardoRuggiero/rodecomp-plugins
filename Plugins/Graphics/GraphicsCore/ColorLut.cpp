@@ -53,11 +53,11 @@ namespace enhanced {
     }
   }
 
-  void BuildLut(Lut which, std::uint32_t* texels) {
+  void BuildLut(Lut which, const Settings& settings, std::uint32_t* texels) {
     if (which == Lut::Weather) {
-      lut::Fill(texels, g_settings.weatherStrength, [weather = g_settings.weather](lut::Color c) { return WeatherLook(c, weather); });
+      lut::Fill(texels, settings.weatherStrength, [weather = settings.weather](lut::Color c) { return WeatherLook(c, weather); });
     } else {
-      g_buildGrade(g_settings.grade, g_settings.gradeStrength, texels);
+      g_buildGrade(settings.grade, settings.gradeStrength, texels);
     }
   }
 }
