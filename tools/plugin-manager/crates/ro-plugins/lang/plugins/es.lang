@@ -707,9 +707,9 @@ RenderDocCapture.Frames.label=Fotogramas por captura
 RenderDocCapture.Frames.description=Fotogramas consecutivos por pulsación. Cada uno puede ocupar cientos de megabytes.
 
 # RendererDX12
-RendererDX12.description=Sistema de renderizado Direct3D 12, ofrecido como "DirectX 12" junto a los motores DirectX 7 y DirectX 9 del juego.
+RendererDX12.description=Añade DirectX 12, OpenGL y Vulkan a Ajustes > Gráficos > API gráfica. Si el motor seleccionado no puede iniciarse, el juego usa DirectX 9.
 RendererDX12.RenderThread.label=Dibujar en un hilo aparte
-RendererDX12.RenderThread.description=Dibuja cada fotograma en su propio hilo mientras el juego prepara el siguiente, para más fotogramas por segundo en mapas concurridos. La imagen se muestra un fotograma más tarde. Desactivado por defecto.
+RendererDX12.RenderThread.description=Con DirectX 12, dibuja cada fotograma en un hilo aparte mientras el juego prepara el siguiente. Puede mejorar la fluidez en mapas concurridos, pero añade un fotograma de retraso. Desactivado por defecto.
 
 # RenderLayer
 RenderLayer.description=Plugin base: permite que los plugins de efectos gráficos funcionen igual en todos los renderizadores. No dibuja nada por sí mismo.
@@ -1418,7 +1418,7 @@ TextWidthCache.Verify.label=Comprobar contra el juego (diagnóstico)
 TextWidthCache.Verify.description=También vuelve a medir cada texto recordado a la manera del juego y escribe en RoPluginHost.log, cada segundo, cuántos tamaños se compararon y cuántos difirieron. Solo para pruebas: hace el juego más lento.
 
 # VSync
-VSync.description=Activa o desactiva la sincronización vertical, con DirectX 7, DirectX 9 y DirectX 12.
+VSync.description=Activa o desactiva la sincronización vertical con DirectX 7, DirectX 9, DirectX 12, OpenGL y Vulkan si el controlador lo permite.
 VSync.Enabled.label=Sincronización vertical
 VSync.Enabled.description=Activada, como en el juego: cada fotograma espera al refresco de la pantalla, así que la tasa de fotogramas se detiene en la frecuencia del monitor. Desactivada: los fotogramas se muestran en cuanto se dibujan, con más fotogramas por segundo y menos retraso de entrada, pero la imagen puede cortarse (tearing).
 

@@ -1,20 +1,9 @@
-// Adds Direct3D 12 as render backend 3 ("DirectX 12" in Settings > Graphics > Graphics API) next to the game's DX7 (1)
-// and DX9 (2), which keep running the game's own render systems. Backend 3 falls back to DX9 when D3D12 cannot start.
-//
-// Replaced exe functions (none is inlined into its callers in the built exe; each caller calls it):
-//   EnumerateRenderBackends   lists DirectX 12; called by CUIGroupGraphicsAPI::LoadBackends.
-//   EnumerateRenderAdapters   backend 3 reuses the DX9 adapter list (one entry per display output, keyed by its GDI
-//                             device name, which DeviceDX12 maps to the DXGI adapter driving that output).
-//   EnumerateDisplayModes     backend 3 reuses the DX9 modes of the adapter.
-//   RenderAdapter::Matches    backends 2 and 3 share adapter identities.
-//   SelectedRenderAdapter     backend 3 reads the DX9 device globals.
-//   RenderSystemHolder::Initialize
-//   CUIGameSettingsUI::UpdateApplyButton
-//                             CUIGraphicsPage::ApplySettings stores the adapter only for backends 1 and 2; its one caller
-//                             (the Apply button handler) calls UpdateApplyButton right after it, which stores it for 3.
-//   CSession::GetOptionInteger / WriteOptionInteger
-//                             RENDERSYSTEM 3 is kept in plugins\RendererDX12.ini; the game's own option file says 2, so
-//                             without this plugin the game starts on its DX9 renderer instead of failing on backend 3.
+// Settings > Graphics > Graphics API: add DirectX 12, OpenGL and Vulkan to the game's DX7 and DX9.
+// EnumerateRenderBackends, EnumerateRenderAdapters, EnumerateDisplayModes, SelectedRenderAdapter and
+// RenderAdapter::Matches share DX9's output identities. UpdateApplyButton saves the applied adapter because
+// the game's ApplySettings only stores it for its own backends. RenderSystemHolder::Initialize falls back to
+// DX9 on startup failure. CSession::GetOptionInteger / WriteOptionInteger keep the plugin backend in
+// RendererDX12.ini and write DX9 to the game file so removing the plugin leaves a usable configuration.
 // RenderThread (off by default): CRendererDX12::Draw hands the frame's queues to a render thread, which draws and
 //   presents them while the game builds the next frame; nothing more is hooked. Only while OptimizeSwitch's /optimize
 //   is on, which also turns on the draw-state and pipeline caches and executing each command list once closed.
@@ -46,10 +35,10 @@
 namespace {
   const RoHostApi* g_host;
 
-  constexpr int BackendDX12 = 3;
+  constexpr const char* kName = "RendererDX12";
 
   bool IsDX9Family(int backend) {
-    return backend == 2 || backend == BackendDX12;
+    return backend == 2 || IsPluginBackend(backend);
   }
 
   // plugins\RendererDX12.ini, next to this DLL.
@@ -75,6 +64,8 @@ namespace {
     backends.push_back({1, "DirectX 7"});
     backends.push_back({2, "DirectX 9"});
     backends.push_back({BackendDX12, "DirectX 12"});
+    backends.push_back({BackendOpenGL, "OpenGL"});
+    backends.push_back({BackendVulkan, "Vulkan"});
     return backends;
   }
 
@@ -84,10 +75,12 @@ namespace {
       return EnumerateAdaptersDX7();
     case 2:
       return EnumerateAdaptersDX9();
-    case BackendDX12: {
+    case BackendDX12:
+    case BackendOpenGL:
+    case BackendVulkan: {
       std::vector<RenderAdapter> adapters = EnumerateAdaptersDX9();
       for (RenderAdapter& adapter : adapters) {
-        adapter.backend = BackendDX12;
+        adapter.backend = backend;
       }
       return adapters;
     }
@@ -102,6 +95,8 @@ namespace {
       return EnumerateDisplayModesDX7(deviceIndex);
     case 2:
     case BackendDX12:
+    case BackendOpenGL:
+    case BackendVulkan:
       return EnumerateDisplayModesDX9(deviceIndex);
     default:
       return {};
@@ -122,6 +117,8 @@ namespace {
       break;
     case 2:
     case BackendDX12:
+    case BackendOpenGL:
+    case BackendVulkan:
       selected.deviceGuid = g_configuredDeviceGuid;
       selected.deviceName = g_configuredDeviceName;
       break;
@@ -143,6 +140,8 @@ namespace {
         return std::memcmp(&this->drawGuid, &selected.drawGuid, sizeof(GUID)) == 0 && std::memcmp(&this->renderGuid, &selected.renderGuid, sizeof(GUID)) == 0;
       case 2:
       case BackendDX12:
+      case BackendOpenGL:
+      case BackendVulkan:
         return std::memcmp(&this->deviceGuid, &selected.deviceGuid, sizeof(GUID)) == 0 && this->deviceName == selected.deviceName;
       default:
         return false;
@@ -168,22 +167,25 @@ namespace {
       case 2:
         renderSystem = new CRenderSystemDX9();
         break;
-      case BackendDX12: {
-        auto* dx12 = new (std::nothrow) RenderSystemDX12();
-        if (dx12) {
+      case BackendDX12:
+      case BackendOpenGL:
+      case BackendVulkan: {
+        const char* api = backend == BackendDX12 ? "Direct3D 12" : backend == BackendOpenGL ? "OpenGL" : "Vulkan";
+        auto* renderer = new (std::nothrow) RenderSystemDX12(backend);
+        if (renderer) {
           // The VSync plugin, when loaded with vertical sync off, asks for frames without waiting for the display.
           const HMODULE vsync = GetModuleHandleA("VSync.dll");
           using Off = bool (*)();
           const auto off = vsync ? reinterpret_cast<Off>(GetProcAddress(vsync, "VSync_Off")) : nullptr;
           SetUncappedDX12(off && off());
-          const HRESULT result = dx12->Initialize(window);
+          const HRESULT result = renderer->Initialize(window);
           if (SUCCEEDED(result)) {
-            g_host->Log("RendererDX12: using Direct3D 12");
-            this->system = dx12;
+            g_host->Log("%s: using %s", kName, api);
+            this->system = renderer;
             return result;
           }
-          g_host->Log("RendererDX12: Direct3D 12 initialization failed (0x%08X), using Direct3D 9", static_cast<unsigned>(result));
-          delete dx12;
+          g_host->Log("%s: %s initialization failed (0x%08X), using Direct3D 9", kName, api, static_cast<unsigned>(result));
+          delete renderer;
         }
         renderSystem = new CRenderSystemDX9();
         break;
@@ -201,7 +203,7 @@ namespace {
     void UpdateApplyButton() {
       GameSettingsUI::CUIGraphicsPage* page = this->m_graphicsPage;
       // After ApplySettings, m_adapter is the applied adapter; store it as ApplySettings does for backend 2.
-      if (g_configuredRenderBackend == BackendDX12 && page->m_graphicsApi->m_backend == BackendDX12) {
+      if (IsPluginBackend(g_configuredRenderBackend) && page->m_graphicsApi->m_backend == g_configuredRenderBackend) {
         const RenderAdapter& adapter = page->m_graphics->m_adapter;
         g_configuredDeviceGuid = adapter.deviceGuid;
         strncpy_s(g_configuredDeviceName, sizeof(g_configuredDeviceName), adapter.deviceName.c_str(), _TRUNCATE);
@@ -226,10 +228,10 @@ namespace {
       if (value == -1) {
         value = fallback;
       }
-      // The game's file says 2 when the plugin's says 3; any other game value means it was changed without the plugin.
       if (value == 2 && IsRenderSystemKey(key)) {
-        if (const char* path = ConfigPath(); path && GetPrivateProfileIntA("RendererDX12", "RENDERSYSTEM", 0, path) == BackendDX12) {
-          return BackendDX12;
+        if (const char* path = ConfigPath()) {
+          const int backend = GetPrivateProfileIntA(kName, key, 0, path);
+          if (IsPluginBackend(backend)) return backend;
         }
       }
       return value;
@@ -238,9 +240,10 @@ namespace {
     void WriteOptionInteger(CFile& file, const char* key, int value) {
       if (IsRenderSystemKey(key)) {
         if (const char* path = ConfigPath()) {
-          WritePrivateProfileStringA("RendererDX12", "RENDERSYSTEM", value == BackendDX12 ? "3" : nullptr, path);
+          const char* id = value == BackendDX12 ? "3" : value == BackendOpenGL ? "4" : value == BackendVulkan ? "5" : nullptr;
+          WritePrivateProfileStringA(kName, key, id, path);
         }
-        if (value == BackendDX12) {
+        if (IsPluginBackend(value)) {
           value = 2;
         }
       }
@@ -259,18 +262,17 @@ namespace {
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_host = host;
   SetLogDX12(host->Log);
-  constexpr const char* name = "RendererDX12";
-  if (host->version >= 6 && host->SettingBool(name, "RenderThread")) {
+  if (host->version >= 6 && host->SettingBool(kName, "RenderThread")) {
     SetRenderThreadDX12(true);
-    host->Log("%s: frames are drawn on a render thread", name);
+    host->Log("%s: separate render thread enabled for DirectX 12", kName);
   }
-  return host->Replace(FunctionAddress(&EnumerateRenderBackends), FunctionAddress(&EnumerateRenderBackendsDX12), name) &&
-         host->Replace(FunctionAddress(&EnumerateRenderAdapters), FunctionAddress(&EnumerateRenderAdaptersDX12), name) &&
-         host->Replace(FunctionAddress(&EnumerateDisplayModes), FunctionAddress(&EnumerateDisplayModesDX12), name) &&
-         host->Replace(FunctionAddress(&SelectedRenderAdapter), FunctionAddress(&SelectedRenderAdapterDX12), name) &&
-         host->Replace(ro::Address(&RenderAdapter::Matches), ro::Address(&RenderAdapterDX12::Matches), name) &&
-         host->Replace(ro::Address(&RenderSystemHolder::Initialize), ro::Address(&RenderSystemHolderDX12::Initialize), name) &&
-         host->Replace(ro::Address(&CUIGameSettingsUI::UpdateApplyButton), ro::Address(&GameSettingsUIDX12::UpdateApplyButton), name) &&
-         host->Replace(ro::Address(&CSession::GetOptionInteger), ro::Address(&SessionDX12::GetOptionInteger), name) &&
-         host->Replace(ro::Address(&CSession::WriteOptionInteger), ro::Address(&SessionDX12::WriteOptionInteger), name);
+  return host->Replace(FunctionAddress(&EnumerateRenderBackends), FunctionAddress(&EnumerateRenderBackendsDX12), kName) &&
+         host->Replace(FunctionAddress(&EnumerateRenderAdapters), FunctionAddress(&EnumerateRenderAdaptersDX12), kName) &&
+         host->Replace(FunctionAddress(&EnumerateDisplayModes), FunctionAddress(&EnumerateDisplayModesDX12), kName) &&
+         host->Replace(FunctionAddress(&SelectedRenderAdapter), FunctionAddress(&SelectedRenderAdapterDX12), kName) &&
+         host->Replace(ro::Address(&RenderAdapter::Matches), ro::Address(&RenderAdapterDX12::Matches), kName) &&
+         host->Replace(ro::Address(&RenderSystemHolder::Initialize), ro::Address(&RenderSystemHolderDX12::Initialize), kName) &&
+         host->Replace(ro::Address(&CUIGameSettingsUI::UpdateApplyButton), ro::Address(&GameSettingsUIDX12::UpdateApplyButton), kName) &&
+         host->Replace(ro::Address(&CSession::GetOptionInteger), ro::Address(&SessionDX12::GetOptionInteger), kName) &&
+         host->Replace(ro::Address(&CSession::WriteOptionInteger), ro::Address(&SessionDX12::WriteOptionInteger), kName);
 }

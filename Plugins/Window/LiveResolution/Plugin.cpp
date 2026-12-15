@@ -24,7 +24,7 @@
 //   of that size), then IDirect3DDevice9Ex::ResetEx, as DeviceOwnerDX9::CheckState does after a mode change. On a 9Ex
 //   device every resource survives a reset; the back buffer is re-acquired and the reset's default render states are
 //   replaced by the game's (DeviceStateDX9 re-read, SetInitialStates, UpdateMipmapFiltering, ClipFullscreenCursor).
-// - 3, DirectX 12 (RendererDX12 plugin): RendererDX12_Resize, looked up in RendererDX12.dll so that plugin stays
+// - 3–5, DirectX 12, OpenGL and Vulkan: RendererDX12_Resize, looked up in RendererDX12.dll so that plugin stays
 //   optional.
 // - 1, DirectX 7: DirectDraw has no reset. The size-dependent surfaces (primary, back, depth, capture) are released and
 //   made again by the exe's own DeviceOwnerDX7::CreateSurfaces, after the cooperative level for the new mode; the
@@ -62,6 +62,8 @@ namespace {
   constexpr int kBackendDX7 = 1;
   constexpr int kBackendDX9 = 2;
   constexpr int kBackendDX12 = 3;
+  constexpr int kBackendOpenGL = 4;
+  constexpr int kBackendVulkan = 5;
 
   const RoHostApi* g_host;
   void (GameSettingsUI::CUIGraphicsPage::*g_applySettings)();
@@ -177,7 +179,7 @@ namespace {
     const HMODULE module = GetModuleHandleA("RendererDX12.dll");
     const auto resize = module ? reinterpret_cast<Resize>(GetProcAddress(module, "?RendererDX12_Resize@@YAJPAVCRenderSystemBase@@II_N@Z")) : nullptr;
     if (!resize) {
-      g_host->Log("%s: RendererDX12 1.2.0 or later is needed to resize the DirectX 12 renderer", kName);
+      g_host->Log("%s: RendererDX12_Resize is unavailable", kName);
       return E_NOTIMPL;
     }
     return resize(system, mode.width, mode.height, mode.fullscreen);
@@ -232,7 +234,8 @@ namespace {
       return false;
     }
     const int backend = holder->system->Backend();
-    if (backend != kBackendDX7 && backend != kBackendDX9 && backend != kBackendDX12) {
+    if (backend != kBackendDX7 && backend != kBackendDX9 && backend != kBackendDX12 &&
+        backend != kBackendOpenGL && backend != kBackendVulkan) {
       return false;
     }
     mode = {static_cast<int>(graphics->m_pendingMode.width), static_cast<int>(graphics->m_pendingMode.height), page->m_fullscreen->m_onButton->checked};
@@ -271,6 +274,8 @@ namespace {
       result = ResizeDX9(system, mode);
       break;
     case kBackendDX12:
+    case kBackendOpenGL:
+    case kBackendVulkan:
       result = ResizeDX12(system, mode);
       break;
     case kBackendDX7:

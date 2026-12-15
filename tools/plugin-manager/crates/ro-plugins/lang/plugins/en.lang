@@ -707,9 +707,9 @@ RenderDocCapture.Frames.label=Frames per capture
 RenderDocCapture.Frames.description=Consecutive frames to record per shortcut press. Each frame can use hundreds of megabytes.
 
 # RendererDX12
-RendererDX12.description=Direct3D 12 render system, offered as "DirectX 12" next to the game's DirectX 7 and DirectX 9 backends.
+RendererDX12.description=Adds DirectX 12, OpenGL and Vulkan to Settings > Graphics > Graphics API. If the selected renderer cannot start, the game uses DirectX 9.
 RendererDX12.RenderThread.label=Draw on a separate thread
-RendererDX12.RenderThread.description=Draws each frame on its own thread while the game prepares the next one, for a higher frame rate on busy maps. The picture shows one frame later. Off by default.
+RendererDX12.RenderThread.description=With DirectX 12, draws each frame on a separate thread while the game prepares the next one. This can improve frame rates on busy maps but adds one frame of delay. Off by default.
 
 # RenderLayer
 RenderLayer.description=Base plugin: lets graphics effect plugins work the same way on every renderer. It draws nothing itself.
@@ -1418,7 +1418,7 @@ TextWidthCache.Verify.label=Check against the game (diagnostics)
 TextWidthCache.Verify.description=Also measures every remembered text again the game's way and writes to RoPluginHost.log, every second, how many sizes were compared and how many differed. For testing only: it makes the game slower.
 
 # VSync
-VSync.description=Turns vertical sync on or off, with DirectX 7, DirectX 9 and DirectX 12.
+VSync.description=Turns vertical sync on or off with DirectX 7, DirectX 9, DirectX 12, OpenGL and Vulkan when supported by the driver.
 VSync.Enabled.label=Vertical sync
 VSync.Enabled.description=On, as the game does: each frame waits for the screen's refresh, so the frame rate stops at the monitor's refresh rate. Off: frames are shown as soon as they are drawn, for a higher frame rate and less input lag, but the picture can tear.
 

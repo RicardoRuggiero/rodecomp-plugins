@@ -1,7 +1,7 @@
 name = "VSync"
 category = "Performance"
-version = "1.0.1"
-description = "Turns vertical sync on or off, with DirectX 7, DirectX 9 and DirectX 12."
+version = "1.0.2"
+description = "Turns vertical sync on or off with DirectX 7, DirectX 9, DirectX 12, OpenGL and Vulkan when supported by the driver."
 
 [settings.Enabled]
 type = "bool"

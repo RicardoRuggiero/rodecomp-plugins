@@ -169,7 +169,7 @@ void RendererDX12_MarkGpu(const char* point) {
 }
 
 long RendererDX12_Resize(CRenderSystemBase* renderSystem, unsigned width, unsigned height, bool fullscreen) {
-  if (!renderSystem || renderSystem->Backend() != 3) {
+  if (!renderSystem || !IsPluginBackend(renderSystem->Backend())) {
     return E_INVALIDARG;
   }
   return static_cast<RenderSystemDX12*>(renderSystem)->Resize(width, height, fullscreen);

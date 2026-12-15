@@ -2,7 +2,7 @@
 
 Plugins for the decompiled Ragnarok Online client ([rodecomp](https://github.com/rodecomp/rodecomp)): a plugin
 loader patched into the rebuilt exe, a host DLL that resolves plugin dependencies, an SDK, and plugins such as a
-Direct3D 12 renderer.
+renderer for DirectX 12, OpenGL and Vulkan.
 
 ## Layout
 
@@ -17,6 +17,16 @@ Direct3D 12 renderer.
 | `scripts/build.py` | builds the exe, the host and every plugin into `build/`, and installs them into a client. |
 | `tools/plugin-manager/` | `ro-plugins`: plugin manager for an installed client, a GUI and a CLI (Rust; see its README). |
 | `scripts/semver.py` | semver versions and npm-style ranges for the build (ported to the manager's core crate). |
+
+## Graphics API
+
+Enable `RendererDX12` and choose **Settings > Graphics > Graphics API**. DirectX 12, OpenGL (4.5 core)
+and Vulkan appear alongside DirectX 7 and 9. Applying a different API restarts the client. The game
+uses DirectX 9 if the selected driver cannot start or the plugin is removed. Check `RoPluginHost.log`
+for the API that actually started. The 32-bit client needs a graphics driver with 32-bit support.
+
+`LiveResolution` and `VSync` work with all three plugin renderers. The separate render thread and
+DirectX 12 command-list effects require DirectX 12. For the effects below, select DirectX 9 or 12.
 
 ## Graphics effects
 

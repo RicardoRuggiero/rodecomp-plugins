@@ -1,8 +1,8 @@
 name = "RendererDX12"
 category = "Graphics"
-version = "2.1.3"
-description = "Direct3D 12 render system, offered as \"DirectX 12\" next to the game's DirectX 7 and DirectX 9 backends."
-libs = ["d3d12.lib", "dxgi.lib", "d3dcompiler.lib", "user32.lib", "gdi32.lib", "winmm.lib"]
+version = "2.2.0"
+description = "Adds DirectX 12, OpenGL and Vulkan to Settings > Graphics > Graphics API. If the selected renderer cannot start, the game uses DirectX 9."
+libs = ["d3d12.lib", "dxgi.lib", "d3dcompiler.lib", "opengl32.lib", "user32.lib", "gdi32.lib", "winmm.lib"]
 
 [dependencies]
 OptimizeSwitch = "^2.0.0"
@@ -10,5 +10,5 @@ OptimizeSwitch = "^2.0.0"
 [settings.RenderThread]
 type = "bool"
 label = "Draw on a separate thread"
-description = "Draws each frame on its own thread while the game prepares the next one, for a higher frame rate on busy maps. The picture shows one frame later. Off by default."
+description = "With DirectX 12, draws each frame on a separate thread while the game prepares the next one. This can improve frame rates on busy maps but adds one frame of delay. Off by default."
 default = false

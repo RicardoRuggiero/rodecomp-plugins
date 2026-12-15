@@ -707,9 +707,9 @@ RenderDocCapture.Frames.label=Quadros por captura
 RenderDocCapture.Frames.description=Quadros consecutivos por acionamento do atalho. Cada quadro pode ocupar centenas de megabytes.
 
 # RendererDX12
-RendererDX12.description=Sistema de renderização Direct3D 12, oferecido como "DirectX 12" ao lado dos modos DirectX 7 e DirectX 9 do jogo.
+RendererDX12.description=Adiciona DirectX 12, OpenGL e Vulkan a Configurações > Gráficos > API gráfica. Se o renderizador selecionado não iniciar, o jogo usa DirectX 9.
 RendererDX12.RenderThread.label=Desenhar em uma thread separada
-RendererDX12.RenderThread.description=Desenha cada quadro em sua própria thread enquanto o jogo prepara o próximo, para mais quadros por segundo em mapas movimentados. A imagem aparece um quadro depois. Desativado por padrão.
+RendererDX12.RenderThread.description=Com DirectX 12, desenha cada quadro em uma thread separada enquanto o jogo prepara o próximo. Pode aumentar a taxa de quadros em mapas movimentados, mas adiciona um quadro de atraso. Desativado por padrão.
 
 # RenderLayer
 RenderLayer.description=Plugin base: permite que os plugins de efeitos gráficos funcionem da mesma forma em todos os renderizadores. Não desenha nada por conta própria.
@@ -1418,7 +1418,7 @@ TextWidthCache.Verify.label=Conferir com o jogo (diagnóstico)
 TextWidthCache.Verify.description=Também mede de novo, do jeito do jogo, cada texto lembrado e escreve no RoPluginHost.log, a cada segundo, quantos tamanhos foram comparados e quantos diferiram. Apenas para testes: deixa o jogo mais lento.
 
 # VSync
-VSync.description=Liga ou desliga a sincronização vertical, com DirectX 7, DirectX 9 e DirectX 12.
+VSync.description=Ativa ou desativa a sincronização vertical com DirectX 7, DirectX 9, DirectX 12, OpenGL e Vulkan quando o driver oferece suporte.
 VSync.Enabled.label=Sincronização vertical
 VSync.Enabled.description=Ligada, como no jogo: cada quadro espera a atualização da tela, então a taxa de quadros para na frequência do monitor. Desligada: os quadros aparecem assim que são desenhados, com mais quadros por segundo e menos atraso de entrada, mas a imagem pode apresentar cortes (tearing).
 

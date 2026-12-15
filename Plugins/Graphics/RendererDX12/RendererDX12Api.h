@@ -23,9 +23,8 @@ RENDERERDX12_API DeviceDX12* RendererDX12_Device();
 // Callbacks run in registration order; a null callback or a (callback, user) pair already added returns false.
 RENDERERDX12_API bool RendererDX12_AddFrameCallback(RendererDX12FrameCallback callback, void* user);
 RENDERERDX12_API void RendererDX12_RemoveFrameCallback(RendererDX12FrameCallback callback, void* user);
-// Resizes the running Direct3D 12 render system (`renderSystem`, the game's RenderSystemHolder::system, backend 3) to
-// the window's new client size width x height, in full screen or not. Call it after the window has its new size;
-// the game's renderer must then be given the size with CRenderer::SetSize. E_INVALIDARG when it is not a DX12 system.
+// Resizes this plugin's DirectX 12, OpenGL or Vulkan system to the new client area, in full screen or not.
+// Call after resizing the window, then update the viewport with CRenderer::SetSize. Other systems return E_INVALIDARG.
 class CRenderSystemBase;
 RENDERERDX12_API long RendererDX12_Resize(CRenderSystemBase* renderSystem, unsigned width, unsigned height, bool fullscreen);
 

@@ -321,6 +321,8 @@ void CRendererDX12::DrawQueues(FrameQueuesDX12& queues) {
   this->m_queues = &queues;
   // One lock for the whole pass: each of its thousands of draws then only nests in it instead of taking it.
   const DeviceDX12::Lock pass = this->device->HoldLock();
+  NativeDevice::QueueContext previous;
+  if (auto* native = this->device->Native()) native->BindQueueContext(previous);
   if (this->device->Timing()) {
     const std::size_t sizes[] = {this->m_queues->opaque.size(), this->m_queues->depthSortedAlpha.size(), this->m_queues->alphaTested.size(),
                                  this->m_queues->noDepthAlpha.size(), this->m_queues->alpha.size(), this->m_queues->secondaryAlpha.size(),

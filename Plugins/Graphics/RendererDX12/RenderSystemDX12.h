@@ -9,10 +9,10 @@
 
 #include <memory>
 
-// CRenderSystemDX9 on DeviceDX12: render backend 3 ("DirectX 12" in the game settings).
+// One game-facing render system keeps the same queue, surface and texture semantics across drivers.
 class RenderSystemDX12 : public CRenderSystemBase {
 public:
-  RenderSystemDX12() = default;
+  explicit RenderSystemDX12(int backend) : m_backend(backend) {}
   ~RenderSystemDX12() override;
   std::int32_t Backend() override;
   HRESULT Initialize(HWND window) override;
@@ -37,6 +37,7 @@ public:
 
 private:
   DeviceDX12 m_device;
+  const int m_backend;
   bool m_fullscreen = false;
   std::unique_ptr<CTextureDX12> m_defaultTexture;
   std::shared_ptr<CSurface> m_backBuffer;

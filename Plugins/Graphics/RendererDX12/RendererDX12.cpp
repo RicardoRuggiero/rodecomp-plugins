@@ -532,7 +532,7 @@ bool CRendererDX12::Draw() {
   const bool optimized = OptimizeSwitch_Enabled();
   device->SetOptimized(optimized);
   int choice = 0;
-  if (optimized) this->m_tuner.Frame(RenderThreadDX12(), choice);
+  if (optimized && device->IsDirect3D()) this->m_tuner.Frame(RenderThreadDX12(), choice);
   device->SetEarlySubmit((choice & 2) != 0);
   const bool threaded = (choice & 1) != 0;
   if (threaded != device->Threaded()) {

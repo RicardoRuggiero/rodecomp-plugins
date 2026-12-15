@@ -707,9 +707,9 @@ RenderDocCapture.Frames.label=Fotogramas por captura
 RenderDocCapture.Frames.description=Fotogramas consecutivos por utilização do atalho. Cada fotograma pode ocupar centenas de megabytes.
 
 # RendererDX12
-RendererDX12.description=Sistema de renderização Direct3D 12, oferecido como "DirectX 12" ao lado dos modos DirectX 7 e DirectX 9 do jogo.
+RendererDX12.description=Adiciona DirectX 12, OpenGL e Vulkan a Definições > Gráficos > API gráfica. Se o motor selecionado não arrancar, o jogo usa DirectX 9.
 RendererDX12.RenderThread.label=Desenhar numa thread separada
-RendererDX12.RenderThread.description=Desenha cada fotograma na sua própria thread enquanto o jogo prepara o seguinte, para mais fotogramas por segundo em mapas movimentados. A imagem aparece um fotograma mais tarde. Desativado por predefinição.
+RendererDX12.RenderThread.description=Com DirectX 12, desenha cada fotograma numa thread separada enquanto o jogo prepara o seguinte. Pode aumentar a taxa de fotogramas em mapas movimentados, mas acrescenta um fotograma de atraso. Desativado por predefinição.
 
 # RenderLayer
 RenderLayer.description=Plugin base: permite que os plugins de efeitos gráficos funcionem da mesma forma em todos os renderizadores. Não desenha nada por si só.
@@ -1418,7 +1418,7 @@ TextWidthCache.Verify.label=Verificar com o jogo (diagnóstico)
 TextWidthCache.Verify.description=Também volta a medir, à maneira do jogo, cada texto lembrado e escreve no RoPluginHost.log, a cada segundo, quantos tamanhos foram comparados e quantos diferiram. Apenas para testes: torna o jogo mais lento.
 
 # VSync
-VSync.description=Liga ou desliga a sincronização vertical, com DirectX 7, DirectX 9 e DirectX 12.
+VSync.description=Ativa ou desativa a sincronização vertical com DirectX 7, DirectX 9, DirectX 12, OpenGL e Vulkan quando o controlador o permite.
 VSync.Enabled.label=Sincronização vertical
 VSync.Enabled.description=Ligada, como no jogo: cada fotograma espera pela atualização do ecrã, por isso a taxa de fotogramas fica na frequência do monitor. Desligada: os fotogramas aparecem assim que são desenhados, com mais fotogramas por segundo e menos atraso de entrada, mas a imagem pode apresentar cortes (tearing).
 

@@ -9,6 +9,7 @@
 #include <wrl/client.h>
 
 #include "RendererDX12Api.h"
+#include "NativeDevice.h"
 
 #include <cstdint>
 #include <deque>
@@ -67,6 +68,7 @@ struct GpuResource {
   UINT height = 0;
   UINT srv = UINT(-1);
   UINT rtv = UINT(-1);
+  void* native = nullptr;
 };
 
 // DeviceStateDX9's state block and API, recorded instead of sent to a device: DeviceDX12::Draw turns it into a
@@ -116,7 +118,8 @@ public:
 
   // displayDevice: the GDI display device name of the selected adapter (RenderAdapter::deviceName, "\\.\DISPLAY1");
   // the DXGI adapter driving that output is used, the default adapter when none matches or it cannot run D3D12.
-  HRESULT Initialize(HWND window, UINT width, UINT height, const char* displayDevice);
+  HRESULT Initialize(HWND window, UINT width, UINT height, const char* displayDevice, int backend);
+  bool IsDirect3D() const { return !m_native; }
   void Close();
   // RENDERERDX12_GPUTIME=1: GPU timestamps at named points of the frame; Present logs the average GPU milliseconds
   // between consecutive points every few seconds. Without it, Mark does nothing.
@@ -124,6 +127,7 @@ public:
   // Holds the device lock for a batch of calls: those then nest in it (DeviceLockDX12) instead of taking it each.
   using Lock = std::unique_lock<DeviceLockDX12>;
   Lock HoldLock() { return Lock(m_lock); }
+  NativeDevice* Native() const { return m_native.get(); }
   // Resizes the swap chain, the scene and the depth buffer to width x height (all GPU work is finished first). The
   // window must already have its new size; render-target textures and every other resource are kept.
   HRESULT Resize(UINT width, UINT height);
@@ -273,20 +277,7 @@ private:
   UINT64 PageSize(ID3D12Resource* buffer) const;
   void ForgetInputBindings();
 
-  struct DrawConstants {
-    float targetWidth;
-    float targetHeight;
-    std::uint32_t stage[2][6];
-    std::uint32_t address[2];
-    std::uint32_t coordinate[2];
-    std::uint32_t alphaTest;
-    std::uint32_t alphaFunction;
-    std::uint32_t alphaReference;
-    std::uint32_t fog;
-    std::uint32_t fogColor;
-    std::uint32_t textureFactor;
-  };
-  static_assert(sizeof(DrawConstants) == 24 * 4);
+  HRESULT InitializeDirect3D(const char* displayDevice);
   // What the command list has bound since it was reset or a callback recorded into it (ForgetInputBindings).
   struct GpuTimer {
     static constexpr UINT maxMarks = 16;
@@ -521,6 +512,7 @@ private:
   // while the main thread records the frame. A command list, the upload pages and the descriptor allocators are not
   // thread-safe: every public entry point that touches them holds this. Recursive: they call each other.
   DeviceLockDX12 m_lock;
+  std::unique_ptr<NativeDevice> m_native;
 };
 
 #endif

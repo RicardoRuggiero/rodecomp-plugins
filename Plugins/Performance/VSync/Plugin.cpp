@@ -8,9 +8,7 @@
 //   same parameters, so it survives a mode change.
 // - DirectX 7: DeviceOwnerDX7::Present(wait) calls IDirectDraw7::WaitForVerticalBlank before its Blt when `wait` is
 //   true, which every game frame passes (g_renderer->Present(1)). The detour passes false: the same Blt, no wait.
-// - DirectX 12 (RendererDX12): it has no exe function to hook; when it creates its device it calls this plugin's
-//   export VSync_Off (GetProcAddress, so neither plugin depends on the other) and presents with sync interval 0 and
-//   tearing allowed.
+// - RendererDX12 queries VSync_Off dynamically at startup to choose DXGI, WGL or Vulkan presentation options.
 // d3d.h (DirectX 7) and d3d9.h cannot share a file: DirectX 7 is in VSyncDX7.cpp.
 #include "RoPlugin.h"
 #include "VSyncDX7.h"
@@ -56,7 +54,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     return true;
   }
   g_off = true;
-  host->Log("%s: off for DirectX 7, DirectX 9 and DirectX 12", kName);
+  host->Log("%s: requesting uncapped presentation where supported", kName);
   return ro::Hook(host, &DeviceOwnerDX9::CreateDevice, &DeviceDX9Hook::CreateDeviceDetour, g_createDevice, kName) &&
          InstallVSyncOffDX7(host, kName);
 }

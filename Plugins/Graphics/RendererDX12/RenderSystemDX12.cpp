@@ -12,7 +12,7 @@ RenderSystemDX12::~RenderSystemDX12() {
 }
 
 std::int32_t RenderSystemDX12::Backend() {
-  return 3;
+  return m_backend;
 }
 
 HRESULT RenderSystemDX12::Initialize(HWND window) {
@@ -31,14 +31,15 @@ HRESULT RenderSystemDX12::Initialize(HWND window) {
     height = rectangle.bottom - rectangle.top;
   }
 
-  const HRESULT result = this->m_device.Initialize(window, width, height, g_configuredDeviceName);
+  const HRESULT result = this->m_device.Initialize(window, width, height, g_configuredDeviceName, m_backend);
   if (FAILED(result)) {
     this->m_device.Close();
     return result;
   }
 
   this->TestDevice();
-  SetActiveDeviceDX12(&this->m_device);
+  // The exported descriptor and command-list APIs require a real D3D12 device.
+  if (m_device.IsDirect3D()) SetActiveDeviceDX12(&m_device);
   return S_OK;
 }
 

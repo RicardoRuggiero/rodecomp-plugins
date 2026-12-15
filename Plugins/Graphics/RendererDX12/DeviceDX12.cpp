@@ -27,19 +27,6 @@ namespace {
   constexpr UINT gpuSrvPerFrame = 8192;
   constexpr UINT64 uploadPageSize = 4u << 20;
 
-  // Pipeline key layout (see DeviceDX12::Pipeline).
-  constexpr std::uint32_t keySrcShift = 0;          // 4 bits D3DBLEND
-  constexpr std::uint32_t keyDstShift = 4;          // 4 bits D3DBLEND
-  constexpr std::uint32_t keyOpShift = 8;           // 3 bits D3DBLENDOP
-  constexpr std::uint32_t keyBlend = 1u << 11;
-  constexpr std::uint32_t keyZEnable = 1u << 12;
-  constexpr std::uint32_t keyZWrite = 1u << 13;
-  constexpr std::uint32_t keyZFuncShift = 14;       // 4 bits D3DCMPFUNC
-  constexpr std::uint32_t keyCullShift = 18;        // 2 bits D3DCULL
-  constexpr std::uint32_t keyTopologyShift = 20;    // 2 bits: 0 triangle, 1 line, 2 point
-  constexpr std::uint32_t keyLightmapped = 1u << 22;
-  constexpr std::uint32_t keyTextureTarget = 1u << 24;  // render-target texture: no depth buffer
-
   const char shaderSource[] = R"(
 cbuffer DrawConstants : register(b0) {
   float2 targetSize; uint2 stage0a;
@@ -238,12 +225,7 @@ float4 PSMain(PSIn input) : SV_Target {
   }
 
   D3D12_BLEND ColorBlend(std::uint32_t blend, bool source, bool textureTarget) {
-    // DX9's X8R8G8B8 back buffer reads as opaque. STR effects such as Holy Shield
-    // use SRCALPHA/DESTALPHA for additive light, independent of earlier draws.
-    if (!textureTarget) {
-      if (blend == D3DBLEND_DESTALPHA) return D3D12_BLEND_ONE;
-      if (blend == D3DBLEND_INVDESTALPHA || blend == D3DBLEND_SRCALPHASAT) return D3D12_BLEND_ZERO;
-    }
+    blend = OpaqueBlend(blend, textureTarget);
     switch (blend) {
       case D3DBLEND_BOTHSRCALPHA:
         return source ? D3D12_BLEND_SRC_ALPHA : D3D12_BLEND_INV_SRC_ALPHA;
@@ -571,11 +553,7 @@ namespace {
   }
 }
 
-HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetHeight, const char* displayDevice) {
-  window = windowHandle;
-  width = targetWidth;
-  height = targetHeight;
-
+HRESULT DeviceDX12::InitializeDirect3D(const char* displayDevice) {
   // RENDERERDX12_DEBUG=1: the D3D12 debug layer validates every call and reports why one fails (DebugView, debugger).
   if (char flag[4] = {}; GetEnvironmentVariableA("RENDERERDX12_DEBUG", flag, sizeof(flag)) && flag[0] == '1') {
     ComPtr<ID3D12Debug> debug;
@@ -642,7 +620,6 @@ HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetH
   swapDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
   // Uncapped: sync interval 0. In a window a flip-model swap chain still waits for the compositor unless tearing is
   // allowed (Windows 10 1607+, a driver that supports it); without it the rate is capped at the refresh rate there.
-  m_uncapped = UncappedDX12();
   m_swapChainFlags = 0;
   if (m_uncapped) {
     ComPtr<IDXGIFactory5> factory5;
@@ -713,6 +690,25 @@ HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetH
   const std::uint32_t white = 0xFFFFFFFFu;
   UploadTexture(m_white, &white, 1, 0, 0, 1, 1);
   if (m_lost) return DXGI_ERROR_DEVICE_REMOVED;
+  return S_OK;
+}
+
+HRESULT DeviceDX12::Initialize(HWND windowHandle, UINT targetWidth, UINT targetHeight, const char* displayDevice, int backend) {
+  window = windowHandle;
+  width = targetWidth;
+  height = targetHeight;
+  m_uncapped = UncappedDX12();
+  if (backend == BackendDX12) {
+    const HRESULT result = InitializeDirect3D(displayDevice);
+    if (FAILED(result)) return result;
+  } else {
+    m_native = backend == BackendOpenGL ? CreateOpenGLDevice() : CreateVulkanDevice();
+    if (!m_native) return E_OUTOFMEMORY;
+    const HRESULT result = m_native->Initialize(window, width, height, displayDevice);
+    if (FAILED(result)) return result;
+    m_scene.width = width;
+    m_scene.height = height;
+  }
   Clear(true, true, 0xFF000000u);
 
   // DeviceOwnerDX9::SetInitialStates: the game relies on these instead of the D3D9 defaults.
@@ -764,6 +760,7 @@ void DeviceDX12::Close() {
     if (CheckGpu("signalling shutdown", m_queue->Signal(m_fence.Get(), m_fenceValue))) WaitForFence(m_fenceValue);
   }
 
+  m_native.reset();
   StopWorker();
   m_pendingLists.clear();
   m_textureMap.clear();
@@ -859,6 +856,15 @@ HRESULT DeviceDX12::Resize(UINT targetWidth, UINT targetHeight) {
   }
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return DXGI_ERROR_DEVICE_REMOVED;
+  if (m_native) {
+    if (!targetWidth || !targetHeight) return E_INVALIDARG;
+    const HRESULT result = m_native->Resize(targetWidth, targetHeight);
+    if (SUCCEEDED(result)) {
+      m_scene.width = width = targetWidth;
+      m_scene.height = height = targetHeight;
+    }
+    return result;
+  }
   if (!m_swapChain || targetWidth == 0 || targetHeight == 0) {
     return E_INVALIDARG;
   }
@@ -1590,6 +1596,7 @@ void DeviceDX12::CollectGpuTimes(UINT frame) {
 
 bool DeviceDX12::Flush() {
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
+  if (m_native) return m_native->Flush();
   return Submit() && BeginRecording();
 }
 
@@ -1600,6 +1607,10 @@ HRESULT DeviceDX12::Present() {
     return result;
   }
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
+  if (m_native) {
+    if (HasFrameCallbacksDX12()) RunFrameCallbacksDX12(*this);
+    return m_native->Present(m_uncapped);
+  }
   if (m_lost || !CheckWorker()) {
     return DXGI_ERROR_DEVICE_REMOVED;
   }
@@ -1798,6 +1809,7 @@ void DeviceDX12::Clear(bool color, bool depth, DWORD argb) {
   if (Defer([this, color, depth, argb] { Clear(color, depth, argb); })) return;
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
+  if (m_native) return m_native->Clear(m_target, color, depth, argb);
   BindTarget();
   if (color) {
     GpuResource& target = m_target ? *m_target : m_scene;
@@ -1889,8 +1901,12 @@ void DeviceDX12::Draw(D3DPRIMITIVETYPE type, UINT primitiveCount, const void* ve
     derived.lightmapped = lightmapped;
     DeriveState(derived, target, textureTarget, lightmapped);
   }
-  DrawRaw(topology, count, vertices, vertexCount, stride, indices, derived.key | (topologyType << keyTopologyShift), derived.constants,
-          Bound(0), Bound(1));
+  const auto key = derived.key | (topologyType << keyTopologyShift);
+  if (m_native) {
+    return m_native->Draw(m_target, topology, count, vertices, vertexCount, stride, indices, key, derived.constants,
+                          state.textures[0], state.textures[1]);
+  }
+  DrawRaw(topology, count, vertices, vertexCount, stride, indices, key, derived.constants, Bound(0), Bound(1));
 }
 
 void DeviceDX12::DeriveState(DerivedState& derived, const GpuResource& target, bool textureTarget, bool lightmapped) {
@@ -2060,7 +2076,7 @@ UINT64 DeviceDX12::PageSize(ID3D12Resource* buffer) const {
 void DeviceDX12::RunWorldCallbacks() {
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
-  if (!HasWorldCallbacksDX12()) {
+  if (m_native || !HasWorldCallbacksDX12()) {
     return;
   }
   // The scene is the target: the world was drawn on it, and the interface follows.
@@ -2076,7 +2092,7 @@ void DeviceDX12::RunWorldCallbacks() {
 void DeviceDX12::RunStageCallbacks(unsigned stage) {
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
-  if (!HasStageCallbacksDX12()) {
+  if (m_native || !HasStageCallbacksDX12()) {
     return;
   }
   SetRenderTarget(nullptr);
@@ -2102,7 +2118,7 @@ bool DeviceDX12::RunDrawCallbacks(const void* command) {
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return false;
   // With the render thread, only the queues of a frame: the published state callbacks read belongs to it.
-  if ((m_renderThread && !drawing.active) || !HasDrawCallbacksDX12() || m_target || !DrawWantedDX12(command)) {
+  if (m_native || (m_renderThread && !drawing.active) || !HasDrawCallbacksDX12() || m_target || !DrawWantedDX12(command)) {
     return false;
   }
   // Still bound in the callback's list when the previous command was drawn by a callback and nothing since.
@@ -2173,6 +2189,7 @@ void DeviceDX12::Blit(GpuResource& source, const RECT& from, const RECT& to) {
   if (Defer([this, pointer, from, to] { Blit(*pointer, from, to); })) return;
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
+  if (m_native) return m_native->Blit(source, from, to);
   struct Vertex {
     float x, y, z, rhw;
     DWORD diffuse, specular;
@@ -2229,6 +2246,7 @@ UINT DeviceDX12::AllocateDescriptor(std::vector<UINT>& free, UINT& next, UINT ca
 // hundred when a crowd casts at once, each a new texture on the main thread. The pool keeps a reserve of them, made
 // a few per frame while the game is calm, so a burst takes ready ones instead of creating a thousand at once.
 void DeviceDX12::FillTextureReserve() {
+  if (m_native) return;
   constexpr std::size_t perFrame = 4;
   // Topped up only while the game is calm: not within a second of a frame that took from the pool or released
   // textures (a burst), when a texture creation would only add to an already long frame.
@@ -2255,6 +2273,11 @@ bool DeviceDX12::CreateTexture(UINT textureWidth, UINT textureHeight, bool rende
     return true;
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return false;
+  if (m_native) {
+    output.width = textureWidth;
+    output.height = textureHeight;
+    return m_native->CreateTexture(output, renderTarget);
+  }
   if (&output != &m_scene) {
     // Newest first: a pooled texture keeps its views; its contents are rewritten before use (Commit, render).
     for (auto it = m_texturePool.rbegin(); it != m_texturePool.rend(); ++it) {
@@ -2331,6 +2354,12 @@ void DeviceDX12::ReleaseTexture(GpuResource& texture) {
   if (&texture == m_target) {
     SetRenderTarget(nullptr);
   }
+  if (m_native) {
+    for (auto& bound : state.textures) if (bound == &texture) bound = nullptr;
+    if (texture.native) m_native->ReleaseTexture(texture);
+    texture = {};
+    return;
+  }
   if (m_tableTextures[0] == &texture || m_tableTextures[1] == &texture) {
     m_tableTextures[0] = m_tableTextures[1] = nullptr;
   }
@@ -2352,7 +2381,7 @@ void DeviceDX12::ReleaseTexture(GpuResource& texture) {
 void DeviceDX12::RetireTexture(const void* owner, GpuResource* texture) {
   const auto retire = [this, owner, texture] {
     ReleaseTexture(*texture);
-    if (owner) {
+    if (owner && !m_native) {
       const auto found = m_textureMap.find(owner);
       if (found != m_textureMap.end() && found->second == texture) m_textureMap.erase(found);
     }
@@ -2362,6 +2391,7 @@ void DeviceDX12::RetireTexture(const void* owner, GpuResource* texture) {
 }
 
 void DeviceDX12::MapTexture(const void* owner, GpuResource* texture) {
+  if (m_native) return;  // Only the asynchronous queue needs the owner-to-resource history.
   if (!Defer([this, owner, texture] { m_textureMap[owner] = texture; })) m_textureMap[owner] = texture;
 }
 
@@ -2525,6 +2555,10 @@ void DeviceDX12::UploadTexture(GpuResource& texture, const std::uint32_t* pixels
   }
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
+  if (m_native) {
+    if (texture.native && copyWidth && copyHeight) m_native->UploadTexture(texture, pixels, pitchPixels, x, y, copyWidth, copyHeight);
+    return;
+  }
   if (!texture.resource || copyWidth == 0 || copyHeight == 0) {
     return;
   }
@@ -2555,6 +2589,10 @@ void DeviceDX12::CopyTexture(GpuResource& destination, GpuResource& source) {
   if (Defer([this, to, from] { CopyTexture(*to, *from); })) return;
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return;
+  if (m_native) {
+    if (&destination != &source) m_native->CopyTexture(destination, source);
+    return;
+  }
   if (!destination.resource || !source.resource || &destination == &source) {
     return;
   }
@@ -2583,6 +2621,7 @@ std::vector<std::uint32_t> DeviceDX12::ReadScene() {
   }
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
   if (m_lost) return {};
+  if (m_native) return m_native->ReadScene();
   const UINT rowPitch = (width * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
   D3D12_HEAP_PROPERTIES readbackHeap = HeapProperties(D3D12_HEAP_TYPE_READBACK);
   D3D12_RESOURCE_DESC desc = BufferDesc(UINT64(rowPitch) * height);
@@ -2623,5 +2662,6 @@ void DeviceDX12::WriteScene(const std::uint32_t* pixels) {
     return;
   }
   const std::lock_guard<DeviceLockDX12> lock(m_lock);
+  if (m_native) return m_native->WriteScene(pixels);
   UploadTexture(m_scene, pixels, width, 0, 0, width, height);
 }
