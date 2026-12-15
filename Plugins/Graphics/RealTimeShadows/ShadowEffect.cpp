@@ -8,12 +8,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string>
 
 namespace enhanced {
   namespace {
     using namespace reshade::api;
 
-    constexpr unsigned kMapSize = 2048;
+    // The depth map's side, from ShadowQuality (SetShadowQuality).
+    unsigned kMapSize = 2048;
+    // Defines put before kSource for Medium and Low; empty for High, which compiles kSource as it is.
+    std::string g_defines;
+    std::string g_source;
     // The depth map holds casters this far before and behind the focus along the light: taller than any map.
     constexpr float kDepthRange = 4000.0f;
 
@@ -21,6 +26,12 @@ namespace enhanced {
     // one), Receive (full screen) and Sprites. Clip-space positions land on the same pixels on every device
     // (RenderLayerApi.h), so nothing here shifts by half a pixel.
     const char kSource[] = R"(
+#ifndef SHADOW_BLOCKERS
+#define SHADOW_BLOCKERS 12
+#define SHADOW_TAPS 24
+#define SPRITE_TAPS 8
+#define SPRITE_RADIUS 2.5
+#endif
 uniform float4 LightX;   // world -> map clip x
 uniform float4 LightY;   // world -> map clip y
 uniform float4 LightZ;   // world -> map depth 0..1
@@ -129,8 +140,8 @@ float4 PSReceive(float4 pixelPosition : SV_Position, float2 uv : TEXCOORD0) : SV
   // Filter the blocker decision, not raw depths: interpolating across a silhouette would invent
   // a caster between the feet and the ground. A moving texel now changes the penumbra gradually.
   float blockers = 0.0, separation = 0.0;
-  for (int i = 0; i < 12; ++i) {
-    float2 sampleUV = light.xy + Disc(i, 12.0) * Map.z;
+  for (int i = 0; i < SHADOW_BLOCKERS; ++i) {
+    float2 sampleUV = light.xy + Disc(i, SHADOW_BLOCKERS) * Map.z;
     float2 grid = sampleUV / Map.x - 0.5;
     float2 f = frac(grid);
     float2 base = (floor(grid) + 0.5) * Map.x;
@@ -150,8 +161,8 @@ float4 PSReceive(float4 pixelPosition : SV_Position, float2 uv : TEXCOORD0) : SV
   // shadow's outer edge fades in instead of starting where the search first meets it.
   radius = lerp(Map.x, radius, saturate(blockers / 4.0));
   float lit = 0.0;
-  for (int j = 0; j < 24; ++j) lit += Lit(light.xy + Disc(j, 24.0) * radius, light.xy, reference, slope);
-  float shadow = 1.0 - lit / 24.0;
+  for (int j = 0; j < SHADOW_TAPS; ++j) lit += Lit(light.xy + Disc(j, SHADOW_TAPS) * radius, light.xy, reference, slope);
+  float shadow = 1.0 - lit / SHADOW_TAPS;
   // Edge-on faces cover less than a texel and their depth slope changes sign at grazing incidence.
   // Fade the unreliable comparison into partial shade there. Shade.w converts depth to UV units.
   float3 plane = cross(dx, dy);
@@ -191,8 +202,8 @@ float4 PSSprite(float4 pixel : SV_Position, float2 uv : TEXCOORD0, float3 light 
   if (tex2D(Sprite, uv).a < 0.5) discard;
   float reference = light.z - 3.0 * Map.y;
   float lit = 0.0;
-  for (int i = 0; i < 8; ++i) lit += Lit(light.xy + Disc(i, 8.0) * 2.5 * Map.x, light.xy, reference, float2(0.0, 0.0));
-  float shadow = 1.0 - lit / 8.0;
+  for (int i = 0; i < SPRITE_TAPS; ++i) lit += Lit(light.xy + Disc(i, SPRITE_TAPS) * SPRITE_RADIUS * Map.x, light.xy, reference, float2(0.0, 0.0));
+  float shadow = 1.0 - lit / SPRITE_TAPS;
   float2 edge = min(light.xy, 1.0 - light.xy);
   shadow *= saturate(min(edge.x, edge.y) * 24.0) * step(light.z, 1.0);
   return float4(lerp(float3(1.0, 1.0, 1.0), Shade.rgb, shadow * Decode.z), 1.0);
@@ -313,7 +324,7 @@ technique Sprites {
 
     bool Create(const RenderLayerFrame& frame, Program& out, const char* technique, const input_element* inputs, unsigned count) {
       std::string errors;
-      out.program = RenderLayer_CreateProgram(frame.device, frame.format, kSource, inputs, count, errors, technique);
+      out.program = RenderLayer_CreateProgram(frame.device, frame.format, g_source.c_str(), inputs, count, errors, technique);
       if (!out.program) {
         g_host->Log("%s: shadow shader %s: %s", kName, technique, errors.c_str());
         return false;
@@ -471,7 +482,7 @@ technique Sprites {
       r[kMap][0] = texelUv;
       r[kMap][1] = bias;
       // The widest penumbra: 5 world units, and no more texels than the filter's samples cover without gaps.
-      r[kMap][2] = std::min(5.0f / (2.0f * view.radius), 7.0f * texelUv);
+      r[kMap][2] = std::min(5.0f / (2.0f * view.radius), 7.0f * 2048.0f / kMapSize * texelUv);
       r[kMap][3] = 6.0f * bias / texelUv;  // a slope steeper than this is an edge between two surfaces, not a plane
       r[kShade][0] = 0.26f, r[kShade][1] = 0.30f, r[kShade][2] = 0.42f;  // the sky's light is left in the shade: cool, not black
       r[kShade][3] = kDepthRange / view.radius;
@@ -526,7 +537,7 @@ technique Sprites {
       return GetEnvironmentVariableA("REALTIMESHADOWS_CHECK", value, sizeof(value)) > 0 && value[0] == '1';
     }();
     constexpr unsigned kCheckEvery = 60, kCheckDelay = 8;
-    constexpr unsigned kMapBytes = kMapSize * kMapSize * 4;
+    unsigned MapBytes() { return kMapSize * kMapSize * 4; }
 
     resource TargetResource(const RenderLayerFrame& frame, RenderLayerTarget* target) {
       return frame.device->get_resource_from_view(RenderLayer_TargetTexture(frame, target));
@@ -544,13 +555,13 @@ technique Sprites {
     void CheckReadback(device* device) {
       if (g_state.pendingFrames > 0 && --g_state.pendingFrames == 0) {
         void* data = nullptr;
-        if (device->map_buffer_region(g_state.readback, 0, 2ull * kMapBytes, map_access::read_only, &data)) {
+        if (device->map_buffer_region(g_state.readback, 0, 2ull * MapBytes(), map_access::read_only, &data)) {
           const auto* bytes = static_cast<const unsigned char*>(data);
           ++g_state.checks;
-          if (std::memcmp(bytes, bytes + kMapBytes, kMapBytes) != 0) {
+          if (std::memcmp(bytes, bytes + MapBytes(), MapBytes()) != 0) {
             ++g_state.mismatches;
             unsigned differing = 0;
-            for (unsigned i = 0; i < kMapBytes; i += 4) differing += std::memcmp(bytes + i, bytes + kMapBytes + i, 4) != 0;
+            for (unsigned i = 0; i < MapBytes(); i += 4) differing += std::memcmp(bytes + i, bytes + MapBytes() + i, 4) != 0;
             g_host->Log("%s: check: kept casters differ from the redrawn map in %u texels", kName, differing);
           }
           device->unmap_buffer_region(g_state.readback);
@@ -568,7 +579,7 @@ technique Sprites {
     bool CreateCheck(device* device) {
       if (g_state.readback != 0) return true;
       g_state.verifyMap = RenderLayer_CreateTarget(device, kMapSize, kMapSize, format::r32_float, true);
-      const resource_desc desc(2ull * kMapBytes, memory_heap::readback, resource_usage::copy_dest);
+      const resource_desc desc(2ull * MapBytes(), memory_heap::readback, resource_usage::copy_dest);
       if (!g_state.verifyMap || !device->create_resource(desc, nullptr, resource_usage::copy_dest, &g_state.readback)) {
         g_host->Log("%s: check: its readback could not be created", kName);
         return false;
@@ -636,7 +647,7 @@ technique Sprites {
           DrawBatches(frame, g_state.verifyMap, casters.movingBatches, casters.moving.data(), static_cast<unsigned>(casters.moving.size()),
                       kCutoutClamp);
           CopyToReadback(frame, g_state.map, 0);
-          CopyToReadback(frame, g_state.verifyMap, kMapBytes);
+          CopyToReadback(frame, g_state.verifyMap, MapBytes());
           g_state.pendingFrames = kCheckDelay;
         }
       }
@@ -724,8 +735,21 @@ technique Sprites {
     }
   }
 
+  void SetShadowQuality(int quality) {
+    // Medium and Low: a 1024 map (each texel twice as wide, the same world size) and fewer samples. The penumbra's
+    // widest radius and the sprites' filter keep their size in world units.
+    static const char* const kDefines[3] = {
+      "",
+      "#define SHADOW_BLOCKERS 8\n#define SHADOW_TAPS 12\n#define SPRITE_TAPS 6\n#define SPRITE_RADIUS 1.25\n",
+      "#define SHADOW_BLOCKERS 6\n#define SHADOW_TAPS 8\n#define SPRITE_TAPS 4\n#define SPRITE_RADIUS 1.25\n",
+    };
+    quality = std::clamp(quality, 0, 2);
+    kMapSize = quality == 0 ? 2048 : 1024;
+    g_source = std::string(kDefines[quality]) + kSource;
+  }
+
   void PrepareShadowEffect() {
-    for (const char* technique : {"Casters", "Receive", "Sprites"}) RenderLayer_PrepareProgram(kSource, technique);
+    for (const char* technique : {"Casters", "Receive", "Sprites"}) RenderLayer_PrepareProgram(g_source.c_str(), technique);
   }
 
   void ReleaseShadowEffect(device* device) {

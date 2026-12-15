@@ -1,6 +1,6 @@
 name = "RealTimeShadows"
 category = "Graphics"
-version = "3.0.2"
+version = "3.1.0"
 description = "Replaces the game's shadows with soft shadows from terrain, buildings, trees and characters on DirectX 9 and 12. Uses the map's light or follows the sun and moon with DayNightCycle. On by default when enabled."
 
 [dependencies]
@@ -28,6 +28,17 @@ default = 0.3
 min = 0.0
 max = 2.0
 step = 0.1
+
+[settings.ShadowQuality]
+type = "enum"
+label = "Shadow quality"
+description = "How finely shadows are drawn. Lower is faster, with slightly coarser and noisier shadow edges. Low by default, for speed."
+values = ["High", "Medium", "Low"]
+default = "Low"
+[settings.ShadowQuality.choices]
+High = { label = "High", description = "The sharpest and smoothest shadow edges." }
+Medium = { label = "Medium", description = "Faster: shadow edges are a little coarser." }
+Low = { label = "Low", description = "Fastest: shadow edges are coarser and slightly grainy." }
 
 [settings.Verify]
 type = "bool"

@@ -79,6 +79,8 @@ namespace enhanced {
   // Destroys what the passes created on `device`.
   void ReleaseShadowEffect(reshade::api::device* device);
   // Has RenderLayer compile the passes' shaders ahead of their first draw (plugin start).
+  // ShadowQuality: 0 High (as before), 1 Medium, 2 Low. Before PrepareShadowEffect.
+  void SetShadowQuality(int quality);
   void PrepareShadowEffect();
 }
 

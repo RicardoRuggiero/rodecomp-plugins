@@ -3,6 +3,9 @@
 #include "RoPlugin.h"
 #include "GraphicsCoreApi.h"
 #include "Shadows.h"
+#include "ShadowEffect.h"
+
+#include <cstring>
 
 namespace enhanced {
   const RoHostApi* g_host;
@@ -21,6 +24,8 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   }
   g_softness = static_cast<float>(host->SettingFloat(kName, "ShadowSoftness"));
   g_verify = host->SettingBool(kName, "Verify");
-  host->Log("%s: opacity %.2f, softness %.2f%s", kName, g_opacity, g_softness, g_verify ? ", verifying sprite cards" : "");
+  const char* quality = host->SettingString(kName, "ShadowQuality");
+  SetShadowQuality(std::strcmp(quality, "Low") == 0 ? 2 : std::strcmp(quality, "Medium") == 0 ? 1 : 0);
+  host->Log("%s: opacity %.2f, softness %.2f, quality %s%s", kName, g_opacity, g_softness, quality, g_verify ? ", verifying sprite cards" : "");
   return InstallShadows(host) && GraphicsCore_RegisterShadows({BeginShadowFrame, OnShadowSubmit, FinishShadowFrame, ForgetShadowWorld});
 }
