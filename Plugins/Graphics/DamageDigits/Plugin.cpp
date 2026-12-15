@@ -1,4 +1,4 @@
-// CMsgEffect::Render preserves damage motion. HP and SP follow the actor in separate screen-space rows.
+// CMsgEffect::Render preserves native movement. SP uses a separate row above the HP trajectory.
 // Prism uses native indexed sprites. The impact skins bake the font, gradient, bevel and extrusion once;
 // size, spacing and the optional impact pulse affect only the submitted quad. TextureCache::Clear releases
 // our unnamed RGBA atlases before the renderer is destroyed.
@@ -8,7 +8,6 @@
 #include "Client/Mode/GameModeEnums.h"
 #include "Client/Session/Session.h"
 #include "Contents/Actors/ActorEnums.h"
-#include "Contents/Actors/GameActor.h"
 #include "Contents/Effects/Core/MsgEffect.h"
 #include "Render/Primitives/RenderPrimitive.h"
 #include "Render/Primitives/SpriteQuad.h"
@@ -142,13 +141,10 @@ namespace {
   }
   static_assert(Recovery(0xFF00FF00) == Heal && Recovery(0x800000FF) == Sp && Recovery(0xFFFF00FF) == Count);
 
-  // Each recovery can start at a different time. Keep both full quad bounds on opposite sides
-  // of a shared baseline, including the impact pulse. Native alpha falls from 250 to 10.
-  float RecoveryRow(float origin, bool sp, float restHeight, float height, unsigned alpha) {
-    constexpr float travel = 12.f, gap = 4.f;
-    const float rise = (250.f - std::min(alpha,250u)) * (travel / 240.f);
-    const float top = origin - restHeight*.5f - rise;
-    return std::round(sp ? top - travel - gap - height*.5f : top + height*.5f);
+  // Translate the entire SP trajectory by a constant for this camera, never derive movement from alpha.
+  // Reserve the HP path even when HP is about to expire as SP appears. Both use the same style.
+  float SpRowOffset(float travel, float restHeight, float peakScale) {
+    return std::abs(travel) + restHeight*peakScale + 4.f;
   }
 
   constexpr unsigned RecoveryAlpha(unsigned alpha) {
@@ -178,22 +174,28 @@ namespace {
       float x, y, depth;
       const bool recovery = kind == Heal || kind == Sp;
       const auto* matrix = reinterpret_cast<const float*>(argument);
-      if (recovery) {
-        if (!m_owner) return;
-        auto anchor = m_owner->placement.position;
-        anchor.y -= 12.f; // AM_SETPOS2 origin, without the per-effect world-space drift.
-        g_renderer->ProjectViewport(&anchor.x,matrix,&x,&y,&depth);
-      } else {
-        g_renderer->ProjectViewport(&placement.position.x,matrix,&x,&y,&depth);
-      }
+      g_renderer->ProjectViewport(&placement.position.x,matrix,&x,&y,&depth);
       const float distance = g_renderer->ScaleDistance(depth);
+      if (kind == Sp) {
+        // CMsgEffect::OnProcess moves recovery by 0.18 world units per frame for 120 frames.
+        auto point = placement.position;
+        float unusedX, startY, endY, startDepth, endDepth;
+        point.y = m_baseY;
+        g_renderer->ProjectViewport(&point.x,matrix,&unusedX,&startY,&startDepth);
+        point.y -= .18f*120.f;
+        g_renderer->ProjectViewport(&point.x,matrix,&unusedX,&endY,&endDepth);
+        const float maxScale = g_renderer->ScaleDistance(std::max(startDepth,endDepth));
+        const bool prism = skin.style == Prism;
+        const float restHeight = prism ? digits::Height*.2f*maxScale*g_scale
+                                       : Height*.078125f*1.35f*std::max(maxScale,1.65f)*g_scale;
+        y -= SpRowOffset(endY-startY,restHeight,prism ? 5.f : 1.f+g_pop);
+      }
       const unsigned alpha = render.colorChannels.alpha;
       const float offset = static_cast<int>(render.spriteOffsetX) * g_spacing;
       if (skin.style == Prism) {
         const float scale = distance*g_scale;
         if (recovery) {
-          const float height = digits::Height*.2f*scale;
-          y = RecoveryRow(y,kind == Sp,height,height*render.scale,alpha);
+          y = std::round(y);
           x = std::round(x + offset*scale*render.scale);
         }
         DrawPrism(skin,x,y,scale,recovery ? 0.f : offset,index,recovery);
@@ -217,7 +219,7 @@ namespace {
         const float unit = size * .078125f;
         if (recovery) {
           x = std::round(x);
-          y = RecoveryRow(y,kind == Sp,Height*.078125f*scale*rest,Height*unit,alpha);
+          y = std::round(y);
         }
         if (x + Width/2*unit < 0 || x - Width/2*unit > g_renderer->viewport.width ||
             y + Height/2*unit < 0 || y - Height/2*unit > g_renderer->viewport.height) return;
