@@ -237,7 +237,13 @@ float4 PSMain(PSIn input) : SV_Target {
     return result;
   }
 
-  D3D12_BLEND ColorBlend(std::uint32_t blend, bool source) {
+  D3D12_BLEND ColorBlend(std::uint32_t blend, bool source, bool textureTarget) {
+    // DX9's X8R8G8B8 back buffer reads as opaque. STR effects such as Holy Shield
+    // use SRCALPHA/DESTALPHA for additive light, independent of earlier draws.
+    if (!textureTarget) {
+      if (blend == D3DBLEND_DESTALPHA) return D3D12_BLEND_ONE;
+      if (blend == D3DBLEND_INVDESTALPHA || blend == D3DBLEND_SRCALPHASAT) return D3D12_BLEND_ZERO;
+    }
     switch (blend) {
       case D3DBLEND_BOTHSRCALPHA:
         return source ? D3D12_BLEND_SRC_ALPHA : D3D12_BLEND_INV_SRC_ALPHA;
@@ -965,14 +971,15 @@ ID3D12PipelineState* DeviceDX12::Pipeline(std::uint32_t key) {
   desc.PS = {m_pixelShader->GetBufferPointer(), m_pixelShader->GetBufferSize()};
   desc.InputLayout = {elements, lightmapped ? 5u : 4u};
 
+  const bool textureTarget = (key & keyTextureTarget) != 0;
   D3D12_RENDER_TARGET_BLEND_DESC& blend = desc.BlendState.RenderTarget[0];
   blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
   blend.LogicOp = D3D12_LOGIC_OP_NOOP;
   if (key & keyBlend) {
     const std::uint32_t op = (key >> keyOpShift) & 7;
     blend.BlendEnable = TRUE;
-    blend.SrcBlend = ColorBlend((key >> keySrcShift) & 15, true);
-    blend.DestBlend = ColorBlend((key >> keyDstShift) & 15, false);
+    blend.SrcBlend = ColorBlend((key >> keySrcShift) & 15, true, textureTarget);
+    blend.DestBlend = ColorBlend((key >> keyDstShift) & 15, false, textureTarget);
     blend.BlendOp = op ? static_cast<D3D12_BLEND_OP>(op) : D3D12_BLEND_OP_ADD;
     blend.SrcBlendAlpha = AlphaBlend(blend.SrcBlend);
     blend.DestBlendAlpha = AlphaBlend(blend.DestBlend);
@@ -998,7 +1005,6 @@ ID3D12PipelineState* DeviceDX12::Pipeline(std::uint32_t key) {
   }
   desc.RasterizerState.DepthClipEnable = TRUE;
 
-  const bool textureTarget = (key & keyTextureTarget) != 0;
   if (!textureTarget && (key & keyZEnable)) {
     const std::uint32_t func = (key >> keyZFuncShift) & 15;
     desc.DepthStencilState.DepthEnable = TRUE;
