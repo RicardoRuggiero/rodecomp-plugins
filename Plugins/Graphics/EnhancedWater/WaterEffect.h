@@ -46,6 +46,8 @@ namespace enhanced {
   bool WaterEffectFailed();
   // Destroys what the pass created on `device`.
   void ReleaseWaterEffect(reshade::api::device* device);
+  // Has RenderLayer compile the pass's shaders ahead of its first draw (plugin start).
+  void PrepareWaterEffect();
 }
 
 #endif

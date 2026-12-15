@@ -576,6 +576,10 @@ technique Sprites {
     }
   }
 
+  void PrepareShadowEffect() {
+    for (const char* technique : {"Casters", "Receive", "Sprites"}) RenderLayer_PrepareProgram(kSource, technique);
+  }
+
   void ReleaseShadowEffect(device* device) {
     if (!device || device != g_state.owner) return;
     RenderLayer_DestroyBuffer(device, g_state.fixed);

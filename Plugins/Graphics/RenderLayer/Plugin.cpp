@@ -10,6 +10,7 @@
 // - Another renderer (Direct3D 11, OpenGL, Vulkan: reshade::api has an implementation for each) is attached the
 //   same way once a plugin provides that renderer: a Layer<Api>.cpp and its ThirdParty/reshade sources in plugin.toml.
 //   DirectX 7 has no shaders and no reshade::api implementation.
+// - Shader compiles: ShaderCache.cpp (bytecode cache, programs prepared on a worker once the renderer is created).
 #include "RoPlugin.h"
 
 #include "Layer.h"
@@ -35,7 +36,10 @@ namespace {
         g_host->Log("%s: %s", kName,
                     g_dx12Registered ? "registered with RendererDX12" : "DirectX 12 needs RendererDX12 1.6.0's world stage, not found");
       }
-      return (this->*g_createRenderer)();
+      CRenderer* renderer = (this->*g_createRenderer)();
+      if (renderlayer::Active())
+        renderlayer::WarmFor(g_backend == RENDER_BACKEND_DX9 ? reshade::api::device_api::d3d9 : reshade::api::device_api::d3d12);
+      return renderer;
     }
   };
 }
@@ -46,6 +50,6 @@ bool renderlayer::Active() {
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_host = host;
-  return renderlayer::InstallLayerDX9(host) &&
+  return renderlayer::InstallShaderCache(host) && renderlayer::InstallLayerDX9(host) &&
          ro::Hook(host, &RenderSystemHolder::CreateRenderer, &HolderHook::CreateRendererDetour, g_createRenderer, kName);
 }

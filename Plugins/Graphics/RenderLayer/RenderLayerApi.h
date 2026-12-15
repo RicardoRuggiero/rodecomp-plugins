@@ -1,4 +1,4 @@
-// RenderLayer's API for dependent plugins ([dependencies] RenderLayer = "^0.4.0"): one graphics interface for effects,
+// RenderLayer's API for dependent plugins ([dependencies] RenderLayer = "^0.6.0"): one graphics interface for effects,
 // the same on every renderer. An effect is ReShade FX source plus a few calls here; it names no graphics API.
 // RenderLayer runs it natively on the renderer in use (ReShade's reshade::api implementation for that API) and
 // compiles its shaders for that device. Each renderer is attached by one Layer<Api>.cpp here; effects need no change
@@ -140,6 +140,12 @@ RENDERLAYER_API RenderLayerProgram* RenderLayer_CreateProgram(reshade::api::devi
                                                               const char* source, const reshade::api::input_element* inputs,
                                                               unsigned inputCount, std::string& errors, const char* technique = nullptr);
 RENDERLAYER_API void RenderLayer_DestroyProgram(RenderLayerProgram* program);
+// (0.6.0) Names a program the effect will create (the same `source` and `technique` it will pass to
+// RenderLayer_CreateProgram), from RoPlugin_Init on: once the renderer is created its shaders are compiled on a
+// worker thread, so creating the program in a frame does not compile there. Compiled shaders are also kept on disk
+// (plugins\RenderLayer.shadercache) for the next start. The program and its shaders are the same either way.
+// `source` is copied. Nothing happens with /optimize off.
+RENDERLAYER_API void RenderLayer_PrepareProgram(const char* source, const char* technique = nullptr);
 // The program's uniforms are one block of RenderLayer_UniformSize bytes: RenderLayer_Uniform gives where the uniform
 // `name` starts in it (-1 when there is none). The layout differs between devices: always ask.
 RENDERLAYER_API unsigned RenderLayer_UniformSize(const RenderLayerProgram* program);

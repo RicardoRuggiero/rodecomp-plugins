@@ -599,6 +599,7 @@ namespace enhanced {
   }
 
   bool InstallShadows(const RoHostApi* host) {
+    PrepareShadowEffect();
     return ro::Hook(host, &CGndRes::Lightmap, &GroundResourceHook::LightmapDetour, g_lightmap, kName) &&
            ro::Hook(host, &CRenderObject::DrawQuad, &RenderObjectHook::DrawQuadDetour, g_drawQuad, kName) &&
            ro::Hook(host, &CRenderObject::DrawShadow, &RenderObjectHook::DrawShadowDetour, g_objectShadow, kName) &&

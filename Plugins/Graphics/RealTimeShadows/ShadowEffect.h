@@ -78,6 +78,8 @@ namespace enhanced {
   void DrawSpriteShadows(const RenderLayerFrame& frame, const ShadowView& view, const ShadowCasters& casters);
   // Destroys what the passes created on `device`.
   void ReleaseShadowEffect(reshade::api::device* device);
+  // Has RenderLayer compile the passes' shaders ahead of their first draw (plugin start).
+  void PrepareShadowEffect();
 }
 
 #endif

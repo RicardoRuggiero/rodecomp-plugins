@@ -36,6 +36,8 @@ namespace litwindows {
   void DrawWindows(const RenderLayerFrame& frame, const WindowFrame& windows);
   void DrawFireflies(const RenderLayerFrame& frame, void*);
   void ReleaseWindows(reshade::api::device* device);
+  // Has RenderLayer compile the window shaders ahead of the first frame with windows in view (plugin start).
+  void PrepareWindows();
 
   enhanced::WindowTargets Targets(const RenderLayerFrame& frame);
 }

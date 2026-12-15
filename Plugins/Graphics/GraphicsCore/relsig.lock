@@ -130,7 +130,7 @@
 ?Unlock@CRes@@QAEIXZ 99c2d17fceb46550
 ?Update@UIWindow@@UAE_NH@Z a6006f1e226892f3
 ?VisitChildren@UIWindow@@UAEXXZ 3df36258f54d5b76
-# source 0025fb09b423d8dc
+# source fd80c75e527f321f
 @ ??$?0$$QAH$$Z$$V@?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@QAE@Upiecewise_construct_t@1@V?$tuple@$$QAH@1@V?$tuple@$$V@1@@Z 602195c71cb1e9ee
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -916,7 +916,7 @@
 @ ?HasGrayProvider@enhanced@@YA_NXZ baa8bb3dbf49079d
 @ ?HasWindowLighting@enhanced@@YA_NXZ e395f2fc4ba85fc6
 @ ?InstallPanel@enhanced@@YA_NPBURoHostApi@@@Z 0e46b4ae02f548c6
-@ ?InstallPostEffect@enhanced@@YA_NXZ d803d83339f0ee9c
+@ ?InstallPostEffect@enhanced@@YA_NXZ 2f2d098f4784d831
 @ ?InstallWorldFrame@enhanced@@YA_NPBURoHostApi@@@Z 649e732a906ba5a0
 @ ?InstallWorldSubmit@enhanced@@YA_NPBURoHostApi@@@Z a3a2ae25be66cd96
 @ ?Invert@PlaneProjection@enhanced@@QBE_NAAU12@@Z ca34d4e421ed0349

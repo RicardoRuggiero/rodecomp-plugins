@@ -282,6 +282,7 @@ namespace enhanced {
     LARGE_INTEGER frequency;
     if (!QueryPerformanceFrequency(&frequency)) return false;
     g_secondsPerCount = 1.0 / frequency.QuadPart;
+    PrepareWaterEffect();
     return ro::HookVirtual<&GroundGeometry::UpdateWater>(host, &GroundHook::UpdateDetour, g_update, kName) &&
            ro::Hook(host, &GroundGeometry::DrawWaterCell, &GroundHook::DrawDetour, g_draw, kName) &&
            RenderLayer_AddPublishCallback(&Publish, nullptr) && RenderLayer_AddDrawCallback(&DrawQuad, nullptr, &IsQuad) &&

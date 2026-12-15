@@ -444,6 +444,7 @@ namespace litwindows {
     duskDelay = static_cast<float>(g_host->SettingFloat(kName, "DuskDelay"));
     flicker = static_cast<float>(g_host->SettingFloat(kName, "Flicker"));
     g_host->Log("%s: chance %.0f%%, brightness %.1f, dusk delay %.1f, flicker %.1f", kName, chance * 100.f, brightness, duskDelay, flicker);
+    PrepareWindows();
     if (flies && !RenderLayer_AddWorldCallback(DrawFireflies, nullptr)) return false;
     if (!RenderLayer_AddStageCallback(Stage, nullptr)) {
       if (flies) RenderLayer_RemoveWorldCallback(DrawFireflies, nullptr);

@@ -272,6 +272,10 @@ technique Water {
     return RenderLayer_Draw(frame, quad, 4, sizeof(WaterVertex));
   }
 
+  void PrepareWaterEffect() {
+    RenderLayer_PrepareProgram(kSource);
+  }
+
   bool WaterEffectFailed() {
     return g_state.failed;
   }

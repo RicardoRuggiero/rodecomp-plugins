@@ -5,6 +5,10 @@
 
 #include "RenderLayerApi.h"
 
+#include <effect_codegen.hpp>
+
+#include <memory>
+
 struct RoHostApi;
 
 // An effect's render target (RenderLayer_CreateTarget).
@@ -87,6 +91,16 @@ namespace renderlayer {
   bool Active();
   // RenderLayer_RequestDepth was called since the last frame's world (LayerDX9 reads and resets it).
   bool TakeDepthRequest();
+
+  // Program.cpp: `source` preprocessed (with RenderLayer's macros for `api`) and parsed by the code generator for
+  // `api`; null with the messages in `errors`. The technique RenderLayer_CreateProgram builds from it.
+  std::unique_ptr<reshadefx::codegen> Generate(reshade::api::device_api api, const char* source, std::string& errors);
+  const reshadefx::technique* ChooseTechnique(const reshadefx::effect_module& module, const char* technique);
+
+  // ShaderCache.cpp: hooks D3DCompile for RenderLayer's own calls (bytecode cache) and warms prepared programs.
+  bool InstallShaderCache(const RoHostApi* host);
+  // The renderer in use is now known: prepared programs are compiled for it on the worker.
+  void WarmFor(reshade::api::device_api api);
 
   // LayerDX9.cpp: hooks the game's Direct3D 9 renderer.
   bool InstallLayerDX9(const RoHostApi* host);

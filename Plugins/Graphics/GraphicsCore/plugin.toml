@@ -1,11 +1,11 @@
 name = "GraphicsCore"
 category = "Graphics"
 conflicts = ["EnhancedGraphics"]
-version = "1.0.1"
+version = "1.0.2"
 description = "Shared rendering and the /graphics panel for visual effects on DirectX 9 and 12. On its own it leaves the picture unchanged."
 
 [dependencies]
-RenderLayer = "^0.5.0"
+RenderLayer = "^0.6.0"
 
 [vendor]
 includes = ["ThirdParty/reshade/include"]

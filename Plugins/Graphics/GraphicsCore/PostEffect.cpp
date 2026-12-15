@@ -539,6 +539,10 @@ technique Post {
   }
 
   bool InstallPostEffect() {
+    // Whether LitWindows registers (HasWindowLighting) is only known once it has loaded, after this plugin: both
+    // sources are prepared; the one not used costs a compile on RenderLayer's worker.
+    RenderLayer_PrepareProgram(kSource);
+    RenderLayer_PrepareProgram(std::strchr(kSource, '\n'));
     return RenderLayer_AddPublishCallback(&Publish, nullptr) && RenderLayer_AddWorldCallback(&World, nullptr) &&
            RenderLayer_AddReleaseCallback(&Release, nullptr);
   }

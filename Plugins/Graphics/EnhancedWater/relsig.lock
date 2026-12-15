@@ -2,7 +2,7 @@
 # relsig-id v2-msvc14.29.30133-968a3e817ad4
 ?DrawWaterCell@GroundGeometry@@QAEXHHAAUGroundCell@@PBM1@Z 7c8324fe95608971
 ?UpdateWater@GroundGeometry@@UAEXXZ 622407639190e64c
-# source 0bc3a5e838594b89
+# source b5387ee58d924574
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
 @ ??$?0ABI$0A@@?$optional@I@std@@QAE@ABI@Z 56e6d1f7d15147b7
@@ -169,8 +169,9 @@
 @ ??_H@YGXPAXIIP6EPAX0@Z@Z d73ec0f7fa80cd8f
 @ ??__Finstance@?1??conv_error_category@jsoncons@@YAABVerror_category@std@@XZ@YAXXZ a1e928dac7d269cb
 @ ?DrawWaterQuad@enhanced@@YA_NABURenderLayerDraw@@ABUWaterFrame@1@PBUWaterVertex@1@@Z 2e6d42ca9f41511d
-@ ?InstallWater@enhanced@@YA_NPBURoHostApi@@@Z 8dec62aef12268d9
+@ ?InstallWater@enhanced@@YA_NPBURoHostApi@@@Z aa702377f4d2b9ed
 @ ?OnWaterSubmit@enhanced@@YAXAAVCRenderer@@PAURenderCommand@@H@Z d58b22dc38c969a6
+@ ?PrepareWaterEffect@enhanced@@YAXXZ 652bdca5d96c2d4e
 @ ?ReleaseWaterEffect@enhanced@@YAXPAUdevice@api@reshade@@@Z c841eb701b7784fd
 @ ?WaterEffectFailed@enhanced@@YA_NXZ b69bef23fcc30988
 @ ?_Adjust_manually_vector_aligned@std@@YAXAAPAXAAI@Z 978dd3dcbdfe1495

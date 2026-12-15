@@ -10,7 +10,6 @@
 // is created at its first use and kept with the program. The pass's stencil states apply whenever a depth buffer is.
 #include "Layer.h"
 
-#include <effect_codegen.hpp>
 #include <effect_parser.hpp>
 #include <effect_preprocessor.hpp>
 
@@ -160,14 +159,38 @@ namespace {
   }
 }
 
-RenderLayerProgram* RenderLayer_CreateProgram(device* device, format, const char* source, const input_element* inputs,
-                                              unsigned inputCount, std::string& errors, const char* technique) {
-  const device_api api = device->get_api();
+std::unique_ptr<reshadefx::codegen> renderlayer::Generate(device_api api, const char* source, std::string& errors) {
   std::unique_ptr<reshadefx::codegen> codegen(Codegen(api));
   if (!codegen) {
     errors += "RenderLayer: no shader compiler for this device\n";
     return nullptr;
   }
+  reshadefx::preprocessor preprocessor;
+  // Direct3D 9 gives the pixel position without the half-pixel offset the others include.
+  preprocessor.add_macro_definition("RENDERLAYER_PIXEL_OFFSET", api == device_api::d3d9 ? "0.5" : "0.0");
+  // 1 where tex2DgatherR is one hardware gather (shader model 5); Direct3D 9 emulates it with four fetches.
+  preprocessor.add_macro_definition("RENDERLAYER_GATHER", api == device_api::d3d12 ? "1" : "0");
+  const bool preprocessed = preprocessor.append_string(source);
+  errors += preprocessor.errors();
+  reshadefx::parser parser;
+  const bool parsed = preprocessed && parser.parse(preprocessor.output(), codegen.get());
+  errors += parser.errors();
+  if (!parsed) return nullptr;
+  return codegen;
+}
+
+const reshadefx::technique* renderlayer::ChooseTechnique(const reshadefx::effect_module& module, const char* technique) {
+  const reshadefx::technique* chosen = nullptr;
+  for (const auto& candidate : module.techniques)
+    if (technique ? candidate.name == technique : module.techniques.size() == 1) chosen = &candidate;
+  return chosen;
+}
+
+RenderLayerProgram* RenderLayer_CreateProgram(device* device, format, const char* source, const input_element* inputs,
+                                              unsigned inputCount, std::string& errors, const char* technique) {
+  const device_api api = device->get_api();
+  std::unique_ptr<reshadefx::codegen> codegen = renderlayer::Generate(api, source, errors);
+  if (!codegen) return nullptr;
   auto program = std::make_unique<RenderLayerProgram>();
   program->device = device;
   program->api = api;
@@ -179,22 +202,8 @@ RenderLayerProgram* RenderLayer_CreateProgram(device* device, format, const char
     input.semantic = program->semantics.back().c_str();
   }
 
-  reshadefx::preprocessor preprocessor;
-  // Direct3D 9 gives the pixel position without the half-pixel offset the others include.
-  preprocessor.add_macro_definition("RENDERLAYER_PIXEL_OFFSET", program->d3d9 ? "0.5" : "0.0");
-  // 1 where tex2DgatherR is one hardware gather (shader model 5); Direct3D 9 emulates it with four fetches.
-  preprocessor.add_macro_definition("RENDERLAYER_GATHER", api == device_api::d3d12 ? "1" : "0");
-  const bool preprocessed = preprocessor.append_string(source);
-  errors += preprocessor.errors();
-  reshadefx::parser parser;
-  const bool parsed = preprocessed && parser.parse(preprocessor.output(), codegen.get());
-  errors += parser.errors();
-  if (!parsed) return nullptr;
-
   const reshadefx::effect_module& module = codegen->module();
-  const reshadefx::technique* chosen = nullptr;
-  for (const auto& candidate : module.techniques)
-    if (technique ? candidate.name == technique : module.techniques.size() == 1) chosen = &candidate;
+  const reshadefx::technique* chosen = renderlayer::ChooseTechnique(module, technique);
   if (!chosen || chosen->passes.empty()) {
     errors += technique ? std::string("RenderLayer: no technique ") + technique + " with passes\n"
                         : std::string("RenderLayer: the source must have exactly one technique\n");

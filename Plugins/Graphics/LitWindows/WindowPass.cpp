@@ -601,4 +601,9 @@ technique Lights {
     RenderLayer_DestroyProgram(g_state.lights.program);
     g_state = {};
   }
+
+  void PrepareWindows() {
+    RenderLayer_PrepareProgram(kSource, "Glass");
+    RenderLayer_PrepareProgram(kSource, "Lights");
+  }
 }
