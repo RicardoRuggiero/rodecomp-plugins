@@ -1,21 +1,21 @@
-#ifndef RAGEXE_PLUGIN_RENDERERDX12_SURFACEDX12_H
-#define RAGEXE_PLUGIN_RENDERERDX12_SURFACEDX12_H
+#ifndef RAGEXE_PLUGIN_RENDERERCORE_SURFACE_H
+#define RAGEXE_PLUGIN_RENDERERCORE_SURFACE_H
 
 #include "Render/Textures/Surface.h"
 
-#include "DeviceDX12.h"
+#include "RenderDevice.h"
 
 #include <cstdint>
 #include <vector>
 
 // CSurfaceDX9's two kinds: an off-screen X8R8G8B8 surface (CPU pixels mirrored in a GPU texture so Draw/Stretch can
 // blit it onto the scene), or the back buffer itself (the scene, read back for Lock/GetDC and written on release).
-class CSurfaceDX12 : public CSurface {
+class PluginSurface : public CSurface {
 public:
-  CSurfaceDX12(DeviceDX12& device, int width, int height);
+  PluginSurface(RenderDevice& device, int width, int height);
   // The back buffer.
-  explicit CSurfaceDX12(DeviceDX12& device);
-  ~CSurfaceDX12() override;
+  explicit PluginSurface(RenderDevice& device);
+  ~PluginSurface() override;
   std::uint32_t Width() override;
   std::uint32_t Height() override;
   bool Resize(int width, int height) override;
@@ -39,11 +39,11 @@ private:
   RECT ClipToScene(const RECT& rectangle) const;
   void FreeDib();
 
-  DeviceDX12* m_device;
+  RenderDevice* m_device;
   bool m_backBuffer;
   std::uint32_t m_width = 0;
   std::uint32_t m_height = 0;
-  GpuResource* m_gpu = nullptr;  // handed to DeviceDX12::RetireTexture on release
+  GpuResource* m_gpu = nullptr;  // handed to RenderDevice::RetireTexture on release
   std::vector<std::uint32_t> m_pixels;
   bool m_locked = false;
   HDC m_dc = nullptr;

@@ -1,11 +1,11 @@
 name = "RendererDX12"
 category = "Graphics"
-version = "2.2.0"
-description = "Adds DirectX 12, OpenGL and Vulkan to Settings > Graphics > Graphics API. If the selected renderer cannot start, the game uses DirectX 9."
-libs = ["d3d12.lib", "dxgi.lib", "d3dcompiler.lib", "opengl32.lib", "user32.lib", "gdi32.lib", "winmm.lib"]
+version = "3.0.0"
+description = "Adds DirectX 12 to Settings > Graphics > Graphics API. If DirectX 12 cannot start, the game uses DirectX 9."
+libs = ["d3d12.lib", "dxgi.lib", "d3dcompiler.lib", "user32.lib", "winmm.lib"]
 
 [dependencies]
-OptimizeSwitch = "^2.0.0"
+RendererCore = "^1.0.0"
 
 [settings.RenderThread]
 type = "bool"

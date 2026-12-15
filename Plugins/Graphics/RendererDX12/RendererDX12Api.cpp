@@ -1,8 +1,9 @@
 #include "RendererDX12Api.h"
 
-#include "RenderSystemDX12.h"
+#include "../RendererCore/RendererCoreApi.h"
 
 #include "Render/Primitives/RenderPrimitive.h"
+#include "Render/RenderSystemBase.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -12,7 +13,6 @@
 
 namespace {
   DeviceDX12* g_device;
-  bool g_uncapped;
   std::vector<std::pair<RendererDX12FrameCallback, void*>> g_frameCallbacks;
   std::vector<std::pair<RendererDX12WorldCallback, void*>> g_worldCallbacks;
   std::vector<std::pair<RendererDX12DrawCallback, void*>> g_drawCallbacks;
@@ -169,22 +169,12 @@ void RendererDX12_MarkGpu(const char* point) {
 }
 
 long RendererDX12_Resize(CRenderSystemBase* renderSystem, unsigned width, unsigned height, bool fullscreen) {
-  if (!renderSystem || !IsPluginBackend(renderSystem->Backend())) {
-    return E_INVALIDARG;
-  }
-  return static_cast<RenderSystemDX12*>(renderSystem)->Resize(width, height, fullscreen);
+  if (!renderSystem || renderSystem->Backend() != BackendDX12) return E_INVALIDARG;
+  return RendererCore_Resize(renderSystem, width, height, fullscreen);
 }
 
 void SetActiveDeviceDX12(DeviceDX12* device) {
   g_device = device;
-}
-
-void SetUncappedDX12(bool uncapped) {
-  g_uncapped = uncapped;
-}
-
-bool UncappedDX12() {
-  return g_uncapped;
 }
 
 namespace {

@@ -1,4 +1,4 @@
-"""Check RendererDX12's OpenGL shaders and regenerate its embedded Vulkan shaders.
+"""Check RendererOpenGL's shaders and regenerate RendererVulkan's embedded shaders.
 
     python scripts/native_shaders.py [--glslang path/to/glslang.exe]
 
@@ -14,12 +14,12 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-RENDERER = Path(__file__).resolve().parent.parent / "Plugins" / "Graphics" / "RendererDX12"
+GRAPHICS = Path(__file__).resolve().parent.parent / "Plugins" / "Graphics"
 STAGES = {"Vertex": "vert", "Fragment": "frag"}
 
 
 def compile_shaders(compiler: str, folder: Path) -> str:
-    header = (RENDERER / "NativeShaders.h").read_text(encoding="utf-8")
+    header = (GRAPHICS / "RendererOpenGL" / "NativeShaders.h").read_text(encoding="utf-8")
     sources = dict(re.findall(r'Native(\w+)Shader\s*=\s*R"glsl\((.*?)\)glsl";', header, re.DOTALL))
     files = [f"native.{stage}" for stage in STAGES.values()]
     for prefix, options in (
@@ -51,7 +51,7 @@ def main():
         parser.error("pass --glslang pointing to glslang 16.7.0 for reproducible SPIR-V")
     with tempfile.TemporaryDirectory() as folder:
         header = compile_shaders(str(Path(compiler).resolve()), Path(folder))
-    (RENDERER / "NativeShadersSPIRV.h").write_text(header, encoding="utf-8", newline="\n")
+    (GRAPHICS / "RendererVulkan" / "NativeShadersSPIRV.h").write_text(header, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

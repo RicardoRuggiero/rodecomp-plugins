@@ -1,4 +1,4 @@
-#include "DeviceDX12.h"
+#include "VulkanDevice.h"
 #include "NativeShadersSPIRV.h"
 
 // Khronos' headers (vulkan/), no SDK: vulkan-1.dll, installed with every Vulkan driver, is loaded at run time.
@@ -11,6 +11,10 @@
 #include <cstring>
 #include <unordered_map>
 #include <unordered_set>
+#include <dxgi.h>
+#include <wrl/client.h>
+
+using Microsoft::WRL::ComPtr;
 
 namespace {
   constexpr UINT FrameCount = 3;
@@ -141,7 +145,7 @@ namespace {
     }
   }
 
-  // The alpha channel blends with the alpha counterpart of each color factor, as DeviceDX12's AlphaBlend.
+  // The alpha channel blends with the alpha counterpart of each color factor.
   VkBlendFactor AlphaFactor(VkBlendFactor factor) {
     switch (factor) {
       case VK_BLEND_FACTOR_SRC_COLOR: return VK_BLEND_FACTOR_SRC_ALPHA;
@@ -343,7 +347,7 @@ namespace {
     bool Check(VkResult result, const char* what) {
       if (result >= 0) return true;
       if (!lost) {
-        LogDX12("RendererDX12: Vulkan failed %s (%d)%s", what, int(result),
+        g_host->Log("%s: Vulkan failed %s (%d)%s", kName, what, int(result),
                 result == VK_ERROR_DEVICE_LOST ? "; the GPU stopped answering, nothing more is drawn, restart the game" : "");
       }
       if (result == VK_ERROR_DEVICE_LOST) lost = true;
@@ -355,14 +359,14 @@ namespace {
     bool LoadInstance() {
       library = LoadLibraryExA("vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
       if (!library) {
-        LogDX12("RendererDX12: vulkan-1.dll not found; install a Vulkan driver");
+        g_host->Log("%s: vulkan-1.dll not found; install a Vulkan driver", kName);
         return false;
       }
       vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(GetProcAddress(library, "vkGetInstanceProcAddr"));
       if (!vkGetInstanceProcAddr) return false;
       bool ok = true;
 #define LOAD_GLOBAL(name) \
-      if (!(name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(VK_NULL_HANDLE, #name)))) { LogDX12("RendererDX12: Vulkan missing %s", #name); ok = false; }
+      if (!(name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(VK_NULL_HANDLE, #name)))) { g_host->Log("%s: Vulkan missing %s", kName, #name); ok = false; }
       VK_GLOBAL(LOAD_GLOBAL)
 #undef LOAD_GLOBAL
       if (!ok) return false;
@@ -374,7 +378,7 @@ namespace {
       const char* extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
       for (const char* extension : extensions) {
         if (std::none_of(available.begin(), available.end(), [&](const VkExtensionProperties& p) { return std::strcmp(p.extensionName, extension) == 0; })) {
-          LogDX12("RendererDX12: the Vulkan driver lacks %s", extension);
+          g_host->Log("%s: the Vulkan driver lacks %s", kName, extension);
           return false;
         }
       }
@@ -387,7 +391,7 @@ namespace {
 
       VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
       app.pApplicationName = "Ragnarok";
-      app.pEngineName = "RendererDX12";
+      app.pEngineName = kName;
       app.apiVersion = version;
       VkInstanceCreateInfo info = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
       info.pApplicationInfo = &app;
@@ -396,7 +400,7 @@ namespace {
       if (!Check(vkCreateInstance(&info, nullptr, &instance), "creating the instance")) return false;
 
 #define LOAD_INSTANCE(name) \
-      if (!(name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name)))) { LogDX12("RendererDX12: Vulkan missing %s", #name); ok = false; }
+      if (!(name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name)))) { g_host->Log("%s: Vulkan missing %s", kName, #name); ok = false; }
       VK_INSTANCE(LOAD_INSTANCE)
 #undef LOAD_INSTANCE
       if (version >= VK_API_VERSION_1_1)
@@ -452,12 +456,12 @@ namespace {
         }
       }
       if (!physical) {
-        LogDX12("RendererDX12: no Vulkan GPU can draw to this window");
+        g_host->Log("%s: no Vulkan GPU can draw to this window", kName);
         return false;
       }
       VkPhysicalDeviceProperties properties;
       vkGetPhysicalDeviceProperties(physical, &properties);
-      LogDX12("RendererDX12: Vulkan %u.%u.%u on %s", VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion),
+      g_host->Log("%s: Vulkan %u.%u.%u on %s", kName, VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion),
               VK_API_VERSION_PATCH(properties.apiVersion), properties.deviceName);
       vkGetPhysicalDeviceMemoryProperties(physical, &memoryProperties);
       return true;
@@ -478,7 +482,7 @@ namespace {
       if (!Check(vkCreateDevice(physical, &info, nullptr, &device), "creating the device")) return false;
       bool ok = true;
 #define LOAD_DEVICE(name) \
-      if (!(name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name)))) { LogDX12("RendererDX12: Vulkan missing %s", #name); ok = false; }
+      if (!(name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name)))) { g_host->Log("%s: Vulkan missing %s", kName, #name); ok = false; }
       VK_DEVICE(LOAD_DEVICE)
 #undef LOAD_DEVICE
       if (!ok) {
@@ -499,7 +503,7 @@ namespace {
           return true;
         }
       }
-      LogDX12("RendererDX12: no Vulkan depth format");
+      g_host->Log("%s: no Vulkan depth format", kName);
       return false;
     }
 
@@ -600,7 +604,7 @@ namespace {
       return true;
     }
 
-    HRESULT Initialize(HWND handle, UINT w, UINT h, const char* displayDevice) override {
+    HRESULT Initialize(HWND handle, UINT w, UINT h, const char* displayDevice, bool uncappedFrames) override {
       window = handle;
       if (!LoadInstance()) return E_FAIL;
       VkWin32SurfaceCreateInfoKHR surfaceInfo = {VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
@@ -614,7 +618,7 @@ namespace {
       if (!CreateImage(white, 1, 1, colorFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return E_FAIL;
       const std::uint32_t pixel = 0xFFFFFFFFu;
       UploadImage(white, &pixel, 1, 0, 0, 1, 1);
-      uncapped = UncappedDX12();
+      uncapped = uncappedFrames;
       if (!CreateScene(w, h) || !RecreateSwapchain()) return E_FAIL;
       return lost ? E_FAIL : S_OK;
     }
@@ -837,7 +841,7 @@ namespace {
                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                        VK_IMAGE_ASPECT_COLOR_BIT) ||
           !CreateImage(depth, w, h, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, DepthAspect()) || !CreateFramebuffer(scene, &depth)) {
-        LogDX12("RendererDX12: cannot allocate the Vulkan scene %ux%u", w, h);
+        g_host->Log("%s: cannot allocate the Vulkan scene %ux%u", kName, w, h);
         return false;
       }
       width = w;
@@ -900,7 +904,7 @@ namespace {
       }
       if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
         DestroySwapchain(old);
-        LogDX12("RendererDX12: the Vulkan window surface cannot be copied to");
+        g_host->Log("%s: the Vulkan window surface cannot be copied to", kName);
         return false;
       }
 
@@ -1324,7 +1328,7 @@ namespace {
       const VkResult result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
       if (result != VK_SUCCESS) {
         // Cached as null: a state that cannot be built is tried once, its draws skipped.
-        LogDX12("RendererDX12: no Vulkan pipeline for state key 0x%08X (%d); its draws are skipped", key, int(result));
+        g_host->Log("%s: no Vulkan pipeline for state key 0x%08X (%d); its draws are skipped", kName, key, int(result));
         pipeline = VK_NULL_HANDLE;
         Check(result, "creating a pipeline");
       }
@@ -1429,7 +1433,7 @@ namespace {
       }
     }
 
-    // StretchRect onto the scene, drawn as DeviceDX12::Blit: no blending, depth, fog or alpha test.
+    // StretchRect onto the scene: no blending, depth, fog or alpha test.
     void Blit(GpuResource& source, const RECT& from, const RECT& to) override {
       if (!source.native || !source.width || !source.height) return;
       struct Vertex {
@@ -1469,6 +1473,6 @@ namespace {
   };
 }
 
-std::unique_ptr<NativeDevice> CreateVulkanDevice() {
-  return std::make_unique<VulkanDevice>();
+RenderDevice* CreateVulkanDevice() {
+  return WrapNativeDevice(new VulkanDevice);
 }

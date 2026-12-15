@@ -1,6 +1,6 @@
 #pragma once
 
-// DeviceDX12's two-stage shader. OpenGL prepends #version 450 core; scripts/native_shaders.py
+// Shared two-stage shader. OpenGL prepends #version 450 core; scripts/native_shaders.py
 // compiles the same sources with RO_VULKAN for NativeShadersSPIRV.h. Both blocks match DrawConstants.
 inline constexpr const char* NativeVertexShader = R"glsl(
 #ifdef RO_VULKAN

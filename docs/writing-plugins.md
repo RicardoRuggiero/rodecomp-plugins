@@ -459,7 +459,8 @@ API instead of hooking again. Existing bases:
 | [TextDrawHooks](../Plugins/Interface/TextDrawHooks/TextDrawHooksApi.h) | change or hide a text a window draws |
 | [ClientInfo](../Plugins/Login/ClientInfo/ClientInfoApi.h) | ask which login server is used |
 | [WindowFrame](../Plugins/Window/WindowFrame/WindowFrameApi.h) | react when the player resizes the window |
-| [RendererDX12](../Plugins/Graphics/RendererDX12/RendererDX12Api.h) | draw on the screen every frame (DirectX 12, OpenGL and Vulkan); native command-list callbacks require DirectX 12 |
+| [RendererCore](../Plugins/Graphics/RendererCore/RendererCoreApi.h) | register a renderer in Graphics API and resize its window |
+| [RendererDX12](../Plugins/Graphics/RendererDX12/RendererDX12Api.h) | draw on the screen every frame or record native commands (DirectX 12) |
 
 To use one, add it to your `plugin.toml`, include its header, and call it:
 

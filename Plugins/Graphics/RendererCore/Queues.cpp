@@ -1,6 +1,6 @@
 // Port of the game's DX9 queue drawing (TextureModesDX9, QueuedDrawingDX9, Opaque/Alpha/GroundQueuesDX9): the same
 // DeviceStateDX9 calls, recorded by DeviceStateDX12.
-#include "RendererDX12.h"
+#include "Renderer.h"
 
 #include "Contents/Configuration/ServiceOptions.h"
 #include "Render/Primitives/RenderQueues.h"
@@ -14,16 +14,16 @@
 
 namespace {
   // Ordered by depth, then by the game's command address for equal depths (its order; a copy in
-  // FrameQueuesDX12::commands counts as the command it copies), the depth's bits made monotonic (-0 counts as +0, as
+  // PluginFrameQueues::commands counts as the command it copies), the depth's bits made monotonic (-0 counts as +0, as
   // the float comparison does). One 64-bit key per entry: the monotonic depth bits above the game's 32-bit command address. Entries with equal
   // keys are the same command at the same depth, so their order does not show. Already in order (a static view):
   // nothing moves. Otherwise an LSD radix sort on 11-bit digits, skipping the digits every key shares (most of the
   // address bits).
-  void SortByDepth(const FrameQueuesDX12& frame, std::vector<DepthPrimitive>& queue, DeviceDX12& device) {
+  void SortByDepth(const PluginFrameQueues& frame, std::vector<DepthPrimitive>& queue, RenderDevice& device) {
     const std::size_t n = queue.size();
     if (n < 2) return;
     LARGE_INTEGER start;
-    if (device.Counting()) QueryPerformanceCounter(&start);
+    if (device.extensions && device.extensions->Counting()) QueryPerformanceCounter(&start);
     struct Item {
       std::uint64_t key;
       DepthPrimitive entry;
@@ -62,10 +62,10 @@ namespace {
       }
       for (std::size_t i = 0; i < n; ++i) queue[i] = items[i].entry;
     }
-    if (device.Counting()) {
+    if (device.extensions && device.extensions->Counting()) {
       LARGE_INTEGER end;
       QueryPerformanceCounter(&end);
-      device.CountSort(n, end.QuadPart - start.QuadPart);
+      device.extensions->CountSort(n, end.QuadPart - start.QuadPart);
     }
   }
 
@@ -75,7 +75,7 @@ namespace {
 }
 
 
-void CRendererDX12::SetTextureMode(int mode) {
+void PluginRenderer::SetTextureMode(int mode) {
   switch (mode) {
     case 0:
       this->device->state.SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
@@ -275,7 +275,7 @@ void CRendererDX12::SetTextureMode(int mode) {
   }
 }
 
-void CRendererDX12::DrawAuxiliaryQueue() {
+void PluginRenderer::DrawAuxiliaryQueue() {
   auto& queue = this->m_queues->auxiliary;
 
   if (queue.empty()) {
@@ -317,19 +317,20 @@ void CRendererDX12::DrawAuxiliaryQueue() {
   }
 }
 
-void CRendererDX12::DrawQueues(FrameQueuesDX12& queues) {
+void PluginRenderer::DrawQueues(PluginFrameQueues& queues) {
   this->m_queues = &queues;
   // One lock for the whole pass: each of its thousands of draws then only nests in it instead of taking it.
-  const DeviceDX12::Lock pass = this->device->HoldLock();
+  const RenderDevice::Lock pass = this->device->HoldLock();
   NativeDevice::QueueContext previous;
-  if (auto* native = this->device->Native()) native->BindQueueContext(previous);
-  if (this->device->Timing()) {
+  if (auto* native = this->device->native) native->BindQueueContext(previous);
+  auto* ext = device->extensions;
+  if (ext && ext->Timing()) {
     const std::size_t sizes[] = {this->m_queues->opaque.size(), this->m_queues->depthSortedAlpha.size(), this->m_queues->alphaTested.size(),
                                  this->m_queues->noDepthAlpha.size(), this->m_queues->alpha.size(), this->m_queues->secondaryAlpha.size(),
                                  this->m_queues->depthSortedAdditive.size(), this->m_queues->additive.size(), this->m_queues->noDepthAdditive.size(),
                                  this->m_queues->customBlend.size(), this->m_queues->topmostAlpha.size(), this->m_queues->highAlphaRef.size(),
                                  this->m_queues->noDepthCustomBlend.size()};
-    this->device->CountQueues(sizes, sizeof(sizes) / sizeof(sizes[0]));
+    ext->CountQueues(sizes, sizeof(sizes) / sizeof(sizes[0]));
   }
   this->ApplyFog();
   this->device->state.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
@@ -348,7 +349,7 @@ void CRendererDX12::DrawQueues(FrameQueuesDX12& queues) {
   this->DrawAuxiliaryQueue();
   this->device->Mark("auxiliary");
   // The opaque world is drawn, nothing translucent yet (CRendererDX9::DrawQueues has the same order).
-  this->device->RunStageCallbacks(RendererDX12Stage_Opaque);
+  if (ext) ext->RunStageCallbacks(0);
   this->device->Mark("opaque callbacks (shadows)");
 
   const auto drawCommand = [&](RenderCommand& command) {
@@ -361,14 +362,14 @@ void CRendererDX12::DrawQueues(FrameQueuesDX12& queues) {
 
   // At most one 16-bit index range's worth of vertices per merged draw, like the game's own buffers.
   constexpr std::size_t kMergedVertices = 65535 / 3 * 3;
-  const bool drawCallbacks = HasDrawCallbacksDX12();
+  const bool drawCallbacks = ext && ext->HasDrawCallbacks();
   // A skill's casting circle and similar effects queue thousands of single triangles here (CRenderer::SubmitTriangle),
   // one after another with the same texture, texture mode and blend. A run of those is drawn as one triangle list, in
   // the same order: the GPU blends the triangles of a draw in order, so the picture is the one separate draws give.
   // A command a draw callback wants still goes alone, through DrawPrimitive.
   const auto mergeable = [&](const RenderCommand& command) {
     return command.primitiveType == D3DPT_TRIANGLELIST && !command.indices && command.vertexCount > 0 &&
-           command.vertexCount % 3 == 0 && !(drawCallbacks && DrawWantedDX12(&command));
+           command.vertexCount % 3 == 0 && !(drawCallbacks && ext->DrawWanted(&command));
   };
   const auto sameState = [](const RenderCommand& a, const RenderCommand& b) {
     return a.texture == b.texture && a.textureMode == b.textureMode && a.sourceBlend == b.sourceBlend &&
@@ -454,7 +455,7 @@ void CRendererDX12::DrawQueues(FrameQueuesDX12& queues) {
   this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
   this->DrawAlphaQueues();
   this->device->Mark("alpha (sprites)");
-  this->device->RunStageCallbacks(RendererDX12Stage_Alpha);
+  if (ext) ext->RunStageCallbacks(1);
   this->device->Mark("alpha callbacks");
 
   {
@@ -484,7 +485,7 @@ void CRendererDX12::DrawQueues(FrameQueuesDX12& queues) {
 
   this->device->Mark("additive");
   // The world is finished; what follows has no depth test (the interface, the cursor, screen-space effects).
-  this->device->RunWorldCallbacks();
+  if (ext) ext->RunWorldCallbacks();
   this->device->Mark("world callbacks (post)");
 
   this->device->state.SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
@@ -519,7 +520,7 @@ void CRendererDX12::DrawQueues(FrameQueuesDX12& queues) {
   }
 }
 
-void CRendererDX12::DrawOpaqueQueues() {
+void PluginRenderer::DrawOpaqueQueues() {
   ScopedDeviceStateDX12 restore(this->device->state);
   this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
   this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
@@ -547,7 +548,7 @@ void CRendererDX12::DrawOpaqueQueues() {
   }
 }
 
-void CRendererDX12::DrawBaseQueue() {
+void PluginRenderer::DrawBaseQueue() {
   ScopedDeviceStateDX12 restore(this->device->state);
   std::sort(this->m_queues->preOpaque.begin(), this->m_queues->preOpaque.end(), [](const RenderCommand* left, const RenderCommand* right) {
     return reinterpret_cast<std::uintptr_t>(left->texture) < reinterpret_cast<std::uintptr_t>(right->texture);
@@ -559,7 +560,7 @@ void CRendererDX12::DrawBaseQueue() {
   }
 }
 
-void CRendererDX12::DrawGroundQueues() {
+void PluginRenderer::DrawGroundQueues() {
   ScopedDeviceStateDX12 restore(this->device->state);
   this->device->state.SetRenderState(D3DRS_AMBIENT, 0xFFFFFFFFu);
   this->device->state.SetRenderState(D3DRS_CULLMODE, D3DCULL_CW);
@@ -615,7 +616,7 @@ void CRendererDX12::DrawGroundQueues() {
   this->device->state.SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 }
 
-void CRendererDX12::DrawAlphaQueues() {
+void PluginRenderer::DrawAlphaQueues() {
   ScopedDeviceStateDX12 restore(this->device->state);
   SortByDepth(*this->m_queues, this->m_queues->alphaTested, *this->device);
   SortByDepth(*this->m_queues, this->m_queues->secondaryAlpha, *this->device);

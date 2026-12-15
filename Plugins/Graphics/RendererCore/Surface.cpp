@@ -1,4 +1,4 @@
-#include "SurfaceDX12.h"
+#include "Surface.h"
 
 #include <algorithm>
 #include <cstring>
@@ -17,26 +17,26 @@ namespace {
   }
 }
 
-CSurfaceDX12::CSurfaceDX12(DeviceDX12& device, int width, int height)
+PluginSurface::PluginSurface(RenderDevice& device, int width, int height)
     : m_device(&device), m_backBuffer(false), m_width(AlignDimension(width)), m_height(AlignDimension(height)) {
   this->Allocate();
 }
 
-CSurfaceDX12::CSurfaceDX12(DeviceDX12& device) : m_device(&device), m_backBuffer(true), m_width(device.width), m_height(device.height) {
+PluginSurface::PluginSurface(RenderDevice& device) : m_device(&device), m_backBuffer(true), m_width(device.width), m_height(device.height) {
 }
 
-CSurfaceDX12::~CSurfaceDX12() {
+PluginSurface::~PluginSurface() {
   this->FreeDib();
   this->Release();
 }
 
-bool CSurfaceDX12::Allocate() {
+bool PluginSurface::Allocate() {
   if (!this->m_width || !this->m_height) {
     return false;
   }
   this->m_pixels.assign(static_cast<std::size_t>(this->m_width) * this->m_height, 0);
-  this->m_gpu = new GpuResource;
-  if (!this->m_device->CreateTexture(this->m_width, this->m_height, false, *this->m_gpu)) {
+  this->m_gpu = this->m_device->AllocateTexture(this->m_width, this->m_height, false);
+  if (!this->m_gpu) {
     this->Release();
     return false;
   }
@@ -44,7 +44,7 @@ bool CSurfaceDX12::Allocate() {
   return true;
 }
 
-void CSurfaceDX12::Release() {
+void PluginSurface::Release() {
   if (this->m_gpu) {
     this->m_device->RetireTexture(nullptr, this->m_gpu);
     this->m_gpu = nullptr;
@@ -55,7 +55,7 @@ void CSurfaceDX12::Release() {
   }
 }
 
-void CSurfaceDX12::FreeDib() {
+void PluginSurface::FreeDib() {
   if (this->m_dc) {
     SelectObject(this->m_dc, this->m_previousBitmap);
     DeleteDC(this->m_dc);
@@ -69,15 +69,15 @@ void CSurfaceDX12::FreeDib() {
   this->m_previousBitmap = nullptr;
 }
 
-RECT CSurfaceDX12::Bounds() const {
+RECT PluginSurface::Bounds() const {
   return {0, 0, static_cast<LONG>(this->m_width), static_cast<LONG>(this->m_height)};
 }
 
-RECT CSurfaceDX12::ClipToScene(const RECT& rectangle) const {
+RECT PluginSurface::ClipToScene(const RECT& rectangle) const {
   return ClipTo(rectangle, static_cast<LONG>(this->m_device->width), static_cast<LONG>(this->m_device->height));
 }
 
-bool CSurfaceDX12::Acquire() {
+bool PluginSurface::Acquire() {
   if (this->m_backBuffer) {
     this->m_width = this->m_device->width;
     this->m_height = this->m_device->height;
@@ -87,7 +87,7 @@ bool CSurfaceDX12::Acquire() {
   return !this->m_pixels.empty();
 }
 
-void CSurfaceDX12::Commit(const RECT& area) {
+void PluginSurface::Commit(const RECT& area) {
   const RECT rectangle = ClipTo(area, this->m_width, this->m_height);
   if (rectangle.right <= rectangle.left || rectangle.bottom <= rectangle.top || this->m_pixels.empty()) {
     return;
@@ -103,15 +103,15 @@ void CSurfaceDX12::Commit(const RECT& area) {
   }
 }
 
-std::uint32_t CSurfaceDX12::Width() {
+std::uint32_t PluginSurface::Width() {
   return this->m_backBuffer ? this->m_device->width : this->m_width;
 }
 
-std::uint32_t CSurfaceDX12::Height() {
+std::uint32_t PluginSurface::Height() {
   return this->m_backBuffer ? this->m_device->height : this->m_height;
 }
 
-bool CSurfaceDX12::Resize(int width, int height) {
+bool PluginSurface::Resize(int width, int height) {
   if (this->m_backBuffer) {
     return false;
   }
@@ -122,7 +122,7 @@ bool CSurfaceDX12::Resize(int width, int height) {
   return this->Allocate();
 }
 
-SurfaceLock CSurfaceDX12::Lock() {
+SurfaceLock PluginSurface::Lock() {
   SurfaceLock output{};
   if (this->m_locked || this->m_dc || !this->Acquire()) {
     return output;
@@ -138,14 +138,14 @@ SurfaceLock CSurfaceDX12::Lock() {
   return output;
 }
 
-void CSurfaceDX12::Unlock() {
+void PluginSurface::Unlock() {
   if (this->m_locked) {
     this->m_locked = false;
     this->Commit(this->Bounds());
   }
 }
 
-bool CSurfaceDX12::GetDC(HDC* output) {
+bool PluginSurface::GetDC(HDC* output) {
   if (this->m_locked || this->m_dc || !this->Acquire()) {
     return false;
   }
@@ -174,7 +174,7 @@ bool CSurfaceDX12::GetDC(HDC* output) {
   return true;
 }
 
-void CSurfaceDX12::ReleaseDC(HDC dc) {
+void PluginSurface::ReleaseDC(HDC dc) {
   if (!this->m_dc || dc != this->m_dc) {
     return;
   }
@@ -187,7 +187,7 @@ void CSurfaceDX12::ReleaseDC(HDC dc) {
   this->Commit(this->Bounds());
 }
 
-void CSurfaceDX12::Upload(int x, int y, int width, int height, const std::uint32_t* pixels, int, int sourceWidth) {
+void PluginSurface::Upload(int x, int y, int width, int height, const std::uint32_t* pixels, int, int sourceWidth) {
   if (!width || !height || !this->Acquire()) {
     return;
   }
@@ -206,7 +206,7 @@ void CSurfaceDX12::Upload(int x, int y, int width, int height, const std::uint32
   this->Commit(clipped);
 }
 
-void CSurfaceDX12::Fill(const RECT* rectangle, std::uint32_t color) {
+void PluginSurface::Fill(const RECT* rectangle, std::uint32_t color) {
   if (!this->Acquire()) {
     return;
   }
@@ -219,7 +219,7 @@ void CSurfaceDX12::Fill(const RECT* rectangle, std::uint32_t color) {
   this->Commit(clipped);
 }
 
-void CSurfaceDX12::Draw(int x, int y, int width, int height, std::uint32_t) {
+void PluginSurface::Draw(int x, int y, int width, int height, std::uint32_t) {
   if (this->m_backBuffer || !this->m_gpu) {
     return;
   }
@@ -235,7 +235,7 @@ void CSurfaceDX12::Draw(int x, int y, int width, int height, std::uint32_t) {
   this->m_device->Blit(*this->m_gpu, source, to);
 }
 
-void CSurfaceDX12::Stretch(int x, int y, int width, int height) {
+void PluginSurface::Stretch(int x, int y, int width, int height) {
   if (this->m_backBuffer || !this->m_gpu) {
     return;
   }

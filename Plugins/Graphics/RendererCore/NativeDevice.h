@@ -5,14 +5,9 @@
 #include <memory>
 #include <vector>
 
-inline constexpr int BackendDX12 = 3;
-inline constexpr int BackendOpenGL = 4;
-inline constexpr int BackendVulkan = 5;
-inline bool IsPluginBackend(int backend) {
-  return backend == BackendDX12 || backend == BackendOpenGL || backend == BackendVulkan;
-}
+#include "RendererCoreApi.h"
 
-// Packed by DeviceDX12::DeriveState for all three pipeline implementations.
+// Packed by RenderDevice::DeriveState for all three pipeline implementations.
 inline constexpr std::uint32_t keySrcShift = 0;
 inline constexpr std::uint32_t keyDstShift = 4;
 inline constexpr std::uint32_t keyOpShift = 8;
@@ -35,7 +30,11 @@ inline DWORD OpaqueBlend(DWORD blend, bool textureTarget) {
   return blend;
 }
 
-struct GpuResource;
+struct GpuResource {
+  UINT width = 0, height = 0;
+  void* native = nullptr;
+};
+
 struct DrawConstants {
   float targetWidth;
   float targetHeight;
@@ -56,24 +55,12 @@ struct NativeDevice {
   virtual ~NativeDevice() = default;
   // GL binds its thread-local context once for an entire queue pass under the device lock.
   struct QueueContext {
-    HDC dc = nullptr;
-    HGLRC gl = nullptr;
-    bool changed = false;
-    bool valid = false;
-    QueueContext() = default;
-    QueueContext(HDC window, HGLRC context) { Bind(window, context); }
-    QueueContext(const QueueContext&) = delete;
-    QueueContext& operator=(const QueueContext&) = delete;
-    void Bind(HDC window, HGLRC context) {
-      gl = wglGetCurrentContext();
-      changed = gl != context;
-      if (changed) dc = wglGetCurrentDC();
-      valid = context && (!changed || wglMakeCurrent(window, context));
-    }
-    ~QueueContext() { if (changed) wglMakeCurrent(dc, gl); }
+    void* data[2] = {};
+    void (*restore)(void**) = nullptr;
+    ~QueueContext() { if (restore) restore(data); }
   };
   virtual void BindQueueContext(QueueContext&) {}
-  virtual HRESULT Initialize(HWND window, UINT width, UINT height, const char* displayDevice) = 0;
+  virtual HRESULT Initialize(HWND window, UINT width, UINT height, const char* displayDevice, bool uncapped) = 0;
   virtual HRESULT Resize(UINT width, UINT height) = 0;
   virtual HRESULT Present(bool uncapped) = 0;
   virtual bool Flush() = 0;
@@ -89,5 +76,5 @@ struct NativeDevice {
                     UINT stride, const std::uint16_t* indices, std::uint32_t key, const DrawConstants& constants,
                     GpuResource* texture0, GpuResource* texture1) = 0;
 };
-std::unique_ptr<NativeDevice> CreateOpenGLDevice();
-std::unique_ptr<NativeDevice> CreateVulkanDevice();
+
+RENDERERCORE_API RenderDevice* WrapNativeDevice(NativeDevice* driver);

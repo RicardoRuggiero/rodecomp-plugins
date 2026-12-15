@@ -1,4 +1,4 @@
-// RendererDX12's public API for dependent plugins ("dependencies": {"RendererDX12": "^1.0.0"}). scripts/build.py
+// RendererDX12's public API for dependent plugins ("dependencies": {"RendererDX12": "^3.0.0"}). scripts/build.py
 // compiles RendererDX12 with RENDERERDX12_EXPORTS and gives dependents its directory and import library, so they
 // include this header and call these functions plus the DeviceDX12.h members marked RENDERERDX12_API
 // (DeviceDX12::Draw, DeviceDX12::SetRenderTarget, DeviceStateDX12, ScopedDeviceStateDX12) directly.
@@ -23,7 +23,7 @@ RENDERERDX12_API DeviceDX12* RendererDX12_Device();
 // Callbacks run in registration order; a null callback or a (callback, user) pair already added returns false.
 RENDERERDX12_API bool RendererDX12_AddFrameCallback(RendererDX12FrameCallback callback, void* user);
 RENDERERDX12_API void RendererDX12_RemoveFrameCallback(RendererDX12FrameCallback callback, void* user);
-// Resizes this plugin's DirectX 12, OpenGL or Vulkan system to the new client area, in full screen or not.
+// Resizes this plugin's DirectX 12 system to the new client area, in full screen or not.
 // Call after resizing the window, then update the viewport with CRenderer::SetSize. Other systems return E_INVALIDARG.
 class CRenderSystemBase;
 RENDERERDX12_API long RendererDX12_Resize(CRenderSystemBase* renderSystem, unsigned width, unsigned height, bool fullscreen);
@@ -43,7 +43,7 @@ extern "C" RENDERERDX12_API void RendererDX12_RemoveStageCallback(RendererDX12St
 extern "C" RENDERERDX12_API bool RendererDX12_TextureSrv(const void* texture, D3D12_CPU_DESCRIPTOR_HANDLE* srv);
 // (1.12.0) Frame publishing, for the RenderThread setting: world, stage, draw and frame callbacks then run on the render
 // thread while the game builds the next frame, and may only read state handed over here. A publish callback runs on the
-// game's thread at each CRendererDX12::Draw, after the game queued the frame and before any callback of that frame;
+// game's thread at each PluginRenderer::Draw, after the game queued the frame and before any callback of that frame;
 // `sequence` counts frames from 0 and never resets. RendererDX12_DrawingSequence, inside a world, stage or draw
 // callback (or a draw filter), is the sequence of the frame being drawn. The previous frame's callbacks may still run
 // while a publish callback does.
@@ -83,13 +83,9 @@ extern "C" RENDERERDX12_API void RendererDX12_MarkGpu(const char* point);
 
 #ifdef RENDERERDX12_EXPORTS
 // RendererDX12 internals: RenderSystemDX12 publishes its device, DeviceDX12::Present runs the frame callbacks,
-// CRendererDX12::DrawQueues the world and stage callbacks (DeviceDX12::RunWorldCallbacks, RunStageCallbacks),
-// CRendererDX12::DrawPrimitive the draw callbacks (DeviceDX12::RunDrawCallbacks).
+// PluginRenderer::DrawQueues the world and stage callbacks (DeviceDX12::RunWorldCallbacks, RunStageCallbacks),
+// PluginRenderer::DrawPrimitive the draw callbacks (DeviceDX12::RunDrawCallbacks).
 void SetActiveDeviceDX12(DeviceDX12* device);
-// Present without waiting for the display (sync interval 0, with tearing where DXGI allows it): set before a device
-// is created, when the VSync plugin is loaded with vertical sync off.
-void SetUncappedDX12(bool uncapped);
-bool UncappedDX12();
 // Logs through the plugin host (RoPluginHost.log), once SetLogDX12 has its Log (RoPlugin_Init).
 void SetLogDX12(void (*log)(const char*, ...));
 void LogDX12(const char* format, ...);

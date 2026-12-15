@@ -706,10 +706,19 @@ RenderDocCapture.description=Inicie o jogo pelo RenderDoc em DirectX 12 e prima 
 RenderDocCapture.Frames.label=Fotogramas por captura
 RenderDocCapture.Frames.description=Fotogramas consecutivos por utilização do atalho. Cada fotograma pode ocupar centenas de megabytes.
 
+# RendererCore
+RendererCore.description=Adiciona os motores de renderização ativos a Definições > Gráficos > API gráfica. Se o motor selecionado não arrancar, o jogo usa DirectX 9.
+
 # RendererDX12
-RendererDX12.description=Adiciona DirectX 12, OpenGL e Vulkan a Definições > Gráficos > API gráfica. Se o motor selecionado não arrancar, o jogo usa DirectX 9.
+RendererDX12.description=Adiciona DirectX 12 a Definições > Gráficos > API gráfica. Se DirectX 12 não arrancar, o jogo usa DirectX 9.
 RendererDX12.RenderThread.label=Desenhar numa thread separada
 RendererDX12.RenderThread.description=Com DirectX 12, desenha cada fotograma numa thread separada enquanto o jogo prepara o seguinte. Pode aumentar a taxa de fotogramas em mapas movimentados, mas acrescenta um fotograma de atraso. Desativado por predefinição.
+
+# RendererOpenGL
+RendererOpenGL.description=Adiciona OpenGL a Definições > Gráficos > API gráfica. Se OpenGL não arrancar, o jogo usa DirectX 9.
+
+# RendererVulkan
+RendererVulkan.description=Adiciona Vulkan a Definições > Gráficos > API gráfica. Se Vulkan não arrancar, o jogo usa DirectX 9.
 
 # RenderLayer
 RenderLayer.description=Plugin base: permite que os plugins de efeitos gráficos funcionem da mesma forma em todos os renderizadores. Não desenha nada por si só.

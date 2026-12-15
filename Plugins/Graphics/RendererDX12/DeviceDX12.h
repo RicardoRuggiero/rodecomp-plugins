@@ -9,7 +9,7 @@
 #include <wrl/client.h>
 
 #include "RendererDX12Api.h"
-#include "NativeDevice.h"
+#include "../RendererCore/RenderDevice.h"
 
 #include <cstdint>
 #include <deque>
@@ -21,113 +21,30 @@
 
 using Microsoft::WRL::ComPtr;
 
-// Recursive lock taken once per draw call. Windows' locks (std::recursive_mutex through the game's old MSVCP140,
-// critical sections, SRW locks) all go through ntdll's AutoBoost ownership tracking on release, which costs as much
-// as the draw call itself. The lock is all but uncontended (only the map-loading thread competes, during loads), so
-// it is an atomic owner id: free to take and release without contention, and the waiting thread yields its time
-// slice while another holds it.
-class DeviceLockDX12 {
-public:
-  DeviceLockDX12() = default;
-  DeviceLockDX12(const DeviceLockDX12&) = delete;
-  DeviceLockDX12& operator=(const DeviceLockDX12&) = delete;
-  void lock() {
-    const LONG self = static_cast<LONG>(GetCurrentThreadId());
-    if (m_owner == self) {
-      ++m_depth;
-      return;
-    }
-    for (unsigned spins = 0; _InterlockedCompareExchange(&m_owner, self, 0) != 0; ++spins) {
-      if (spins < 64) {
-        YieldProcessor();
-      } else {
-        SwitchToThread();
-      }
-    }
-    m_depth = 1;
-  }
-  void unlock() {
-    if (--m_depth == 0) {
-      _InterlockedExchange(&m_owner, 0);
-    }
-  }
-
-private:
-  // Thread id of the holder, 0 when free. Compared to their own id by other threads, which it never holds for them.
-  volatile LONG m_owner = 0;
-  unsigned m_depth = 0;
-};
-
-class CTextureDX12;
-struct RenderCommand;
-
-struct GpuResource {
+struct DX12Texture : GpuResource {
   ComPtr<ID3D12Resource> resource;
   D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
-  UINT width = 0;
-  UINT height = 0;
   UINT srv = UINT(-1);
   UINT rtv = UINT(-1);
-  void* native = nullptr;
 };
 
-// DeviceStateDX9's state block and API, recorded instead of sent to a device: DeviceDX12::Draw turns it into a
-// pipeline state and shader constants.
-struct RENDERERDX12_API DeviceStateDX12 {
-  DWORD render[210];
-  DWORD textureStage[2][33];
-  DWORD sampler[2][14];
-  // The GPU textures of stages 0 and 1 (CTextureDX12::Resource), null for none.
-  GpuResource* textures[2];
-  // Changes whenever render, textureStage or sampler may have changed: DeviceDX12::Draw derives its pipeline key and
-  // constants again only then.
-  std::uint32_t version = 0;
-
-  DeviceStateDX12();
-  void Begin();
-  void End();
-  void SetRenderState(D3DRENDERSTATETYPE state, DWORD value);
-  void SetSamplerState(UINT stage, D3DSAMPLERSTATETYPE state, DWORD value);
-  void SetTexture(UINT stage, GpuResource* texture);
-  void SetTextureStageState(UINT stage, D3DTEXTURESTAGESTATETYPE state, DWORD value);
-};
-
-class RENDERERDX12_API ScopedDeviceStateDX12 {
-public:
-  explicit ScopedDeviceStateDX12(DeviceStateDX12& state);
-  ~ScopedDeviceStateDX12();
-  ScopedDeviceStateDX12(const ScopedDeviceStateDX12&) = delete;
-  ScopedDeviceStateDX12& operator=(const ScopedDeviceStateDX12&) = delete;
-
-private:
-  DeviceStateDX12* m_state;
-  DWORD m_render[210];
-  DWORD m_textureStage[2][33];
-  DWORD m_sampler[2][14];
-};
-
-class DeviceDX12 {
+class DeviceDX12 final : public RenderDevice, public RenderExtensions {
 public:
   // Frames in flight: the CPU records one while the GPU runs the others, so neither waits for the other each frame.
   static constexpr UINT FrameCount = 3;
 
-  DeviceDX12() = default;
+  DeviceDX12() { extensions = this; }
   ~DeviceDX12();
   DeviceDX12(const DeviceDX12&) = delete;
   DeviceDX12& operator=(const DeviceDX12&) = delete;
 
   // displayDevice: the GDI display device name of the selected adapter (RenderAdapter::deviceName, "\\.\DISPLAY1");
   // the DXGI adapter driving that output is used, the default adapter when none matches or it cannot run D3D12.
-  HRESULT Initialize(HWND window, UINT width, UINT height, const char* displayDevice, int backend);
-  bool IsDirect3D() const { return !m_native; }
+  HRESULT Initialize(HWND window, UINT width, UINT height, const char* displayDevice, bool uncapped) override;
   void Close();
   // RENDERERDX12_GPUTIME=1: GPU timestamps at named points of the frame; Present logs the average GPU milliseconds
   // between consecutive points every few seconds. Without it, Mark does nothing.
   void Mark(const char* point);
-  // Holds the device lock for a batch of calls: those then nest in it (DeviceLockDX12) instead of taking it each.
-  using Lock = std::unique_lock<DeviceLockDX12>;
-  Lock HoldLock() { return Lock(m_lock); }
-  NativeDevice* Native() const { return m_native.get(); }
   // Resizes the swap chain, the scene and the depth buffer to width x height (all GPU work is finished first). The
   // window must already have its new size; render-target textures and every other resource are kept.
   HRESULT Resize(UINT width, UINT height);
@@ -157,8 +74,8 @@ public:
   // StretchRect onto the scene: no blending, depth, fog or alpha test.
   void Blit(GpuResource& source, const RECT& from, const RECT& to);
 
-  bool CreateTexture(UINT width, UINT height, bool renderTarget, GpuResource& output);
-  void ReleaseTexture(GpuResource& texture);
+  bool CreateTexture(UINT width, UINT height, bool renderTarget, DX12Texture& output);
+  void ReleaseTexture(DX12Texture& texture);
   // A texture's or surface's GPU side, allocated with new, that its owner no longer uses: released and deleted, with
   // the render thread after every packet op queued so far (a frame queued before may still draw it).
   // `owner`: the CTexture it belonged to (ResolveTexture), or null.
@@ -167,16 +84,16 @@ public:
   void MapTexture(const void* owner, GpuResource* texture);
   // On the render thread: the GPU side the CTexture `owner` had when the frame being drawn was queued; null for none.
   GpuResource* ResolveTexture(const void* owner);
-  bool CreateTextureResource(UINT width, UINT height, bool renderTarget, GpuResource& output);  // a new one, no pool
+  bool CreateTextureResource(UINT width, UINT height, bool renderTarget, DX12Texture& output);  // a new one, no pool
   void FillTextureReserve();
   // 32-bit BGRA rows into texture rectangle (x, y, width, height).
   void UploadTexture(GpuResource& texture, const std::uint32_t* pixels, UINT pitchPixels, UINT x, UINT y, UINT width, UINT height);
-  void CopyTexture(GpuResource& destination, GpuResource& source);
+  void CopyTexture(DX12Texture& destination, DX12Texture& source);
 
   std::vector<std::uint32_t> ReadScene();
   void WriteScene(const std::uint32_t* pixels);
 
-  GpuResource& Scene() {
+  DX12Texture& Scene() {
     return m_scene;
   }
 
@@ -187,11 +104,8 @@ public:
   void StartRenderThread();
   // Draws every packet handed over, then records on the calling thread again (the game's).
   void StopRenderThread();
-  // OptimizeSwitch_Enabled, read once per frame by CRendererDX12::Draw: off records as before these optimizations
-  // (state and pipeline derived for every draw, a frame's lists executed together at Submit).
-  void SetOptimized(bool enabled) { m_optimized = enabled; }
   // Each closed command list executed at once (the GPU starts on a frame while the rest is recorded) instead of a
-  // frame's lists together at Submit. Set per frame by CRendererDX12::Draw.
+  // frame's lists together at Submit. Set per frame by PluginRenderer::Draw.
   void SetEarlySubmit(bool enabled) { m_earlySubmit = enabled; }
   // QueryPerformanceCounter ticks the game's thread has spent blocked on the render thread (SubmitPacket, WaitDrawn),
   // in total: each reader keeps its own last value.
@@ -220,20 +134,14 @@ public:
   // Runs `call` on the render thread after everything queued so far, and waits for it; at once when not Deferring.
   void SyncCall(const std::function<void()>& call);
 
-  // The frame the render thread is drawing (CRendererDX12::DrawQueues): its publish sequence, and where its command
-  // copies are (RendererDX12_OriginalCommand). Render thread only.
-  struct Drawing {
-    bool active = false;                       // inside CRendererDX12::DrawQueues
-    unsigned sequence = 0;                     // RendererDX12_AddPublishCallback's sequence of the frame
-    const RenderCommand* begin = nullptr;      // the frame's command copies, null when it draws the game's own
-    const RenderCommand* end = nullptr;
-    const RenderCommand* const* originals = nullptr;  // the game's command of each copy
-  } drawing;
-
-  DeviceStateDX12 state;
-  HWND window = nullptr;
-  UINT width = 0;
-  UINT height = 0;
+  bool ThreadAllowed() const override;
+  void Publish(unsigned sequence) override;
+  bool HasDrawCallbacks() const override;
+  bool DrawWanted(const void* command) const override;
+  GpuResource* AllocateTexture(UINT width, UINT height, bool target) override;
+  GpuResource* Target() override { return m_target; }
+  void SubmitDraw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void* vertices, UINT vertexCount, UINT stride,
+                  const std::uint16_t* indices, std::uint32_t key, const DrawConstants& constants) override;
 
 private:
   struct UploadPage {
@@ -263,16 +171,16 @@ private:
     UINT callbackListsUsed = 0;
     UINT64 fence = 0;
     std::vector<UploadPage> pages;
-    std::vector<GpuResource> retired;
+    std::vector<DX12Texture> retired;
   };
   // Textures the GPU finished with, kept for reuse by the next texture of the same size and kind: creating and
   // destroying a committed resource goes to the kernel, and the interface makes and drops textures every frame.
-  std::vector<GpuResource> m_texturePool;
+  std::vector<DX12Texture> m_texturePool;
   UINT64 m_texturePoolBytes = 0;
   std::size_t m_reserveInPool = 0;  // 32x32 textures in m_texturePool (IsReserveTexture), kept as it changes
   bool m_reserveTaken = false;  // a texture came from or went to the pool since the last FillTextureReserve
   ULONGLONG m_reserveBusyUntil = 0;
-  void FreeTextureDescriptors(const GpuResource& texture);
+  void FreeTextureDescriptors(const DX12Texture& texture);
   void DropRetired(Frame& frame);
   UINT64 PageSize(ID3D12Resource* buffer) const;
   void ForgetInputBindings();
@@ -292,7 +200,7 @@ private:
     ULONGLONG lastLog = 0;
     LONGLONG presentTicks = 0;  // CPU time inside the swap chain's Present
     UINT texturesCreated = 0, texturesReused = 0, texturesReleased = 0;
-    std::size_t queueMax[13] = {};  // largest size of each queue (CRendererDX12::DrawQueues order)
+    std::size_t queueMax[13] = {};  // largest size of each queue (PluginRenderer::DrawQueues order)
     std::unordered_map<std::uint32_t, UINT> createdSizes;  // (width << 16 | height) -> count
     double createMs = 0;  // CPU time creating new textures
   };
@@ -326,18 +234,8 @@ public:
 private:
   DrawConstants m_boundConstants = {};
   bool m_constantsBound = false;
-  // What Draw last derived from the state (all but the topology), valid while these inputs stay the same.
-  struct DerivedState {
-    std::uint32_t version = ~0u;
-    const GpuResource* target = nullptr;
-    UINT targetWidth = 0, targetHeight = 0;
-    bool lightmapped = false;
-    std::uint32_t key = 0;
-    DrawConstants constants = {};
-  } m_derived;
   std::uint32_t m_lastPipelineKey = ~0u;
   ID3D12PipelineState* m_lastPipeline = nullptr;
-  void DeriveState(DerivedState& derived, const GpuResource& target, bool textureTarget, bool lightmapped);
   D3D_PRIMITIVE_TOPOLOGY m_boundTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
   D3D12_GPU_VIRTUAL_ADDRESS m_boundVertexBase = 0;
   D3D12_GPU_VIRTUAL_ADDRESS m_boundIndexBase = 0;
@@ -347,7 +245,7 @@ private:
   HRESULT CreatePipelineObjects();
   ID3D12PipelineState* Pipeline(std::uint32_t key);
   Allocation Allocate(UINT64 size, UINT64 alignment);
-  void Transition(GpuResource& resource, D3D12_RESOURCE_STATES state);
+  void Transition(DX12Texture& resource, D3D12_RESOURCE_STATES state);
   bool CheckGpu(const char* operation, HRESULT result);
   bool BeginRecording();
   bool Submit();
@@ -356,16 +254,15 @@ private:
   // Once the GPU stops answering (a driver reset: Windows event 153 from nvlddmkm, or a removed device), logs the
   // reason and, with DRED, the last commands the GPU ran and the faulting address. Further frames are not drawn.
   void ReportDeviceLost(const char* where, HRESULT result);
-  bool m_lost = false;
   void BindTarget();
   RendererDX12WorldContext WorldContext();
   // After a callback recorded its own work: the device's heaps, root signature, pipeline, table and target are bound
   // again before its next draw or clear (Rebind), not right away, so consecutive draw callbacks keep their state.
   void RebindAfterCallback();
   void Rebind();
-  GpuResource* Bound(UINT stage);
+  DX12Texture* Bound(UINT stage);
   void DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void* vertices, UINT vertexCount, UINT stride, const std::uint16_t* indices,
-               std::uint32_t key, const DrawConstants& constants, GpuResource* texture0, GpuResource* texture1);
+               std::uint32_t key, const DrawConstants& constants, DX12Texture* texture0, DX12Texture* texture1);
   UINT AllocateDescriptor(std::vector<UINT>& free, UINT& next, UINT capacity);
 
   // Recording on a worker thread. Every command for the game's list is a POD op: the main thread decides it (state
@@ -429,7 +326,6 @@ private:
   static DWORD WINAPI RenderThreadMain(void* self);
   void RenderLoop();
   void FlushPending();
-  volatile bool m_optimized = true;
   volatile bool m_earlySubmit = true;
   volatile LONGLONG m_waitTicks = 0;  // QueryPerformanceCounter ticks the game's thread waited (TakeWaitMs)
   // Per frame-slot cache of shader-visible descriptor tables by the source descriptors (srv indices) they hold: a
@@ -478,11 +374,11 @@ private:
   Frame m_frames[FrameCount];
   UINT m_frame = 0;
 
-  GpuResource m_backBuffers[FrameCount];
-  GpuResource m_scene;
-  GpuResource m_depth;
-  GpuResource m_white;
-  GpuResource* m_target = nullptr;
+  DX12Texture m_backBuffers[FrameCount];
+  DX12Texture m_scene;
+  DX12Texture m_depth;
+  DX12Texture m_white;
+  DX12Texture* m_target = nullptr;
 
   ComPtr<ID3D12DescriptorHeap> m_rtvHeap;
   ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
@@ -495,7 +391,7 @@ private:
   UINT m_nextSrv = 0;
   UINT m_nextRtv = 0;
   UINT m_gpuSrvUsed = 0;
-  GpuResource* m_tableTextures[2] = {};
+  DX12Texture* m_tableTextures[2] = {};
   bool m_targetBound = false;
   bool m_rebind = false;        // a callback bound its own state (RebindAfterCallback)
   bool m_uncapped = false;      // Present with sync interval 0
@@ -507,12 +403,6 @@ private:
   ComPtr<ID3DBlob> m_vertexShaderLightmapped;
   ComPtr<ID3DBlob> m_pixelShader;
   std::unordered_map<std::uint32_t, ComPtr<ID3D12PipelineState>> m_pipelines;
-  std::vector<std::uint16_t> m_fanIndices;
-  // The game loads map models on a worker thread (CWorld::LoadDeferredModels), and their textures upload from there
-  // while the main thread records the frame. A command list, the upload pages and the descriptor allocators are not
-  // thread-safe: every public entry point that touches them holds this. Recursive: they call each other.
-  DeviceLockDX12 m_lock;
-  std::unique_ptr<NativeDevice> m_native;
 };
 
 #endif

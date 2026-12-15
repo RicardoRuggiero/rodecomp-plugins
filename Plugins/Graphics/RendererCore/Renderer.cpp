@@ -1,4 +1,4 @@
-#include "RendererDX12.h"
+#include "Renderer.h"
 
 #include "Client/Mode/CGameMode.h"
 #include "Client/Mode/ModeMgr.h"
@@ -15,7 +15,7 @@
 #include "Contents/Configuration/ServiceOptions.h"
 #include "UI/GameSettings/TalkType.h"
 
-#include "RendererDX12Api.h"
+#include "RendererCoreApi.h"
 
 #include "OptimizeSwitchApi.h"
 
@@ -132,34 +132,34 @@ namespace {
   }
 }
 
-CRendererDX12::CRendererDX12(DeviceDX12& owner) : device(&owner) {
+PluginRenderer::PluginRenderer(RenderDevice& owner) : device(&owner) {
 }
 
 // The render thread may still draw a copied frame.
-CRendererDX12::~CRendererDX12() {
-  this->device->SyncCall([] {});
+PluginRenderer::~PluginRenderer() {
+  if (device->Deferring()) device->extensions->SyncCall([] {});
 }
 
-void CRendererDX12::SetCamera(const float*, const float*, const float*) {
+void PluginRenderer::SetCamera(const float*, const float*, const float*) {
 }
 
 // DX9 sets fixed-function light 0, which pre-transformed (XYZRHW) vertices never use.
-void CRendererDX12::SetLighting(const float*, const float*, const float*) {
+void PluginRenderer::SetLighting(const float*, const float*, const float*) {
 }
 
-void CRendererDX12::SetClearColor(unsigned color) {
+void PluginRenderer::SetClearColor(unsigned color) {
   this->clearColor = color;
 }
 
-float CRendererDX12::FPS() const {
+float PluginRenderer::FPS() const {
   return this->fps;
 }
 
-void CRendererDX12::ClearDepth(int clearColor) {
+void PluginRenderer::ClearDepth(int clearColor) {
   this->device->Clear(clearColor != 0, true, 0xFF000000u);
 }
 
-void CRendererDX12::ClearWorld() {
+void PluginRenderer::ClearWorld() {
   unsigned color = this->clearColor;
   if (this->fog.enabled == 1 && static_cast<CGameMode*>(g_modeMgr.GetGameMode())->scene->backgroundFog == 1) {
     color = this->BlendColor(this->clearColor, g_worldOverlayColor);
@@ -168,7 +168,7 @@ void CRendererDX12::ClearWorld() {
   this->device->Clear(true, true, color);
 }
 
-void CRendererDX12::Draw(
+void PluginRenderer::Draw(
   D3DPRIMITIVETYPE type, const void* vertices, int vertexCount, UINT stride, const std::uint16_t* indices, UINT indexCount, bool lightmapped
 ) {
   if (indexCount) {
@@ -178,13 +178,13 @@ void CRendererDX12::Draw(
   }
 }
 
-void CRendererDX12::DrawPrimitive(RenderCommand* primitive) {
+void PluginRenderer::DrawPrimitive(RenderCommand* primitive) {
   // A draw the game makes outside the queues reads its memory now: on the render thread, waited for.
   if (this->device->Deferring()) {
-    this->device->SyncCall([&] { this->DrawPrimitive(primitive); });
+    this->device->extensions->SyncCall([&] { this->DrawPrimitive(primitive); });
     return;
   }
-  if (primitive->vertexCount <= 0 || this->device->RunDrawCallbacks(primitive)) {
+  if (primitive->vertexCount <= 0 || (device->extensions && device->extensions->RunDrawCallbacks(primitive))) {
     return;
   }
 
@@ -194,9 +194,9 @@ void CRendererDX12::DrawPrimitive(RenderCommand* primitive) {
   );
 }
 
-void CRendererDX12::DrawLightmapped(const LightmappedCommand* primitive) {
+void PluginRenderer::DrawLightmapped(const LightmappedCommand* primitive) {
   if (this->device->Deferring()) {
-    this->device->SyncCall([&] { this->DrawLightmapped(primitive); });
+    this->device->extensions->SyncCall([&] { this->DrawLightmapped(primitive); });
     return;
   }
   if (primitive->vertexCount <= 0) {
@@ -209,17 +209,17 @@ void CRendererDX12::DrawLightmapped(const LightmappedCommand* primitive) {
   );
 }
 
-void CRendererDX12::DrawLightmappedPrimitive(LightmappedPrimitive* primitive) {
+void PluginRenderer::DrawLightmappedPrimitive(LightmappedPrimitive* primitive) {
   this->DrawLightmapped(primitive);
 }
 
-void CRendererDX12::DrawAuxiliaryPrimitive(LightmappedCommand* primitive) {
+void PluginRenderer::DrawAuxiliaryPrimitive(LightmappedCommand* primitive) {
   this->DrawLightmapped(primitive);
 }
 
-void CRendererDX12::DrawDepthQueue(bool sort, std::vector<DepthPrimitive>& queue) {
+void PluginRenderer::DrawDepthQueue(bool sort, std::vector<DepthPrimitive>& queue) {
   if (sort) {
-    const FrameQueuesDX12& frame = *this->m_queues;
+    const PluginFrameQueues& frame = *this->m_queues;
     std::sort(queue.begin(), queue.end(), [&](const DepthPrimitive& left, const DepthPrimitive& right) {
       if (left.depth < right.depth) return true;
       if (right.depth < left.depth) return false;
@@ -235,7 +235,7 @@ void CRendererDX12::DrawDepthQueue(bool sort, std::vector<DepthPrimitive>& queue
   }
 }
 
-void CRendererDX12::SetFog(int enabled) {
+void PluginRenderer::SetFog(int enabled) {
   // Fog is computed per vertex from the specular alpha in the shader, which D3DPRASTERCAPS_FOGVERTEX reports.
   this->fog.dirty = 1;
   this->fog.supported = 1;
@@ -246,8 +246,8 @@ void CRendererDX12::SetFog(int enabled) {
 
 // DX9 also sets world/view/projection transforms, which have no effect on pre-transformed vertices.
 // The fog as CaptureState read it from the game when the frame was queued.
-void CRendererDX12::ApplyFog() {
-  const FrameQueuesDX12& q = *this->m_queues;
+void PluginRenderer::ApplyFog() {
+  const PluginFrameQueues& q = *this->m_queues;
   if (q.fogDirty) {
     this->device->state.SetRenderState(D3DRS_FOGCOLOR, q.fogColor);
     this->device->state.SetRenderState(D3DRS_RANGEFOGENABLE, q.fogRange);
@@ -261,7 +261,7 @@ void CRendererDX12::ApplyFog() {
   this->device->state.SetRenderState(D3DRS_FOGENABLE, q.fogEnabled);
 }
 
-void CRendererDX12::CaptureState(FrameQueuesDX12& q) {
+void PluginRenderer::CaptureState(PluginFrameQueues& q) {
   q.fogDirty = this->fog.dirty == 1;
   if (q.fogDirty) {
     q.fogStart = g_depthStart * 1490.0f + 10.0f;
@@ -280,7 +280,7 @@ void CRendererDX12::CaptureState(FrameQueuesDX12& q) {
 }
 
 namespace {
-  void SwapQueues(CRenderer& game, FrameQueuesDX12& q) {
+  void SwapQueues(CRenderer& game, PluginFrameQueues& q) {
     game.opaqueQueue.swap(q.opaque);
     game.preOpaqueQueue.swap(q.preOpaque);
     game.postOpaqueQueue.swap(q.postOpaque);
@@ -302,12 +302,12 @@ namespace {
   }
 }
 
-FrameQueuesDX12::~FrameQueuesDX12() {
+PluginFrameQueues::~PluginFrameQueues() {
   // The vertex pool's blocks are the game's type: deleted as RenderVertexPool deletes them.
   for (auto* block : this->vertexActive) delete block;
 }
 
-void CRendererDX12::Snapshot(FrameQueuesDX12& q) {
+void PluginRenderer::Snapshot(PluginFrameQueues& q) {
   SwapQueues(*this, q);
   this->lightmappedFirst.swap(q.lightmapped);
 
@@ -434,16 +434,16 @@ void CRendererDX12::Snapshot(FrameQueuesDX12& q) {
   std::swap(this->m_primitiveIndex, q.primitiveIndex);
 }
 
-void CRendererDX12::Tuner::Frame(bool threadAllowed, int& out) {
+void PluginRenderer::Tuner::Frame(bool threadAllowed, int& out) {
   if (this->fixed == -2) {
     char value[4] = {};
     this->fixed = -1;
     if (GetEnvironmentVariableA("RENDERERDX12_MODE", value, sizeof(value)) && value[0] >= '0' && value[0] <= '3') {
       this->fixed = value[0] - '0';
-      LogDX12("RendererDX12: render thread %d, early submit %d (RENDERERDX12_MODE)", this->fixed & 1, this->fixed >> 1);
+      LogRenderer("RendererDX12: render thread %d, early submit %d (RENDERERDX12_MODE)", this->fixed & 1, this->fixed >> 1);
     } else if (GetEnvironmentVariableA("RENDERERDX12_TUNE", value, sizeof(value)) && value[0] == '0') {
       this->fixed = 3;
-      LogDX12("RendererDX12: no measuring (RENDERERDX12_TUNE=0): render thread with its setting, early submit on");
+      LogRenderer("RendererDX12: no measuring (RENDERERDX12_TUNE=0): render thread with its setting, early submit on");
     }
   }
   if (this->fixed >= 0) {
@@ -506,7 +506,7 @@ void CRendererDX12::Tuner::Frame(bool threadAllowed, int& out) {
           } else {
             this->candidate = better ? winner : -1;
           }
-          LogDX12("RendererDX12: median ms per frame: %.3f one thread, %.3f render thread, %.3f one thread + early submit, "
+          LogRenderer("RendererDX12: median ms per frame: %.3f one thread, %.3f render thread, %.3f one thread + early submit, "
                   "%.3f render thread + early submit; %s %s%s",
                   median[0], median[1], median[2], median[3],
                   this->choice != previous ? "now using" : this->candidate >= 0 ? "still using (one more win to switch)" : "keeping",
@@ -525,34 +525,36 @@ void CRendererDX12::Tuner::Frame(bool threadAllowed, int& out) {
 
 // RenderThread off: the game's own queues are drawn here, as before (swapped in and back for ClearFrame). On: they
 // are moved into a frame packet (Snapshot), which the render thread draws while the game builds the next.
-bool CRendererDX12::Draw() {
-  DeviceDX12* const device = this->device;
+bool PluginRenderer::Draw() {
+  RenderDevice* const device = this->device;
   // /optimize (OptimizeSwitch) takes effect here, between two frames: stopping the render thread draws every frame
   // handed over first.
   const bool optimized = OptimizeSwitch_Enabled();
   device->SetOptimized(optimized);
-  int choice = 0;
-  if (optimized && device->IsDirect3D()) this->m_tuner.Frame(RenderThreadDX12(), choice);
-  device->SetEarlySubmit((choice & 2) != 0);
-  const bool threaded = (choice & 1) != 0;
-  if (threaded != device->Threaded()) {
-    if (threaded) {
-      device->StartRenderThread();
-    } else {
-      device->StopRenderThread();
+  auto* ext = device->extensions;
+  if (ext) {
+    int choice = 0;
+    if (optimized) m_tuner.Frame(ext->ThreadAllowed(), choice);
+    ext->SetEarlySubmit((choice & 2) != 0);
+    const bool threaded = (choice & 1) != 0;
+    if (threaded != ext->Threaded()) {
+      if (threaded) ext->StartRenderThread();
+      else ext->StopRenderThread();
     }
   }
-  if (!device->Threaded()) {
-    FrameQueuesDX12& q = this->m_direct;
+  if (!ext || !ext->Threaded()) {
+    PluginFrameQueues& q = this->m_direct;
     this->CaptureState(q);
     SwapQueues(*this, q);
     this->lightmappedFirst.swap(q.lightmapped);
-    PublishFrameDX12(q.sequence);
+    if (ext) ext->Publish(q.sequence);
     device->state.Begin();
-    device->drawing = {true, q.sequence, nullptr, nullptr, nullptr};
+    if (ext) ext->drawing = {true, q.sequence, nullptr, nullptr, nullptr};
     this->DrawQueues(q);
-    device->drawing.active = false;
-    device->FrameDrawn(q.sequence);
+    if (ext) {
+      ext->drawing.active = false;
+      ext->FrameDrawn(q.sequence);
+    }
     this->m_queues = nullptr;
     SwapQueues(*this, q);
     this->lightmappedFirst.swap(q.lightmapped);
@@ -562,29 +564,29 @@ bool CRendererDX12::Draw() {
   }
 
   AcquireSRWLockExclusive(&this->m_freeLock);
-  std::unique_ptr<FrameQueuesDX12> taken;
+  std::unique_ptr<PluginFrameQueues> taken;
   if (!this->m_free.empty()) {
     taken = std::move(this->m_free.back());
     this->m_free.pop_back();
   }
   ReleaseSRWLockExclusive(&this->m_freeLock);
-  if (!taken) taken = std::make_unique<FrameQueuesDX12>();
-  FrameQueuesDX12& q = *taken;
+  if (!taken) taken = std::make_unique<PluginFrameQueues>();
+  PluginFrameQueues& q = *taken;
   this->CaptureState(q);
   this->Snapshot(q);
   this->ClearFrame();
   // Publishers keep two copies picked by index parity: the frame two back used the copy this publish overwrites, so
   // it must be drawn first.
-  if (q.sequence >= 2) device->WaitDrawn(q.sequence - 1);
-  PublishFrameDX12(q.sequence);
-  FrameQueuesDX12* const frame = taken.release();
-  device->Defer([this, device, frame] {
+  if (q.sequence >= 2) ext->WaitDrawn(q.sequence - 1);
+  ext->Publish(q.sequence);
+  PluginFrameQueues* const frame = taken.release();
+  ext->Defer([this, device, ext, frame] {
     device->state.Begin();
     const RenderCommand* const begin = frame->commands.data();
-    device->drawing = {true, frame->sequence, begin, begin + frame->commands.size(), frame->originals.data()};
+    ext->drawing = {true, frame->sequence, begin, begin + frame->commands.size(), frame->originals.data()};
     this->DrawQueues(*frame);
-    device->drawing.active = false;
-    device->FrameDrawn(frame->sequence);
+    ext->drawing.active = false;
+    ext->FrameDrawn(frame->sequence);
     this->m_queues = nullptr;
     device->state.End();
     AcquireSRWLockExclusive(&this->m_freeLock);
@@ -594,7 +596,7 @@ bool CRendererDX12::Draw() {
   return true;
 }
 
-void CRendererDX12::Present(bool) {
+void PluginRenderer::Present(bool) {
   ++this->frame;
   ++this->frames;
   const unsigned now = timeGetTime();
@@ -607,14 +609,14 @@ void CRendererDX12::Present(bool) {
     this->fps = static_cast<float>(count) / (static_cast<float>(elapsed) / 1000.0f);
   }
 
-  static constexpr char source[] = "RendererDX12.cpp";
+  static constexpr char source[] = "Renderer.cpp";
   g_renderDiagnosticLine = __LINE__;
   g_renderDiagnosticFile = source;
-  if (this->device->Threaded()) {
+  if (auto* ext = device->extensions; ext && ext->Threaded()) {
     // The frame is presented on the render thread; this one waits only while two frames are in flight.
-    DeviceDX12* const device = this->device;
-    device->Defer([device] { device->Present(); });
-    device->SubmitPacket();
+    RenderDevice* const device = this->device;
+    ext->Defer([device] { device->Present(); });
+    ext->SubmitPacket();
   } else {
     this->device->Present();
   }
@@ -622,11 +624,11 @@ void CRendererDX12::Present(bool) {
   g_renderDiagnosticFile = source;
 }
 
-void CRendererDX12::CaptureBackBuffer() {
+void PluginRenderer::CaptureBackBuffer() {
   this->m_captured = this->device->ReadScene();
 }
 
-void CRendererDX12::RestoreBackBuffer() {
+void PluginRenderer::RestoreBackBuffer() {
   if (this->m_captured.size() != static_cast<std::size_t>(this->device->width) * this->device->height) {
     this->m_captured.clear();
     return;
@@ -635,18 +637,18 @@ void CRendererDX12::RestoreBackBuffer() {
   this->device->WriteScene(this->m_captured.data());
 }
 
-bool CRendererDX12::RenderToTexture(int width, int height, const std::list<RenderCommand*>& primitives, CTexture*& texture) {
+bool PluginRenderer::RenderToTexture(int width, int height, const std::list<RenderCommand*>& primitives, CTexture*& texture) {
   // Draws the game's commands as they are now: on the render thread after every frame queued so far, waited for.
   if (this->device->Deferring()) {
     bool drawn = false;
-    this->device->SyncCall([&] { drawn = this->RenderToTexture(width, height, primitives, texture); });
+    this->device->extensions->SyncCall([&] { drawn = this->RenderToTexture(width, height, primitives, texture); });
     return drawn;
   }
-  CTextureDX12* target;
+  PluginTexture* target;
   if (texture) {
-    target = static_cast<CTextureDX12*>(texture);
+    target = static_cast<PluginTexture*>(texture);
   } else {
-    target = new (std::nothrow) CTextureDX12(*this->device);
+    target = new (std::nothrow) PluginTexture(*this->device);
     if (!target) {
       return false;
     }
@@ -684,11 +686,11 @@ bool CRendererDX12::RenderToTexture(int width, int height, const std::list<Rende
   return true;
 }
 
-bool CRendererDX12::SaveScreenshot(const char* filename, int format, CTexture* overlay, const tagRECT* rectangle) {
+bool PluginRenderer::SaveScreenshot(const char* filename, int format, CTexture* overlay, const tagRECT* rectangle) {
   // The overlay is drawn onto the last frame: on the render thread once every frame queued so far is drawn.
   if (this->device->Deferring()) {
     bool saved = false;
-    this->device->SyncCall([&] { saved = this->SaveScreenshot(filename, format, overlay, rectangle); });
+    this->device->extensions->SyncCall([&] { saved = this->SaveScreenshot(filename, format, overlay, rectangle); });
     return saved;
   }
   if (overlay) {
@@ -736,7 +738,7 @@ bool CRendererDX12::SaveScreenshot(const char* filename, int format, CTexture* o
   return format == 1 ? WriteJpeg(filename, pixels.data(), width, area) : WriteBitmap(filename, pixels.data(), width, area);
 }
 
-bool CRendererDX12::SaveBitmapResource(const char* filename, int format, CBitmapRes* bitmap) {
+bool PluginRenderer::SaveBitmapResource(const char* filename, int format, CBitmapRes* bitmap) {
   CTexture* overlay = nullptr;
 
   if (bitmap) {
@@ -749,24 +751,24 @@ bool CRendererDX12::SaveBitmapResource(const char* filename, int format, CBitmap
   return saved;
 }
 
-int CRendererDX12::SaveBitmap(const char* filename, CBitmapRes* overlay) {
+int PluginRenderer::SaveBitmap(const char* filename, CBitmapRes* overlay) {
   return this->SaveBitmapResource(filename, 0, overlay);
 }
 
-int CRendererDX12::SaveJpeg(const char* filename, CBitmapRes* overlay) {
+int PluginRenderer::SaveJpeg(const char* filename, CBitmapRes* overlay) {
   return this->SaveBitmapResource(filename, 1, overlay);
 }
 
-void CRendererDX12::CleanupTextures() {
+void PluginRenderer::CleanupTextures() {
 }
 
-bool CRendererDX12::SaveLogo(std::string filename) {
+bool PluginRenderer::SaveLogo(std::string filename) {
   CTexture* overlay = g_texMgr.Load(Resolve("scr_logo.bmp"), 0, false, true, false);
 
   return this->SaveScreenshot(filename.c_str(), 1, overlay, nullptr);
 }
 
-int CRendererDX12::LockBackBuffer() {
+int PluginRenderer::LockBackBuffer() {
   this->m_lockedBackBuffer = this->device->ReadScene();
   if (this->m_lockedBackBuffer.empty()) {
     return 0;
@@ -778,7 +780,7 @@ int CRendererDX12::LockBackBuffer() {
   return 1;
 }
 
-void CRendererDX12::UnlockBackBuffer() {
+void PluginRenderer::UnlockBackBuffer() {
   if (this->m_lockedBackBuffer.empty()) {
     return;
   }

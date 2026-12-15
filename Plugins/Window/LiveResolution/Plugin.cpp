@@ -24,8 +24,7 @@
 //   of that size), then IDirect3DDevice9Ex::ResetEx, as DeviceOwnerDX9::CheckState does after a mode change. On a 9Ex
 //   device every resource survives a reset; the back buffer is re-acquired and the reset's default render states are
 //   replaced by the game's (DeviceStateDX9 re-read, SetInitialStates, UpdateMipmapFiltering, ClipFullscreenCursor).
-// - 3–5, DirectX 12, OpenGL and Vulkan: RendererDX12_Resize, looked up in RendererDX12.dll so that plugin stays
-//   optional.
+// - 3–5, DirectX 12, OpenGL and Vulkan: look up RendererCore_Resize at runtime so RendererCore stays optional.
 // - 1, DirectX 7: DirectDraw has no reset. The size-dependent surfaces (primary, back, depth, capture) are released and
 //   made again by the exe's own DeviceOwnerDX7::CreateSurfaces, after the cooperative level for the new mode; the
 //   Direct3D device is pointed at the new render target, the depth buffer rebuilt as CreateDepth does, and the texture
@@ -174,12 +173,12 @@ namespace {
     return D3D_OK;
   }
 
-  HRESULT ResizeDX12(CRenderSystemBase* system, const Mode& mode) {
+  HRESULT ResizePluginBackend(CRenderSystemBase* system, const Mode& mode) {
     using Resize = long (*)(CRenderSystemBase*, unsigned, unsigned, bool);
-    const HMODULE module = GetModuleHandleA("RendererDX12.dll");
-    const auto resize = module ? reinterpret_cast<Resize>(GetProcAddress(module, "?RendererDX12_Resize@@YAJPAVCRenderSystemBase@@II_N@Z")) : nullptr;
+    const HMODULE module = GetModuleHandleA("RendererCore.dll");
+    const auto resize = module ? reinterpret_cast<Resize>(GetProcAddress(module, "RendererCore_Resize")) : nullptr;
     if (!resize) {
-      g_host->Log("%s: RendererDX12_Resize is unavailable", kName);
+      g_host->Log("%s: RendererCore_Resize is unavailable", kName);
       return E_NOTIMPL;
     }
     return resize(system, mode.width, mode.height, mode.fullscreen);
@@ -276,7 +275,7 @@ namespace {
     case kBackendDX12:
     case kBackendOpenGL:
     case kBackendVulkan:
-      result = ResizeDX12(system, mode);
+      result = ResizePluginBackend(system, mode);
       break;
     case kBackendDX7:
       result = ResizeDX7(mode.width, mode.height, mode.fullscreen);

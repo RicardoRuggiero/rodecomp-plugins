@@ -1,4 +1,4 @@
-#include "DeviceDX12.h"
+#include "OpenGLDevice.h"
 #include "NativeShaders.h"
 
 #include <GL/gl.h>
@@ -35,7 +35,22 @@ namespace {
   }
 
   struct OpenGLDevice final : NativeDevice {
-    using Current = QueueContext;
+    struct Current : QueueContext {
+      bool valid;
+      Current(HDC window, HGLRC context) : valid(Bind(*this, window, context)) {}
+
+      static bool Bind(QueueContext& previous, HDC window, HGLRC context) {
+        if (!context) return false;
+        HGLRC gl = wglGetCurrentContext();
+        if (gl == context) return true;
+        previous.data[0] = wglGetCurrentDC();
+        previous.data[1] = gl;
+        previous.restore = [](void** data) {
+          wglMakeCurrent(static_cast<HDC>(data[0]), static_cast<HGLRC>(data[1]));
+        };
+        return wglMakeCurrent(window, context) != FALSE;
+      }
+    };
     HWND window = nullptr;
     HDC dc = nullptr;
     HGLRC context = nullptr;
@@ -98,7 +113,7 @@ namespace {
       bool ok = true;
 #define LOAD_GL(result, name, args) \
       name = Extension<decltype(name)>(#name); \
-      if (!name) { LogDX12("RendererDX12: OpenGL missing %s", #name); ok = false; }
+      if (!name) { g_host->Log("%s: OpenGL missing %s", kName, #name); ok = false; }
       GL_FUNCTIONS(LOAD_GL)
 #undef LOAD_GL
 #undef GL_FUNCTIONS
@@ -143,24 +158,24 @@ namespace {
       return create(dc, nullptr, attributes);
     }
 
-    HRESULT Initialize(HWND handle, UINT w, UINT h, const char*) override {
+    HRESULT Initialize(HWND handle, UINT w, UINT h, const char*, bool) override {
       window = handle;
       dc = GetDC(window);
       if (!dc || !PixelFormat()) {
-        LogDX12("RendererDX12: OpenGL requires a double-buffered RGBA window pixel format");
+        g_host->Log("%s: OpenGL requires a double-buffered RGBA window pixel format", kName);
         return E_FAIL;
       }
       context = wglCreateContext(dc);
       HGLRC core = CreateContext();
       if (!core) {
-        LogDX12("RendererDX12: cannot create an OpenGL 4.5 core context");
+        g_host->Log("%s: cannot create an OpenGL 4.5 core context", kName);
         return E_FAIL;
       }
       wglDeleteContext(context);
       context = core;
       Current current(dc, context);
       if (!current.valid || !Load()) return E_FAIL;
-      LogDX12("RendererDX12: OpenGL %s on %s", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+      g_host->Log("%s: OpenGL %s on %s", kName, glGetString(GL_VERSION), glGetString(GL_RENDERER));
       swapInterval = Extension<decltype(swapInterval)>("wglSwapIntervalEXT");
       if (!Program()) return E_FAIL;
       glDisable(GL_DITHER);
@@ -210,7 +225,7 @@ namespace {
       } else {
         char log[2048] = {};
         glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-        LogDX12("RendererDX12: OpenGL %s shader: %s", stage == vertexShader ? "vertex" : "fragment", log);
+        g_host->Log("%s: OpenGL %s shader: %s", kName, stage == vertexShader ? "vertex" : "fragment", log);
       }
       glDeleteShader(shader);
       return ok != 0;
@@ -225,7 +240,7 @@ namespace {
       if (!ok) {
         char log[2048] = {};
         glGetProgramInfoLog(program, sizeof(log), nullptr, log);
-        LogDX12("RendererDX12: OpenGL program: %s", log);
+        g_host->Log("%s: OpenGL program: %s", kName, log);
         return false;
       }
       glUseProgram(program);
@@ -252,7 +267,7 @@ namespace {
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &color);
         glDeleteTextures(1, &z);
-        LogDX12("RendererDX12: cannot allocate OpenGL scene %ux%u", w, h);
+        g_host->Log("%s: cannot allocate OpenGL scene %ux%u", kName, w, h);
         return E_FAIL;
       }
       glDeleteFramebuffers(1, &sceneFbo);
@@ -271,7 +286,7 @@ namespace {
     }
 
     void BindQueueContext(QueueContext& previous) override {
-      previous.Bind(dc, context);
+      Current::Bind(previous, dc, context);
     }
 
     HRESULT Present(bool uncapped) override {
@@ -280,7 +295,7 @@ namespace {
       if (!current.valid || !GetClientRect(window, &client)) return E_FAIL;
       if (swapInterval && interval != int(!uncapped)) {
         interval = !uncapped;
-        if (!swapInterval(interval)) LogDX12("RendererDX12: OpenGL swap interval %d unavailable", interval);
+        if (!swapInterval(interval)) g_host->Log("%s: OpenGL swap interval %d unavailable", kName, interval);
       }
       // Game row zero is the first texel row throughout; only the window needs the opposite orientation.
       glBlitNamedFramebuffer(sceneFbo, 0, 0, 0, width, height, 0, client.bottom, client.right, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -443,6 +458,6 @@ namespace {
   };
 }
 
-std::unique_ptr<NativeDevice> CreateOpenGLDevice() {
-  return std::make_unique<OpenGLDevice>();
+RenderDevice* CreateOpenGLDevice() {
+  return WrapNativeDevice(new OpenGLDevice);
 }

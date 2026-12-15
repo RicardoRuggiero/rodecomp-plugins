@@ -1,4 +1,4 @@
-#include "TextureDX12.h"
+#include "Texture.h"
 
 #include "Render/Renderer.h"
 #include "Render/Primitives/TextureQuad.h"
@@ -8,7 +8,7 @@
 #include <cstring>
 
 namespace {
-  constexpr UINT MaxDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+  constexpr UINT MaxDimension = MaxTextureDimension;
 
   D3DFORMAT NativeFormat(int format) {
     switch (format) {
@@ -171,25 +171,25 @@ namespace {
   }
 }
 
-CTextureDX12::CTextureDX12(DeviceDX12& device) : m_device(&device) {
+PluginTexture::PluginTexture(RenderDevice& device) : m_device(&device) {
   this->m_textureWidth = this->m_width = 1;
   this->m_textureHeight = this->m_height = 1;
   this->m_format = TextureFormat::A1R5G5B5;
 }
 
-CTextureDX12::CTextureDX12(DeviceDX12& device, int width, int height, int format, bool dynamic, bool renderTarget) : CTextureDX12(device) {
+PluginTexture::PluginTexture(RenderDevice& device, int width, int height, int format, bool dynamic, bool renderTarget) : PluginTexture(device) {
   this->m_allowDynamic = dynamic;
   this->m_renderTarget = renderTarget;
   this->Create(width, height, format);
   this->SetImageSize(width, height);
 }
 
-CTextureDX12::~CTextureDX12() {
+PluginTexture::~PluginTexture() {
   this->FreeDib();
   this->Release();
 }
 
-void CTextureDX12::Release() {
+void PluginTexture::Release() {
   if (this->m_gpu) {
     this->m_device->RetireTexture(this, this->m_gpu);
     this->m_gpu = nullptr;
@@ -199,7 +199,7 @@ void CTextureDX12::Release() {
   this->m_pitch = 0;
 }
 
-void CTextureDX12::FreeDib() {
+void PluginTexture::FreeDib() {
   if (this->m_dc) {
     SelectObject(this->m_dc, this->m_previousBitmap);
     DeleteDC(this->m_dc);
@@ -213,15 +213,15 @@ void CTextureDX12::FreeDib() {
   this->m_previousBitmap = nullptr;
 }
 
-int CTextureDX12::BitsPerPixel() const {
+int PluginTexture::BitsPerPixel() const {
   return FormatBitsPerPixel(this->m_format);
 }
 
-std::uint8_t* CTextureDX12::Row(UINT y) {
+std::uint8_t* PluginTexture::Row(UINT y) {
   return this->m_pixels.data() + static_cast<std::size_t>(y) * this->m_pitch;
 }
 
-bool CTextureDX12::Clip(RECT& rectangle) const {
+bool PluginTexture::Clip(RECT& rectangle) const {
   rectangle.left = std::clamp<LONG>(rectangle.left, 0, this->m_textureWidth);
   rectangle.top = std::clamp<LONG>(rectangle.top, 0, this->m_textureHeight);
   rectangle.right = std::clamp<LONG>(rectangle.right, rectangle.left, this->m_textureWidth);
@@ -229,7 +229,7 @@ bool CTextureDX12::Clip(RECT& rectangle) const {
   return rectangle.right > rectangle.left && rectangle.bottom > rectangle.top;
 }
 
-bool CTextureDX12::Create(int width, int height, int format) {
+bool PluginTexture::Create(int width, int height, int format) {
   this->FreeDib();
   this->Release();
 
@@ -244,8 +244,8 @@ bool CTextureDX12::Create(int width, int height, int format) {
   this->m_pitch = this->m_textureWidth * (bitsPerPixel / 8);
   this->m_pixels.assign(static_cast<std::size_t>(this->m_pitch) * this->m_textureHeight, 0);
 
-  this->m_gpu = new GpuResource;
-  if (!this->m_device->CreateTexture(this->m_textureWidth, this->m_textureHeight, this->m_renderTarget, *this->m_gpu)) {
+  this->m_gpu = this->m_device->AllocateTexture(this->m_textureWidth, this->m_textureHeight, this->m_renderTarget);
+  if (!this->m_gpu) {
     this->Release();
     return false;
   }
@@ -255,19 +255,19 @@ bool CTextureDX12::Create(int width, int height, int format) {
   return true;
 }
 
-bool CTextureDX12::Resize(int width, int height) {
+bool PluginTexture::Resize(int width, int height) {
   return this->Create(width, height, this->m_format);
 }
 
-bool CTextureDX12::CreateRenderTarget(int width, int height) {
+bool PluginTexture::CreateRenderTarget(int width, int height) {
   this->FreeDib();
   this->Release();
   this->m_renderTarget = true;
   this->m_format = TextureFormat::A8R8G8B8;
   this->m_textureWidth = this->m_width = width;
   this->m_textureHeight = this->m_height = height;
-  this->m_gpu = new GpuResource;
-  if (!this->m_device->CreateTexture(width, height, true, *this->m_gpu)) {
+  this->m_gpu = this->m_device->AllocateTexture(width, height, true);
+  if (!this->m_gpu) {
     this->Release();
     return false;
   }
@@ -275,7 +275,7 @@ bool CTextureDX12::CreateRenderTarget(int width, int height) {
   return true;
 }
 
-void CTextureDX12::Commit(const RECT& area) {
+void PluginTexture::Commit(const RECT& area) {
   RECT rectangle = area;
   if (!this->m_gpu || this->m_pixels.empty() || !this->Clip(rectangle)) {
     return;
@@ -304,11 +304,11 @@ void CTextureDX12::Commit(const RECT& area) {
   this->m_device->UploadTexture(*this->m_gpu, this->m_scratch.data(), width, rectangle.left, rectangle.top, width, height);
 }
 
-void CTextureDX12::CommitAll() {
+void PluginTexture::CommitAll() {
   this->Commit(RECT{0, 0, static_cast<LONG>(this->m_textureWidth), static_cast<LONG>(this->m_textureHeight)});
 }
 
-SurfaceLock CTextureDX12::Lock() {
+SurfaceLock PluginTexture::Lock() {
   SurfaceLock output{};
   // Render targets live in video memory only, as D3DPOOL_DEFAULT render targets do.
   if (this->m_renderTarget || this->m_pixels.empty() || this->m_locked || this->m_dc) {
@@ -325,14 +325,14 @@ SurfaceLock CTextureDX12::Lock() {
   return output;
 }
 
-void CTextureDX12::Unlock() {
+void PluginTexture::Unlock() {
   if (this->m_locked) {
     this->m_locked = false;
     this->CommitAll();
   }
 }
 
-bool CTextureDX12::GetDC(HDC* output) {
+bool PluginTexture::GetDC(HDC* output) {
   if (this->m_renderTarget || this->m_pixels.empty() || this->m_locked || this->m_dc) {
     return false;
   }
@@ -374,7 +374,7 @@ bool CTextureDX12::GetDC(HDC* output) {
   return true;
 }
 
-void CTextureDX12::ReleaseDC(HDC dc) {
+void PluginTexture::ReleaseDC(HDC dc) {
   if (!this->m_dc || dc != this->m_dc) {
     return;
   }
@@ -401,10 +401,10 @@ void CTextureDX12::ReleaseDC(HDC dc) {
   this->Commit(dirty);
 }
 
-void CTextureDX12::Update(const RECT*) {
+void PluginTexture::Update(const RECT*) {
 }
 
-void CTextureDX12::Fill(const RECT* rectangle, std::uint32_t color) {
+void PluginTexture::Fill(const RECT* rectangle, std::uint32_t color) {
   if (this->m_pixels.empty()) {
     return;
   }
@@ -425,7 +425,7 @@ void CTextureDX12::Fill(const RECT* rectangle, std::uint32_t color) {
   this->Commit(area);
 }
 
-bool CTextureDX12::UploadCopy(int x, int y, int width, int height, const std::uint32_t* pixels, std::uint8_t blackTransparent, int sourceWidth) {
+bool PluginTexture::UploadCopy(int x, int y, int width, int height, const std::uint32_t* pixels, std::uint8_t blackTransparent, int sourceWidth) {
   const int stride = sourceWidth ? sourceWidth : width;
   int stepX = 1, stepY = 1;
   const int extentX = x + width;
@@ -512,7 +512,7 @@ bool CTextureDX12::UploadCopy(int x, int y, int width, int height, const std::ui
   return true;
 }
 
-void CTextureDX12::Upload(int x, int y, int width, int height, const std::uint32_t* pixels, int option, int sourceWidth) {
+void PluginTexture::Upload(int x, int y, int width, int height, const std::uint32_t* pixels, int option, int sourceWidth) {
   this->SetImageSize(width, height);
   this->transparent = static_cast<std::uint8_t>(option);
   if (!pixels || this->m_pixels.empty()) {
@@ -528,7 +528,7 @@ void CTextureDX12::Upload(int x, int y, int width, int height, const std::uint32
   this->UploadCopy(x, y, width, height, pixels, static_cast<std::uint8_t>(option), sourceWidth);
 }
 
-void CTextureDX12::UploadSprite(int x, int y, int width, int height, const SpriteRleImage* image, const std::uint32_t* palette) {
+void PluginTexture::UploadSprite(int x, int y, int width, int height, const SpriteRleImage* image, const std::uint32_t* palette) {
   RECT area{x, y, x + width, y + height};
   if (this->m_pixels.empty() || !this->Clip(area) || area.left != x || area.top != y || area.right != x + width || area.bottom != y + height) {
     return;
@@ -546,8 +546,8 @@ void CTextureDX12::UploadSprite(int x, int y, int width, int height, const Sprit
   this->Commit(area);
 }
 
-bool CTextureDX12::CopyTexture(CTexture* source, int sourceX, int sourceY, int sourceWidth, int sourceHeight, int x, int y, int width, int height) {
-  auto* other = static_cast<CTextureDX12*>(source);
+bool PluginTexture::CopyTexture(CTexture* source, int sourceX, int sourceY, int sourceWidth, int sourceHeight, int x, int y, int width, int height) {
+  auto* other = static_cast<PluginTexture*>(source);
   RECT from{sourceX, sourceY, sourceX + sourceWidth, sourceY + sourceHeight};
   RECT to{x, y, x + width, y + height};
   if (this->m_pixels.empty() || other->m_pixels.empty() || !other->Clip(from) || !this->Clip(to)) {

@@ -1,9 +1,9 @@
-#ifndef RAGEXE_PLUGIN_RENDERERDX12_TEXTUREDX12_H
-#define RAGEXE_PLUGIN_RENDERERDX12_TEXTUREDX12_H
+#ifndef RAGEXE_PLUGIN_RENDERERCORE_TEXTURE_H
+#define RAGEXE_PLUGIN_RENDERERCORE_TEXTURE_H
 
 #include "Render/Textures/Texture.h"
 
-#include "DeviceDX12.h"
+#include "RenderDevice.h"
 
 #include <cstdint>
 #include <vector>
@@ -11,11 +11,11 @@
 // A CPU copy of the texture in its native D3D9 format (16 or 32 bits per pixel) is the image Lock, GetDC and the
 // upload paths edit; every edit converts the touched rectangle to BGRA8 and sends it to the GPU texture right away.
 // Render targets (RenderToTexture) live on the GPU only and, like DX9 default-pool render targets, cannot be locked.
-class CTextureDX12 : public CTexture {
+class PluginTexture : public CTexture {
 public:
-  explicit CTextureDX12(DeviceDX12& device);
-  CTextureDX12(DeviceDX12& device, int width, int height, int format, bool dynamic, bool renderTarget);
-  ~CTextureDX12() override;
+  explicit PluginTexture(RenderDevice& device);
+  PluginTexture(RenderDevice& device, int width, int height, int format, bool dynamic, bool renderTarget);
+  ~PluginTexture() override;
   bool Resize(int width, int height) override;
   SurfaceLock Lock() override;
   void Unlock() override;
@@ -30,7 +30,7 @@ public:
   // An exact-size A8R8G8B8 render target, as RenderToTexture's D3DUSAGE_RENDERTARGET texture.
   bool CreateRenderTarget(int width, int height);
 
-  // The GPU texture, or nullptr when none exists (DeviceDX12 then samples white). With the render thread its
+  // The GPU texture, or nullptr when none exists (RenderDevice then samples white). With the render thread its
   // resource is created there, in order: read it only on that thread.
   GpuResource* Resource() {
     return this->m_gpu;
@@ -51,11 +51,11 @@ private:
   bool UploadCopy(int x, int y, int width, int height, const std::uint32_t* pixels, std::uint8_t blackTransparent, int sourceWidth);
   void FreeDib();
 
-  DeviceDX12* m_device;
+  RenderDevice* m_device;
   bool m_allowDynamic = false;
   bool m_renderTarget = false;
   bool m_locked = false;
-  // Allocated per Create and handed to DeviceDX12::RetireTexture on release: a frame queued before may still draw it.
+  // Allocated per Create and handed to RenderDevice::RetireTexture on release: a frame queued before may still draw it.
   GpuResource* m_gpu = nullptr;
   std::vector<std::uint8_t> m_pixels;
   UINT m_pitch = 0;

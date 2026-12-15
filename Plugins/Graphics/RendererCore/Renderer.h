@@ -1,10 +1,10 @@
-#ifndef RAGEXE_PLUGIN_RENDERERDX12_RENDERERDX12_H
-#define RAGEXE_PLUGIN_RENDERERDX12_RENDERERDX12_H
+#ifndef RAGEXE_PLUGIN_RENDERERCORE_RENDERER_H
+#define RAGEXE_PLUGIN_RENDERERCORE_RENDERER_H
 
 #include "Render/Renderer.h"
 
-#include "DeviceDX12.h"
-#include "TextureDX12.h"
+#include "RenderDevice.h"
+#include "Texture.h"
 
 #include <cstdint>
 #include <list>
@@ -14,7 +14,7 @@
 // The addresses of a pool's elements, for a membership test of one probe. Each pool element is its own deque block
 // (40 bytes and more), so no address range covers a pool; its elements never move, and it only grows, so the table
 // is built again only when the pool's size changed.
-struct PoolIndexDX12 {
+struct QueuePoolIndex {
   std::vector<const void*> slots;
   std::size_t built = ~std::size_t(0);
 
@@ -44,17 +44,17 @@ struct PoolIndexDX12 {
   }
 };
 
-// What CRendererDX12::DrawQueues reads of a frame: the game's queues, swapped in. Without the render thread they are
-// swapped back after the draw. With it (CRendererDX12::Snapshot) the frame keeps them, and the game's four pools
+// What PluginRenderer::DrawQueues reads of a frame: the game's queues, swapped in. Without the render thread they are
+// swapped back after the draw. With it (PluginRenderer::Snapshot) the frame keeps them, and the game's four pools
 // too: the game gets this frame's previous queues and pools (drawn by then) for its next frame, so the commands and
 // vertices it took from its pools are drawn where they are. Only what the game owns elsewhere (commands that are
 // members of effects and windows, vertices of effects' triangles) is copied. Commands keep the game's CTexture*
-// (DeviceDX12::ResolveTexture).
-struct FrameQueuesDX12 {
-  FrameQueuesDX12() = default;
-  FrameQueuesDX12(const FrameQueuesDX12&) = delete;
-  FrameQueuesDX12& operator=(const FrameQueuesDX12&) = delete;
-  ~FrameQueuesDX12();
+// (RenderDevice::ResolveTexture).
+struct PluginFrameQueues {
+  PluginFrameQueues() = default;
+  PluginFrameQueues(const PluginFrameQueues&) = delete;
+  PluginFrameQueues& operator=(const PluginFrameQueues&) = delete;
+  ~PluginFrameQueues();
 
   std::vector<RenderCommand*> opaque, preOpaque, postOpaque, secondaryOpaque, customBlend, topmostCustomBlend;
   std::vector<DepthPrimitive> depthSortedAlpha, alphaTested, noDepthAlpha, alpha, secondaryAlpha, depthSortedAdditive, additive,
@@ -67,7 +67,7 @@ struct FrameQueuesDX12 {
   decltype(RenderPrimitivePool::m_commands) primitivePool;
   decltype(LightmappedPrimitivePool::m_commands) lightmappedPool;
   decltype(RenderVertexPool::m_active) vertexActive;
-  PoolIndexDX12 commandIndex, primitiveIndex;  // of commandPool and primitivePool, moved with them
+  QueuePoolIndex commandIndex, primitiveIndex;  // of commandPool and primitivePool, moved with them
 
   bool fogDirty = false;
   int fogEnabled = 0;
@@ -96,12 +96,12 @@ struct FrameQueuesDX12 {
   }
 };
 
-// CRendererDX9 on DeviceDX12. The CRenderer base is untouched: the game calls
+// CRendererDX9 on RenderDevice. The CRenderer base is untouched: the game calls
 // static_cast<CRendererDX9*>(g_renderer)->Submit(...), which only uses base queues and fog.
-class CRendererDX12 : public CRenderer {
+class PluginRenderer : public CRenderer {
 public:
-  explicit CRendererDX12(DeviceDX12& device);
-  ~CRendererDX12() override;
+  explicit PluginRenderer(RenderDevice& device);
+  ~PluginRenderer() override;
   void SetCamera(const float* eye, const float* target, const float* up) override;
   void SetLighting(const float* direction, const float* diffuse, const float* ambient) override;
   void SetClearColor(unsigned color) override;
@@ -132,15 +132,17 @@ public:
   void DrawAuxiliaryQueue();
   void DrawBaseQueue();
   // The frame `queues` (m_queues while it draws), as CRendererDX9::DrawQueues.
-  void DrawQueues(FrameQueuesDX12& queues);
+  void DrawQueues(PluginFrameQueues& queues);
   void ApplyFog();
   // The GPU side a queued CTexture* stands for in the frame being drawn.
   GpuResource* Texture(const CTexture* texture) {
-    return this->device->ResolveTexture(texture);
+    if (!texture) return nullptr;
+    if (device->extensions) return device->extensions->ResolveTexture(texture);
+    return static_cast<PluginTexture*>(const_cast<CTexture*>(texture))->Resource();
   }
   bool SaveScreenshot(const char* filename, int format, CTexture* overlay, const tagRECT* rectangle);
 
-  DeviceDX12* device;
+  RenderDevice* device;
   unsigned clearColor = 0;
   unsigned lastTick = 0;
   unsigned frames = 0;
@@ -151,10 +153,10 @@ private:
   void Draw(D3DPRIMITIVETYPE type, const void* vertices, int vertexCount, UINT stride, const std::uint16_t* indices, UINT indexCount, bool lightmapped);
   void DrawLightmapped(const LightmappedCommand* primitive);
   // The fog and options of this frame, read on the game's thread.
-  void CaptureState(FrameQueuesDX12& queues);
+  void CaptureState(PluginFrameQueues& queues);
   // Moves the frame's queues and pools into `queues` and copies what lives outside the pools (RenderThread).
-  void Snapshot(FrameQueuesDX12& queues);
-  PoolIndexDX12 m_commandIndex, m_primitiveIndex;  // of the pools the game holds now
+  void Snapshot(PluginFrameQueues& queues);
+  QueuePoolIndex m_commandIndex, m_primitiveIndex;  // of the pools the game holds now
 
   // Picks the render thread and early submit by measurement (Tuner::Frame): at idle the hand-off and the extra
   // executes cost more than they save; with many actors the render thread wins.
@@ -174,10 +176,10 @@ private:
     void Frame(bool threadAllowed, int& out);
   } m_tuner;
 
-  FrameQueuesDX12* m_queues = nullptr;   // the frame DrawQueues draws
-  FrameQueuesDX12 m_direct;              // RenderThread off: the game's queues, swapped in for the draw
+  PluginFrameQueues* m_queues = nullptr;   // the frame DrawQueues draws
+  PluginFrameQueues m_direct;              // RenderThread off: the game's queues, swapped in for the draw
   // RenderThread: copied frames the render thread has drawn, kept for their capacity (under m_freeLock).
-  std::vector<std::unique_ptr<FrameQueuesDX12>> m_free;
+  std::vector<std::unique_ptr<PluginFrameQueues>> m_free;
   SRWLOCK m_freeLock = SRWLOCK_INIT;
   unsigned m_sequence = 0;               // frames drawn, for RendererDX12_AddPublishCallback
 
