@@ -4,6 +4,10 @@
 
 #include "RendererCoreApi.h"
 #include "RenderSystem.h"
+#include "WorldQueue.h"
+#include "FrameStats.h"
+#include "Contents/Actors/RenderObject.h"
+#include "UI/Window/UIWindowMgr.h"
 #include <d3d9.h>
 
 #include "Client/Session/Session.h"
@@ -152,6 +156,7 @@ namespace {
         const Registration& entry = g_backends[backend];
         HRESULT result = E_OUTOFMEMORY;
         if (RenderDevice* device = entry.create()) {
+          device->fastEnabled = g_fastGeometry;
           auto* renderer = new (std::nothrow) PluginRenderSystem(backend, device);
           if (renderer) {
             result = renderer->Initialize(window);
@@ -238,8 +243,34 @@ extern "C" RENDERERCORE_API long RendererCore_Resize(CRenderSystemBase* system, 
   return static_cast<PluginRenderSystem*>(system)->Resize(width, height, fullscreen);
 }
 
+namespace {
+  void (CRenderObject::*drawSprite)(int, bool, float);
+  void (UIWindowMgr::*drawWindows)();
+  struct SpriteTimer : CRenderObject {
+    void TimedSprite(int matrix, bool seasonal, float offset) {
+      BuildTimer timer(RendererBuildSprite);
+      (this->*drawSprite)(matrix, seasonal, offset);
+    }
+  };
+  struct WindowTimer : UIWindowMgr {
+    void TimedWindows() {
+      BuildTimer timer(RendererBuildUi);
+      (this->*drawWindows)();
+    }
+  };
+}
+
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_host = host;
+  if (host->version >= 2 && host->PluginVersion("PerfMonitor")) {
+    if (!ro::Hook(host, &CRenderObject::DrawSprite, &SpriteTimer::TimedSprite, drawSprite, kName) ||
+        !ro::Hook(host, &UIWindowMgr::DrawWindows, &WindowTimer::TimedWindows, drawWindows, kName)) return false;
+  }
+  g_fastGeometry = host->version >= 6 && host->SettingBool(kName, "FastGeometry");
+  if (g_fastGeometry) {
+    if (!InstallGroundCache(host) || !InstallModelCache(host) || !InstallSpatialCache(host)) return false;
+    host->Log("%s: GPU world geometry and sprite batching enabled", kName);
+  }
   return host->Replace(FunctionAddress(&EnumerateRenderBackends), FunctionAddress(&AvailableBackends), kName) &&
          host->Replace(FunctionAddress(&EnumerateRenderAdapters), FunctionAddress(&AvailableAdapters), kName) &&
          host->Replace(FunctionAddress(&EnumerateDisplayModes), FunctionAddress(&AvailableModes), kName) &&

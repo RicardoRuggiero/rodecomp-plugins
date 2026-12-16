@@ -1,6 +1,7 @@
 name = "ProcessPriority"
 category = "Performance"
-version = "2.1.1"
+version = "2.2.0"
+libs = ["winmm.lib"]
 description = "Runs the client at the chosen process priority at startup and whenever the window becomes active, and optionally keeps normal priority while it is in the background."
 
 [settings.Priority]
@@ -23,3 +24,37 @@ default = "Idle"
 [settings.InactivePriority.choices]
 Idle = { label = "Idle", description = "The game slows right down while another window is in front, as it always does." }
 Normal = { label = "Normal", description = "The game keeps running normally behind other windows (useful with several clients open)." }
+
+[settings.PerformanceCores]
+type = "enum"
+label = "Performance cores (experimental)"
+description = "On processors with performance and efficiency cores, asks Windows to prefer the performance cores. Windows still uses other cores when these are busy. Does nothing on other processors or before Windows 10."
+values = ["Off", "Game", "MainThread"]
+default = "Off"
+
+[settings.PerformanceCores.choices]
+Off = { label = "Off", description = "Windows chooses the cores, as usual." }
+Game = { label = "Whole game", description = "Every thread of the game prefers the performance cores." }
+MainThread = { label = "Main thread", description = "Only the thread that runs and draws the game prefers the performance cores." }
+
+[settings.PowerThrottling]
+type = "enum"
+label = "Power throttling (experimental)"
+description = "Whether Windows may slow the game down to save power (efficiency mode). Needs Windows 10 1709 or later."
+values = ["Default", "Never"]
+default = "Default"
+
+[settings.PowerThrottling.choices]
+Default = { label = "Windows decides", description = "As usual." }
+Never = { label = "Never", description = "Windows keeps the game at full speed and honours its timer requests even while it is minimized or in the background." }
+
+[settings.TimerResolution]
+type = "enum"
+label = "Timer resolution (experimental)"
+description = "How finely Windows wakes the game from waits. Finer is more responsive with a frame limit but costs a little power."
+values = ["Default", "1ms"]
+default = "Default"
+
+[settings.TimerResolution.choices]
+Default = { label = "Default", description = "Whatever the game and Windows use." }
+1ms = { label = "1 ms", description = "Requests 1 ms timer resolution for the life of the game (timeBeginPeriod)." }

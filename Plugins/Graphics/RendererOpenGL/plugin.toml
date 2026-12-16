@@ -1,8 +1,22 @@
 name = "RendererOpenGL"
 category = "Graphics"
-version = "1.0.0"
+version = "2.1.1"
 description = "Adds OpenGL to Settings > Graphics > Graphics API. If OpenGL cannot start, the game uses DirectX 9."
 libs = ["opengl32.lib", "user32.lib", "gdi32.lib"]
 
 [dependencies]
-RendererCore = "^1.0.0"
+RendererCore = "^2.3.0"
+
+[settings.PresentationRate]
+type = "int"
+label = "Maximum presentation rate"
+description = "0 sends every frame to the display as usual. With VSync off, a positive rate limits only screen updates, not rendering or input. Try your monitor's refresh rate. Rendering extra frames uses more power."
+default = 0
+min = 0
+max = 5000
+
+[settings.DirectPresent]
+type = "bool"
+label = "Draw straight to the window"
+description = "Frames that start by clearing the screen are drawn into the window's image without an extra copy. Turn this off if the screen flickers or shows old frames."
+default = true

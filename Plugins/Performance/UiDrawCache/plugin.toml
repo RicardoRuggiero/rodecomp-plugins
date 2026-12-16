@@ -1,0 +1,21 @@
+name = "UiDrawCache"
+category = "Performance"
+version = "1.1.0"
+description = "Stops the game from sending an interface window's picture to the graphics card again when it has not changed since the last time, and sends only the changed parts of a large window. Windows and their text look exactly the same."
+
+[dependencies]
+OptimizeSwitch = "^2.0.0"
+
+[settings.UploadMemoryMB]
+type = "int"
+label = "Memory for window copies (MB)"
+description = "How much memory is used to remember what each window last looked like. Windows that do not fit are sent to the graphics card as before."
+default = 32
+min = 4
+max = 512
+
+[settings.Verify]
+type = "bool"
+label = "Check against the game (diagnostics)"
+description = "Sends every window to the graphics card anyway and writes to RoPluginHost.log, every second, how many sends would have been skipped. For testing only."
+default = false

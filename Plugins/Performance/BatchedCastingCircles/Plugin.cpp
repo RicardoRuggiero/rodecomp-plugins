@@ -28,9 +28,19 @@
 // limit checked before each quad. A quad drawn twice by the original is emitted twice. The foreground squares
 // (`extra` 1: fixed depth) and any primitive bound for another queue run the original.
 //
+// Early culling: a triangle whose three vertices are all beyond one edge of the viewport (with a 1-pixel margin)
+// covers no pixel, so it is left out of the index list; it still counts toward the 510-triangle limit, as the original
+// submitted it, so the limit is reached at the same triangle.
+//
+// Reuse: a circle or ground aura whose inputs (rings or quads, view matrix, position, viewport, depth fog) are
+// bit-identical to what the same primitive was built from last time (a still camera over a still zone) copies the
+// vertices and indices built then instead of building again. The output depends on nothing else, so the copy is what
+// a build gives.
+//
 // RENDERCASTING_VERIFY=1 (environment) runs the original for every circle and ground aura as well, takes its
 // triangles at SubmitTriangle instead of queueing them, and compares them bit for bit with the batched ones (and, for
-// ground auras, the slots the original writes); logged once a second.
+// ground auras, the slots the original writes); logged once a second. Verification turns culling and reuse off; with
+// ParticleRenderer's off-screen culling on, the original's off-screen triangles are not captured, so verify with it off.
 #include "RoPlugin.h"
 #include "OptimizeSwitchApi.h"
 
@@ -43,6 +53,7 @@
 #include "Render/Primitives/DepthAlpha.h"
 #include "Render/Primitives/RenderPrimitive.h"
 #include "Render/Primitives/RenderQueues.h"
+#include "Render/Primitives/TextureQuad.h"
 #include "Render/Projection/RenderProjection.h"
 #include "Render/Renderer.h"
 #include "Utility/Math/AffineMatrix.h"
@@ -51,10 +62,12 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 #include <windows.h>
 
@@ -67,11 +80,13 @@ namespace {
   void (CView::*g_viewRender)();
   const RoHostApi* g_host;
   bool g_verify;
+  bool g_cull;  // off-screen triangles left out and identical circles reused (not while verifying)
 
   // CRenderer::Project's expressions, in its order, on what it reads: the same result to the bit.
   struct Projector {
     float m[12];
     float numerator, offset, scaleX, scaleY, centerX, centerY;
+    float width, height;  // the viewport, for culling
     vector3d position;
 
     RenderVertex operator()(vector3d point) const {
@@ -91,9 +106,51 @@ namespace {
     }
   };
 
+  void Capture(Projector& p, const matrix& wtm, const vector3d& position) {
+    std::memcpy(p.m, wtm.values, sizeof(p.m));
+    p.numerator = g_projectionDepthNumerator;
+    p.offset = g_projectionDepthOffset;
+    p.scaleX = g_renderer->viewport.scaleX;
+    p.scaleY = g_renderer->viewport.scaleY;
+    p.centerX = static_cast<float>(g_renderer->viewport.centerX);
+    p.centerY = static_cast<float>(g_renderer->viewport.centerY);
+    p.width = static_cast<float>(g_renderer->viewport.width);
+    p.height = static_cast<float>(g_renderer->viewport.height);
+    p.position = position;
+  }
+
+  // False when the triangle lies wholly beyond one edge of the viewport: it covers no pixel.
+  bool OnScreen(const Projector& p, const RenderVertex& a, const RenderVertex& b, const RenderVertex& c) {
+    if (!g_cull) return true;
+    const float right = p.width + 1.0f, bottom = p.height + 1.0f;
+    if (a.x < -1.0f && b.x < -1.0f && c.x < -1.0f) return false;
+    if (a.y < -1.0f && b.y < -1.0f && c.y < -1.0f) return false;
+    if (a.x > right && b.x > right && c.x > right) return false;
+    if (a.y > bottom && b.y > bottom && c.y > bottom) return false;
+    return true;
+  }
+
+  // What a primitive was last built into, with the inputs it was built from.
+  struct Reuse {
+    std::vector<unsigned char> key;
+    std::vector<RenderVertex> vertices;
+    std::vector<std::uint16_t> indices;
+    unsigned lastFrame = 0;
+    unsigned generation = 0;  // bumped per new key: a build stores its result only under its own key
+    bool valid = false;
+  };
+
+  // The depth fog applied after building: part of the inputs.
+  struct Fog {
+    float depthStart, depthEnd;
+    int supported;
+  };
+  Fog CurrentFog() { return {g_depthStart, g_depthEnd, g_renderer->fog.supported ? 1 : 0}; }
+
   // What a circle is made of, copied when the game renders it.
   struct Circle {
     Projector project;
+    Fog fog;
     struct Ring {
       std::uint32_t color;
       std::int16_t fullDisplayAngle, rotStart, riseAngle;
@@ -103,9 +160,12 @@ namespace {
     int ringCount;
     float textureV;
     int maxVertices;
+    // Everything above is the reuse key (zeroed first, padding included).
     RenderVertex* vertices;
     std::uint16_t* indices;
     RenderCommand* command;  // queued empty, filled by Build
+    Reuse* reuse;
+    unsigned generation;
   };
 
   bool SameBits(const RenderVertex& a, const RenderVertex& b) { return std::memcmp(&a, &b, sizeof(RenderVertex)) == 0; }
@@ -186,9 +246,13 @@ namespace {
           d.u = left;
           d.v = 0.0f;
 
+          // The original submits (and counts) every visible triangle; only those on screen are emitted.
           const bool first = Visible(a, b, c);
           const bool second = Visible(d, c, a);
-          if (first || second) {
+          const bool drawFirst = first && OnScreen(circle.project, a, b, c);
+          const bool drawSecond = second && OnScreen(circle.project, d, c, a);
+          rpCnt += static_cast<int>(first) + static_cast<int>(second);
+          if (drawFirst || drawSecond) {
             int ia = sharedBottom, id = sharedTop;
             if (ia < 0 || !SameBits(out[ia], a)) {
               ia = vertexCount;
@@ -202,17 +266,15 @@ namespace {
             out[vertexCount++] = b;
             const int ic = vertexCount;
             out[vertexCount++] = c;
-            if (first) {
+            if (drawFirst) {
               indices[indexCount++] = static_cast<std::uint16_t>(ia);
               indices[indexCount++] = static_cast<std::uint16_t>(ib);
               indices[indexCount++] = static_cast<std::uint16_t>(ic);
-              ++rpCnt;
             }
-            if (second) {
+            if (drawSecond) {
               indices[indexCount++] = static_cast<std::uint16_t>(id);
               indices[indexCount++] = static_cast<std::uint16_t>(ic);
               indices[indexCount++] = static_cast<std::uint16_t>(ia);
-              ++rpCnt;
             }
             nextBottom = ib;
             nextTop = ic;
@@ -230,29 +292,52 @@ namespace {
     return indexCount / 3;
   }
 
+  // Keeps what a build produced for reuse, unless the primitive was queued again with other inputs since.
+  void Store(Reuse* reuse, unsigned generation, const RenderVertex* vertices, const std::uint16_t* indices,
+             const RenderCommand& command) {
+    if (!reuse || reuse->generation != generation) return;
+    reuse->vertices.assign(vertices, vertices + command.vertexCount);
+    reuse->indices.assign(indices, indices + command.indexCount);
+    reuse->valid = true;
+  }
+
+  // Copies a reused build into the frame's buffers and the queued command.
+  void Replay(const Reuse& reuse, RenderVertex* vertices, std::uint16_t* indices, RenderCommand* command) {
+    std::memcpy(vertices, reuse.vertices.data(), reuse.vertices.size() * sizeof(RenderVertex));
+    std::memcpy(indices, reuse.indices.data(), reuse.indices.size() * sizeof(std::uint16_t));
+    command->indexCount = static_cast<std::uint32_t>(reuse.indices.size());
+    command->vertexCount = static_cast<std::int32_t>(reuse.vertices.size());
+  }
+
   // Fills a queued command, as Submit would have seen it (depth fog included).
   void Fill(Circle& circle) {
     int vertexCount = 0;
     const int triangles = Build(circle, vertexCount);
-    if (g_renderer->fog.supported) {
+    if (circle.fog.supported) {
       for (int i = 0; i < vertexCount; ++i) circle.vertices[i].specular = DepthAlpha(circle.vertices[i].rhw);
     }
     RenderCommand* command = circle.command;
     command->indexCount = static_cast<std::uint32_t>(triangles) * 3;
     command->vertexCount = triangles ? vertexCount : 0;
+    Store(circle.reuse, circle.generation, circle.vertices, circle.indices, *command);
   }
 
   // A ground aura: its quads (corners before the primitive's position, as RenderTeiRect receives them).
   struct Quads {
     Projector project;
+    Fog fog;
+    int count;
     struct Quad {
       vector3d corners[4];
       std::uint32_t color;
     } quads[32];
-    int count;
+    // The reuse key is everything up to the `count` used quads.
+    std::size_t KeySize() const { return offsetof(Quads, quads) + static_cast<std::size_t>(count) * sizeof(Quad); }
     RenderVertex* vertices;
     std::uint16_t* indices;
     RenderCommand* command;
+    Reuse* reuse;
+    unsigned generation;
   };
 
   // RenderTeiRect (18 arguments, f1 0, extra 0, tx 0, tx2 1, ty1 0, ty2 1) for each quad, in order.
@@ -279,23 +364,24 @@ namespace {
       d.v = 0.0f;
       const bool first = Visible(a, b, c);
       const bool second = Visible(d, c, a);
-      if (!first && !second) continue;
+      const bool drawFirst = first && OnScreen(job.project, a, b, c);
+      const bool drawSecond = second && OnScreen(job.project, d, c, a);
+      rpCnt += static_cast<int>(first) + static_cast<int>(second);  // the original's count, culled or not
+      if (!drawFirst && !drawSecond) continue;
       const int base = vertexCount;
       job.vertices[vertexCount++] = a;
       job.vertices[vertexCount++] = b;
       job.vertices[vertexCount++] = c;
       job.vertices[vertexCount++] = d;
-      if (first) {
+      if (drawFirst) {
         job.indices[indexCount++] = static_cast<std::uint16_t>(base);
         job.indices[indexCount++] = static_cast<std::uint16_t>(base + 1);
         job.indices[indexCount++] = static_cast<std::uint16_t>(base + 2);
-        ++rpCnt;
       }
-      if (second) {
+      if (drawSecond) {
         job.indices[indexCount++] = static_cast<std::uint16_t>(base + 3);
         job.indices[indexCount++] = static_cast<std::uint16_t>(base + 2);
         job.indices[indexCount++] = static_cast<std::uint16_t>(base);
-        ++rpCnt;
       }
     }
     return indexCount / 3;
@@ -304,11 +390,12 @@ namespace {
   void FillQuads(Quads& job) {
     int vertexCount = 0;
     const int triangles = BuildQuads(job, vertexCount);
-    if (g_renderer->fog.supported) {
+    if (job.fog.supported) {
       for (int i = 0; i < vertexCount; ++i) job.vertices[i].specular = DepthAlpha(job.vertices[i].rhw);
     }
     job.command->indexCount = static_cast<std::uint32_t>(triangles) * 3;
     job.command->vertexCount = triangles ? vertexCount : 0;
+    Store(job.reuse, job.generation, job.vertices, job.indices, *job.command);
   }
 
   // The frame's vertices and indices: the queued commands point here until the frame is drawn.
@@ -428,6 +515,38 @@ namespace {
     }
   }
 
+  // Reuse, keyed by primitive: entries are only created, compared and pruned on the game's thread while no build is in
+  // flight (a build in flight may still store into its entry), so a worker never races the game's thread.
+  std::unordered_map<const CEffectPrim*, Reuse> g_reuse;
+  unsigned g_lastPrune;
+
+  // The primitive's entry; `hit` when it holds a build of exactly `key`. Null when reuse is off.
+  Reuse* Lookup(const CEffectPrim* prim, const void* key, std::size_t size, bool& hit, unsigned& generation) {
+    hit = false;
+    if (!g_cull || g_inFlight) return nullptr;
+    Reuse& reuse = g_reuse[prim];
+    reuse.lastFrame = g_renderer->frame;
+    if (reuse.valid && reuse.key.size() == size && std::memcmp(reuse.key.data(), key, size) == 0) {
+      hit = true;
+      return &reuse;
+    }
+    const auto* bytes = static_cast<const unsigned char*>(key);
+    reuse.key.assign(bytes, bytes + size);
+    reuse.valid = false;
+    generation = ++reuse.generation;
+    return &reuse;
+  }
+
+  // Drops entries of primitives not drawn for a second or so (their memory may hold another primitive by then).
+  void PruneReuse() {
+    const unsigned frame = g_renderer->frame;
+    if (g_inFlight || frame - g_lastPrune < 64) return;
+    g_lastPrune = frame;
+    for (auto it = g_reuse.begin(); it != g_reuse.end();) {
+      it = frame - it->second.lastFrame > 64 ? g_reuse.erase(it) : std::next(it);
+    }
+  }
+
   // Verification: the original's triangles, taken at SubmitTriangle.
   struct Captured {
     RenderVertex vertices[3];
@@ -476,6 +595,7 @@ namespace {
   struct ViewHook : CView {
     void RenderDetour() {
       if (!OptimizeSwitch_Enabled()) return (this->*g_viewRender)();
+      PruneReuse();
       ++g_viewDepth;
       (this->*g_viewRender)();
       if (--g_viewDepth == 0 && (!g_pending.empty() || !g_pendingQuads.empty())) {
@@ -717,7 +837,7 @@ namespace {
       const bool unsortedQueue =
           (flags & RSF_ALPHA) && (flags & RSF_CUSTOM_BLEND) && ((flags & RSF_TOPMOST) || !(flags & RSF_NO_DEPTH));
       Quads job;
-      job.count = 0;
+      std::memset(&job, 0, sizeof(job));
       std::uint32_t destBlend = 0;
       if (unsortedQueue) {
         if (sized) {
@@ -736,15 +856,8 @@ namespace {
       }
       if (job.count == 0) return;
 
-      Projector& p = job.project;
-      std::memcpy(p.m, wtm.values, sizeof(p.m));
-      p.numerator = g_projectionDepthNumerator;
-      p.offset = g_projectionDepthOffset;
-      p.scaleX = g_renderer->viewport.scaleX;
-      p.scaleY = g_renderer->viewport.scaleY;
-      p.centerX = static_cast<float>(g_renderer->viewport.centerX);
-      p.centerY = static_cast<float>(g_renderer->viewport.centerY);
-      p.position = this->placement.position;
+      Capture(job.project, wtm, this->placement.position);
+      job.fog = CurrentFog();
 
       g_arena.Begin(g_renderer->frame);
       job.vertices = g_arena.Vertices(static_cast<std::size_t>(job.count) * 4);
@@ -775,8 +888,12 @@ namespace {
         this->VerifyAura(job, triangles, destBlend, texture, slotsSame);
       }
 
+      bool hit;
+      job.reuse = Lookup(this, &job, job.KeySize(), hit, job.generation);
       g_renderer->Submit(command, static_cast<int>(flags));  // empty: Submit's depth fog runs in FillQuads
-      if (g_viewDepth > 0) {
+      if (hit) {
+        Replay(*job.reuse, job.vertices, job.indices, command);
+      } else if (g_viewDepth > 0) {
         g_pendingQuads.push_back(job);
       } else {
         FillQuads(job);
@@ -853,21 +970,14 @@ namespace {
       unsigned char red, green, blue;
       bool faintAlpha;
       this->Palette(blend, red, green, blue, faintAlpha, circle.textureV);
+      circle.fog = CurrentFog();
       const RagEffectScene& master = this->state.master->scene;
       const int finalRed = master.colorChannels[0] != -1 ? static_cast<unsigned char>(master.colorChannels[0]) : red;
       const int finalGreen = master.colorChannels[1] != -1 ? static_cast<unsigned char>(master.colorChannels[1]) : green;
       const int finalBlue = master.colorChannels[2] != -1 ? static_cast<unsigned char>(master.colorChannels[2]) : blue;
       destBlendOut = static_cast<std::uint32_t>(master.colorChannels[3] != -1 ? master.colorChannels[3] : blend);
 
-      Projector& p = circle.project;
-      std::memcpy(p.m, wtm.values, sizeof(p.m));
-      p.numerator = g_projectionDepthNumerator;
-      p.offset = g_projectionDepthOffset;
-      p.scaleX = g_renderer->viewport.scaleX;
-      p.scaleY = g_renderer->viewport.scaleY;
-      p.centerX = static_cast<float>(g_renderer->viewport.centerX);
-      p.centerY = static_cast<float>(g_renderer->viewport.centerY);
-      p.position = this->placement.position;
+      Capture(circle.project, wtm, this->placement.position);
 
       circle.ringCount = 0;
       circle.maxVertices = 0;
@@ -915,6 +1025,7 @@ namespace {
       const bool unsortedQueue =
           (flags & RSF_ALPHA) && (flags & RSF_CUSTOM_BLEND) && ((flags & RSF_TOPMOST) || !(flags & RSF_NO_DEPTH));
       Circle circle;
+      std::memset(&circle, 0, sizeof(circle));  // the reuse key compares its bytes, padding included
       std::uint32_t destBlend = 0;
       if (!unsortedQueue || !this->Snapshot(wtm, circle, destBlend)) {
         ++g_fallbacks;
@@ -949,8 +1060,12 @@ namespace {
         this->Verify(circle, triangles, destBlend, texture);
       }
 
+      bool hit;
+      circle.reuse = Lookup(this, &circle, offsetof(Circle, vertices), hit, circle.generation);
       g_renderer->Submit(command, static_cast<int>(flags));  // empty: Submit's depth fog runs in Fill
-      if (g_viewDepth > 0) {
+      if (hit) {
+        Replay(*circle.reuse, circle.vertices, circle.indices, command);
+      } else if (g_viewDepth > 0) {
         g_pending.push_back(circle);
       } else {
         Fill(circle);
@@ -963,6 +1078,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_host = host;
   char flag[4] = {};
   g_verify = GetEnvironmentVariableA("RENDERCASTING_VERIFY", flag, sizeof(flag)) && flag[0] == '1';
+  g_cull = !g_verify;
   if (!ro::Hook(host, &CEffectPrim::Render3DCasting, &PrimHook::Render3DCastingDetour, g_render3DCasting, kName) ||
       !ro::HookVirtual<&CView::Render>(host, &ViewHook::RenderDetour, g_viewRender, kName) ||
       !ro::Hook(host, &CGameMode::DrawMiniMapNumber, &GameModeHook::DrawMiniMapNumberDetour, g_drawMiniMapNumber, kName) ||

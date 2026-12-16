@@ -156,8 +156,33 @@ namespace {
     return t_renderThread == 1;
   }
 
-  View CurrentView() {
+  // A graphics driver can run synchronously on the game thread. Its timers must
+  // advance even in a paused scene (nvoglv32 divides by the measured interval).
+  // Resolve once at first freeze, before publishing g_engaged to the render thread.
+  struct ImageRange { std::uintptr_t start, end; };
+  // System timer hooks still run during CRT destruction. Keep the range table
+  // trivially destructible and immutable once published.
+  ImageRange g_clockImages[32]{};
+  unsigned g_clockCount = 0;
+
+  void AddClockImage(HMODULE module) {
+    if (!module) return;
+    const auto* base = reinterpret_cast<const std::uint8_t*>(module);
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    const auto start = reinterpret_cast<std::uintptr_t>(base);
+    g_clockImages[g_clockCount++] = {start, start + nt->OptionalHeader.SizeOfImage};
+  }
+
+  View CurrentView(const void* caller) {
     if (!g_engaged.load(std::memory_order_acquire)) return View::Real;
+    const auto pc = reinterpret_cast<std::uintptr_t>(caller);
+    bool allowed = false;
+    for (unsigned i = 0; i < g_clockCount; ++i) {
+      const auto& range = g_clockImages[i];
+      if (pc >= range.start && pc < range.end) { allowed = true; break; }
+    }
+    if (!allowed) return View::Real;
     if (GetCurrentThreadId() == g_mainThread) return t_network ? View::Running : View::Shown;
     return RenderThread() ? View::Shown : View::Real;
   }
@@ -170,20 +195,20 @@ namespace {
   }
 
   DWORD WINAPI TimeGetTimeDetour() {
-    return Shown(g_pinTime, g_timeGetTime(), CurrentView());
+    return Shown(g_pinTime, g_timeGetTime(), CurrentView(_ReturnAddress()));
   }
 
   DWORD WINAPI GetTickCountDetour() {
-    return Shown(g_pinTick, g_getTickCount(), CurrentView());
+    return Shown(g_pinTick, g_getTickCount(), CurrentView(_ReturnAddress()));
   }
 
   ULONGLONG WINAPI GetTickCount64Detour() {
-    return Shown(g_pinTick64, g_getTickCount64(), CurrentView());
+    return Shown(g_pinTick64, g_getTickCount64(), CurrentView(_ReturnAddress()));
   }
 
   BOOL WINAPI QueryPerformanceCounterDetour(LARGE_INTEGER* counter) {
     const BOOL result = g_queryPerformanceCounter(counter);
-    if (result) counter->QuadPart = Shown(g_pinCounter, counter->QuadPart, CurrentView());
+    if (result) counter->QuadPart = Shown(g_pinCounter, counter->QuadPart, CurrentView(_ReturnAddress()));
     return result;
   }
 
@@ -191,8 +216,8 @@ namespace {
     return (static_cast<ULONGLONG>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
   }
 
-  void ShowFileTime(FILETIME* time) {
-    const View view = CurrentView();
+  void ShowFileTime(FILETIME* time, const void* caller) {
+    const View view = CurrentView(caller);
     if (view == View::Real) return;
     const ULONGLONG value = Shown(g_pinFileTime, FileTimeValue(*time), view);
     time->dwLowDateTime = static_cast<DWORD>(value);
@@ -201,12 +226,12 @@ namespace {
 
   void WINAPI GetSystemTimeAsFileTimeDetour(FILETIME* time) {
     g_getSystemTimeAsFileTime(time);
-    ShowFileTime(time);
+    ShowFileTime(time, _ReturnAddress());
   }
 
   void WINAPI GetSystemTimePreciseAsFileTimeDetour(FILETIME* time) {
     g_getSystemTimePreciseAsFileTime(time);
-    ShowFileTime(time);
+    ShowFileTime(time, _ReturnAddress());
   }
 
   ULONGLONG RealTickCount64() {
@@ -228,6 +253,13 @@ namespace {
     const DWORD now = g_timeGetTime(), tick = g_getTickCount();
     const ULONGLONG tick64 = g_getTickCount64(), fileTime = FileTimeValue(time);
     if (frozen) {
+      if (!g_clockCount) {
+        AddClockImage(GetModuleHandleA(nullptr));
+        for (const auto* name : {"GraphicsCore.dll", "DayNightCycle.dll", "EnhancedWater.dll", "Grass.dll", "Trees.dll",
+                                 "WeatherEffects.dll", "Foliage.dll", "LitWindows.dll", "TorchFire.dll", "Critters.dll",
+                                 "SmoothSprites.dll", "SmoothMapAnimations.dll", "SimulationClock.dll", "BenchmarkScene.dll"})
+          AddClockImage(GetModuleHandleA(name));
+      }
       if (!g_renderEnd) {
         if (const auto* module = reinterpret_cast<const std::uint8_t*>(GetModuleHandleA("RendererDX12.dll"))) {
           const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(module);
@@ -826,6 +858,18 @@ namespace {
       SetFrozen(request.number != 0);
       return Json(jsoncons::json_object_arg, {{"clock_frozen", request.number != 0}});
     case Tool::Screenshot:
+      // A flip-discard buffer cannot be read after Present. Request a retained frame
+      // before capturing it rather than returning an old scene or blocking the game.
+      if (!request.started && g_renderer) {
+        const HMODULE core = GetModuleHandleA("RendererCore.dll");
+        auto prepare = core ? reinterpret_cast<bool (*)()>(GetProcAddress(core, "RendererCore_RequestReadback")) : nullptr;
+        if (prepare && prepare()) {
+          request.initialFrame = g_renderer->frame;
+          request.started = true;
+          return std::nullopt;
+        }
+      }
+      if (request.started && g_renderer && request.initialFrame == g_renderer->frame) return std::nullopt;
       return Screenshot(request);
     case Tool::WaitFrames:
       if (!request.started) {

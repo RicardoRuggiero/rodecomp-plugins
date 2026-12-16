@@ -1,13 +1,17 @@
 #include "DeviceDX12.h"
+#include "RendererCoreApi.h"
 #include "../RendererCore/Texture.h"
+#include "../RendererCore/FrameStats.h"
 
 #include <d3dcompiler.h>
 
 #include <dxgi1_5.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <type_traits>
 
 #pragma comment(lib, "d3d12.lib")
@@ -26,7 +30,15 @@ namespace {
   constexpr UINT rtvCapacity = 1024;
   constexpr UINT gpuSrvPerFrame = 8192;
   constexpr UINT64 uploadPageSize = 4u << 20;
+  // The shader-visible heap: first a persistent mirror of the CPU srv heap (texture N's view at index N, written when
+  // the view is created, so a texture's index is stable for its life and needs no copy per frame), then one transient
+  // block of gpuSrvPerFrame per frame slot for the legacy two-texture tables, reused once the slot's fence passes.
+  constexpr UINT transientSrvBase = cpuSrvCapacity;
+  constexpr UINT gpuSrvCapacity = transientSrvBase + gpuSrvPerFrame * DeviceDX12::FrameCount;
 
+  // FastDraw (FAST): per-draw world constants in b1 and the whole shader-visible heap as a texture array in space1,
+  // indexed by the textures' persistent srv indices (bindless). The pixel logic (Shade) is the same for every variant.
+  constexpr UINT fastTableSize = 40960;  // == gpuSrvCapacity, checked below
   const char shaderSource[] = R"(
 cbuffer DrawConstants : register(b0) {
   float2 targetSize; uint2 stage0a;
@@ -36,8 +48,21 @@ cbuffer DrawConstants : register(b0) {
   uint4 misc0;
   uint4 misc1;
 };
+#ifdef FAST
+cbuffer WorldConstants : register(b1) {
+  float4 clipRows[4];
+  uint2 worldTextures;
+  float2 fogRange;  // start, end in clip w; fog from it only when end > start
+};
+Texture2D frameTextures[40960] : register(t0, space1);
+#define TEXTURE_ARG uint
+#define TEXTURE(t) frameTextures[NonUniformResourceIndex(t)]
+#else
 Texture2D texture0 : register(t0);
 Texture2D texture1 : register(t1);
+#define TEXTURE_ARG Texture2D
+#define TEXTURE(t) t
+#endif
 SamplerState pointWrap : register(s0);
 SamplerState pointClamp : register(s1);
 SamplerState pointBorder : register(s2);
@@ -45,6 +70,91 @@ SamplerState linearWrap : register(s3);
 SamplerState linearClamp : register(s4);
 SamplerState linearBorder : register(s5);
 
+struct PSIn {
+  float4 position : SV_Position;
+  float4 diffuse : COLOR0;
+  float4 specular : COLOR1;
+  float2 uv0 : TEXCOORD0;
+  float2 uv1 : TEXCOORD1;
+#ifdef FAST
+  nointerpolation uint2 textures : TEXINDEX;
+#endif
+};
+
+// A pretransformed D3D9 vertex (x, y in pixels, z, rhw) to D3D12 clip space.
+float4 ClipPosition(float4 position) {
+  // D3D9 pixel centers sit on integer coordinates, D3D12's on half-integers.
+  float x = (position.x + 0.5) / targetSize.x * 2.0 - 1.0;
+  float y = 1.0 - (position.y + 0.5) / targetSize.y * 2.0;
+  float w = position.w > 0.0 ? 1.0 / position.w : 1.0;
+  return float4(x * w, y * w, position.z * w, w);
+}
+
+#if defined(WORLD)
+// A persistent world mesh vertex in object space, transformed by the draw's clip rows.
+struct VSIn {
+  float3 position : POSITION;
+  float4 diffuse : COLOR0;
+  float4 specular : COLOR1;
+  float2 uv0 : TEXCOORD0;
+  float2 uv1 : TEXCOORD1;
+};
+
+PSIn VSMain(VSIn input) {
+  PSIn output;
+  float4 p = float4(input.position, 1.0);
+  output.position = float4(dot(clipRows[0], p), dot(clipRows[1], p), dot(clipRows[2], p), dot(clipRows[3], p));
+  output.diffuse = input.diffuse;
+  output.specular = input.specular;
+  output.uv0 = input.uv0;
+#ifdef LIGHTMAPPED
+  output.uv1 = input.uv1;
+#else
+  output.uv1 = input.uv0;
+#endif
+  if (fogRange.y > fogRange.x) output.specular.a = 1.0 - saturate((output.position.w - fogRange.x) / (fogRange.y - fogRange.x));
+  output.textures = worldTextures;
+  return output;
+}
+#elif defined(BILLBOARD)
+// Particle and actor strips share depth and fog within each row. Expand two diagonal corners in strip order.
+PSIn VSMain(float4 a : POSITION0, float4 b : POSITION1, float4 da : COLOR0, float4 sa : COLOR1,
+            float4 db : COLOR2, float4 sb : COLOR3, float2 ta : TEXCOORD0, float2 tb : TEXCOORD1,
+            uint2 textures : TEXINDEX, uint corner : SV_VertexID) {
+  PSIn output;
+  bool right = (corner & 1) != 0, bottom = corner >= 2;
+  output.position = ClipPosition(float4(right ? b.x : a.x, bottom ? b.yzw : a.yzw));
+  output.diffuse = bottom ? db : da;
+  output.specular = bottom ? sb : sa;
+  output.uv0 = float2(right ? tb.x : ta.x, bottom ? tb.y : ta.y);
+  output.uv1 = output.uv0;
+  output.textures = textures;
+  return output;
+}
+#elif defined(SPRITE)
+// One instance per quad: its four pretransformed corners (triangle strip order) and its texture slots.
+struct VSIn {
+  float4 p0 : POSITION0; float4 p1 : POSITION1; float4 p2 : POSITION2; float4 p3 : POSITION3;
+  float4 d0 : COLOR0; float4 s0 : COLOR1; float4 d1 : COLOR2; float4 s1 : COLOR3;
+  float4 d2 : COLOR4; float4 s2 : COLOR5; float4 d3 : COLOR6; float4 s3 : COLOR7;
+  float2 t0 : TEXCOORD0; float2 t1 : TEXCOORD1; float2 t2 : TEXCOORD2; float2 t3 : TEXCOORD3;
+  uint2 textures : TEXINDEX;
+  uint corner : SV_VertexID;
+};
+
+PSIn VSMain(VSIn input) {
+  PSIn output;
+  uint c = input.corner;
+  float4 p = c == 0 ? input.p0 : c == 1 ? input.p1 : c == 2 ? input.p2 : input.p3;
+  output.position = ClipPosition(p);
+  output.diffuse = c == 0 ? input.d0 : c == 1 ? input.d1 : c == 2 ? input.d2 : input.d3;
+  output.specular = c == 0 ? input.s0 : c == 1 ? input.s1 : c == 2 ? input.s2 : input.s3;
+  output.uv0 = c == 0 ? input.t0 : c == 1 ? input.t1 : c == 2 ? input.t2 : input.t3;
+  output.uv1 = output.uv0;
+  output.textures = input.textures;
+  return output;
+}
+#else
 struct VSIn {
   float4 position : POSITION;
   float4 diffuse : COLOR0;
@@ -55,21 +165,9 @@ struct VSIn {
 #endif
 };
 
-struct PSIn {
-  float4 position : SV_Position;
-  float4 diffuse : COLOR0;
-  float4 specular : COLOR1;
-  float2 uv0 : TEXCOORD0;
-  float2 uv1 : TEXCOORD1;
-};
-
 PSIn VSMain(VSIn input) {
   PSIn output;
-  // D3D9 pixel centers sit on integer coordinates, D3D12's on half-integers.
-  float x = (input.position.x + 0.5) / targetSize.x * 2.0 - 1.0;
-  float y = 1.0 - (input.position.y + 0.5) / targetSize.y * 2.0;
-  float w = input.position.w > 0.0 ? 1.0 / input.position.w : 1.0;
-  output.position = float4(x * w, y * w, input.position.z * w, w);
+  output.position = ClipPosition(input.position);
   output.diffuse = input.diffuse;
   output.specular = input.specular;
   output.uv0 = input.uv0;
@@ -78,15 +176,19 @@ PSIn VSMain(VSIn input) {
 #else
   output.uv1 = input.uv0;
 #endif
+#ifdef FAST
+  output.textures = worldTextures;
+#endif
   return output;
 }
+#endif
 
-float4 SampleStage(Texture2D source, uint address, float2 uv) {
+float4 SampleStage(TEXTURE_ARG source, uint address, float2 uv) {
   uint mode = address & 0xFF;
   bool linearFilter = (address & 0x100) != 0;
-  if (mode == 3) return linearFilter ? source.Sample(linearClamp, uv) : source.Sample(pointClamp, uv);
-  if (mode == 4) return linearFilter ? source.Sample(linearBorder, uv) : source.Sample(pointBorder, uv);
-  return linearFilter ? source.Sample(linearWrap, uv) : source.Sample(pointWrap, uv);
+  if (mode == 3) return linearFilter ? TEXTURE(source).Sample(linearClamp, uv) : TEXTURE(source).Sample(pointClamp, uv);
+  if (mode == 4) return linearFilter ? TEXTURE(source).Sample(linearBorder, uv) : TEXTURE(source).Sample(pointBorder, uv);
+  return linearFilter ? TEXTURE(source).Sample(linearWrap, uv) : TEXTURE(source).Sample(pointWrap, uv);
 }
 
 float4 Unpack(uint c) {
@@ -154,21 +256,97 @@ bool AlphaPasses(uint func, uint value, uint reference) {
   return true;
 }
 
-float4 PSMain(PSIn input) : SV_Target {
+float4 Shade(PSIn input, TEXTURE_ARG first, TEXTURE_ARG second) {
   float4 factor = Unpack(misc1.w);
   float4 current = input.diffuse;
   if (stage0a.x > 1) {
-    float4 tex0 = SampleStage(texture0, stage1b.z, misc0.x == 1 ? input.uv1 : input.uv0);
-    current = Stage(stage0a.x, stage0a.y, stage0b.x, stage0b.y, stage0b.z, stage0b.w, tex0, input.diffuse, input.diffuse, factor, input.specular);
+    float4 tex0 = SampleStage(first, stage1b.z, misc0.x == 1 ? input.uv1 : input.uv0);
+    // Uniform branches bypass the general DX9 operation interpreter for the game's
+    // common texture * diffuse and unmodified texture passes.
+    [branch] if (all(stage0a == uint2(4, 2)) && all(stage0b == uint4(0, 4, 2, 0)))
+      current = saturate(tex0 * input.diffuse);
+    else if (stage0a.x == 2 && stage0a.y == 2 && stage0b.y == 2 && stage0b.z == 2)
+      current = tex0;
+    else
+      current = Stage(stage0a.x, stage0a.y, stage0b.x, stage0b.y, stage0b.z, stage0b.w, tex0, input.diffuse, input.diffuse, factor, input.specular);
     if (stage1a.x > 1) {
-      float4 tex1 = SampleStage(texture1, stage1b.w, misc0.y == 1 ? input.uv1 : input.uv0);
-      current = Stage(stage1a.x, stage1a.y, stage1a.z, stage1a.w, stage1b.x, stage1b.y, tex1, input.diffuse, current, factor, input.specular);
+      float4 tex1 = SampleStage(second, stage1b.w, misc0.y == 1 ? input.uv1 : input.uv0);
+      [branch] if (all(stage1a == uint4(18, 2, 1, 1)))
+        current.rgb = saturate(tex1.rgb + tex1.a * current.rgb);
+      else
+        current = Stage(stage1a.x, stage1a.y, stage1a.z, stage1a.w, stage1b.x, stage1b.y, tex1, input.diffuse, current, factor, input.specular);
     }
   }
   if (misc0.z != 0 && !AlphaPasses(misc0.w, (uint)round(saturate(current.a) * 255.0), misc1.x)) discard;
   if (misc1.y & 2) current.rgb = saturate(current.rgb + input.specular.rgb);
   if (misc1.y & 1) current.rgb = lerp(Unpack(misc1.z).rgb, current.rgb, input.specular.a);
   return current;
+}
+
+float4 PSMain(PSIn input) : SV_Target {
+#ifdef FAST
+  return Shade(input, input.textures.x, input.textures.y);
+#else
+  return Shade(input, texture0, texture1);
+#endif
+}
+)";
+
+  // World AABB visibility on the GPU with compaction: one group per run of draws sharing a pipeline. The input is the
+  // run table (per run: byte offset of its first 240-byte CullRecord, draw count, output byte offset, count byte offset)
+  // then the records. A record is visible unless all eight corners of its object-space bounds lie outside one clip
+  // plane; visible commands (the first 208 bytes) are written packed in the game's order (a group-wide prefix sum per
+  // 64 draws), and the run's visible count goes to its count slot for ExecuteIndirect.
+  const char cullSource[] = R"(
+ByteAddressBuffer input : register(t0);
+RWByteAddressBuffer output : register(u0);
+cbuffer Count : register(b0) { uint runs; };
+
+groupshared uint scan[64];
+
+bool Visible(uint source) {
+  float4 r0 = asfloat(input.Load4(source + 96));
+  float4 r1 = asfloat(input.Load4(source + 112));
+  float4 r2 = asfloat(input.Load4(source + 128));
+  float4 r3 = asfloat(input.Load4(source + 144));
+  float3 lo = asfloat(input.Load3(source + 208));
+  float3 hi = asfloat(input.Load3(source + 224));
+  uint outside = 0x3F;
+  [unroll] for (uint c = 0; c < 8; ++c) {
+    float4 p = float4((c & 1) ? hi.x : lo.x, (c & 2) ? hi.y : lo.y, (c & 4) ? hi.z : lo.z, 1.0);
+    float x = dot(r0, p), y = dot(r1, p), z = dot(r2, p), w = dot(r3, p);
+    uint bits = (x < -w ? 1u : 0u) | (x > w ? 2u : 0u) | (y < -w ? 4u : 0u) | (y > w ? 8u : 0u) | (z < 0.0 ? 16u : 0u) | (z > w ? 32u : 0u);
+    outside &= bits;
+  }
+  return outside == 0;
+}
+
+[numthreads(64, 1, 1)]
+void CSMain(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
+  if (group.x >= runs) return;
+  uint4 run = input.Load4(group.x * 16);
+  uint written = 0;
+  [loop] for (uint first = 0; first < run.y; first += 64) {
+    uint i = first + lane;
+    uint source = run.x + i * 240;
+    bool visible = false;
+    if (i < run.y) visible = Visible(source);  // root descriptors are not bounds-checked: no read past the run
+    scan[lane] = visible ? 1u : 0u;
+    GroupMemoryBarrierWithGroupSync();
+    [unroll] for (uint step = 1; step < 64; step <<= 1) {
+      uint add = lane >= step ? scan[lane - step] : 0u;
+      GroupMemoryBarrierWithGroupSync();
+      scan[lane] += add;
+      GroupMemoryBarrierWithGroupSync();
+    }
+    if (visible) {
+      uint destination = run.z + (written + scan[lane] - 1) * 240;
+      [unroll] for (uint d = 0; d < 208; d += 16) output.Store4(destination + d, input.Load4(source + d));
+    }
+    written += scan[63];
+    GroupMemoryBarrierWithGroupSync();
+  }
+  if (lane == 0) output.Store(run.w, written);
 }
 )";
 
@@ -214,14 +392,73 @@ float4 PSMain(PSIn input) : SV_Target {
     return properties;
   }
 
-  HRESULT Compile(const char* entry, const char* target, const D3D_SHADER_MACRO* defines, ComPtr<ID3DBlob>& output) {
+  HRESULT Compile(const char* entry, const char* target, const D3D_SHADER_MACRO* defines, ComPtr<ID3DBlob>& output,
+                  const char* source = shaderSource, std::size_t size = sizeof(shaderSource) - 1) {
     ComPtr<ID3DBlob> errors;
-    HRESULT result = D3DCompile(shaderSource, sizeof(shaderSource) - 1, "DeviceDX12", defines, nullptr, entry, target,
-                                D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &output, &errors);
+    HRESULT result = D3DCompile(source, size, "DeviceDX12", defines, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
+                                &output, &errors);
     if (errors) {
       OutputDebugStringA(static_cast<const char*>(errors->GetBufferPointer()));
+      if (FAILED(result)) LogDX12("RendererDX12: shader %s (%s) failed: %s", entry, target, static_cast<const char*>(errors->GetBufferPointer()));
     }
     return result;
+  }
+
+  // s0-s5: {point, linear} x {wrap, clamp, border}; the shader picks one from DrawConstants::address.
+  void StaticSamplers(D3D12_STATIC_SAMPLER_DESC (&samplers)[6]) {
+    const D3D12_TEXTURE_ADDRESS_MODE modes[3] = {D3D12_TEXTURE_ADDRESS_MODE_WRAP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+                                                 D3D12_TEXTURE_ADDRESS_MODE_BORDER};
+    for (UINT i = 0; i < 6; ++i) {
+      D3D12_STATIC_SAMPLER_DESC& s = samplers[i];
+      s = {};
+      s.Filter = i < 3 ? D3D12_FILTER_MIN_MAG_MIP_POINT : D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+      s.AddressU = s.AddressV = s.AddressW = modes[i % 3];
+      s.MaxAnisotropy = 1;
+      s.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+      s.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
+      s.MaxLOD = D3D12_FLOAT32_MAX;
+      s.ShaderRegister = i;
+      s.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    }
+  }
+
+  HRESULT CreateRoot(ID3D12Device* device, const D3D12_ROOT_SIGNATURE_DESC& desc, ComPtr<ID3D12RootSignature>& output) {
+    ComPtr<ID3DBlob> serialized;
+    ComPtr<ID3DBlob> errors;
+    HRESULT hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &serialized, &errors);
+    if (FAILED(hr)) {
+      if (errors) LogDX12("RendererDX12: root signature: %s", static_cast<const char*>(errors->GetBufferPointer()));
+      return hr;
+    }
+    return device->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(), IID_PPV_ARGS(&output));
+  }
+
+  // FastDraw sizes.
+  constexpr UINT kWorldBatch = 4096;          // world draws per cull dispatch
+  constexpr UINT kArgumentCapacity = 16384;   // culled commands per frame slot (then batches are culled on the CPU)
+  constexpr UINT kWorldGpuMin = 64;           // smaller batches are culled on the CPU: a dispatch and barriers cost more
+  constexpr UINT kStaticMin = 256;            // smallest batch kept as a static sequence
+  constexpr std::size_t kStaticEntries = 8;   // static sequences kept (least recently seen replaced)
+  constexpr UINT64 kArenaAlignment = 64;
+  constexpr UINT kSpriteStride = 136;
+  // One sprite instance (the SPRITE vertex shader's VSIn).
+  struct SpriteInstance {
+    float position[4][4];
+    std::uint32_t colors[4][2];  // diffuse, specular per corner
+    float uv[4][2];
+    std::uint32_t textures[2];
+  };
+  static_assert(sizeof(SpriteInstance) == kSpriteStride);
+  struct BillboardInstance { SpriteQuad::Vertex top, bottom; UINT texture, white; };
+  static_assert(sizeof(BillboardInstance) == 72);
+
+  bool Billboard(const SpriteQuad& quad) {
+    const auto& v = quad.vertices;
+    const auto row = [](const auto& a, const auto& b) {
+      return a.y == b.y && a.z == b.z && a.rhw == b.rhw && a.diffuse == b.diffuse && a.specular == b.specular && a.v == b.v;
+    };
+    return v[0].x == v[2].x && v[1].x == v[3].x && v[0].u == v[2].u && v[1].u == v[3].u &&
+           row(v[0], v[1]) && row(v[2], v[3]);
   }
 
   D3D12_BLEND ColorBlend(std::uint32_t blend, bool source, bool textureTarget) {
@@ -259,10 +496,20 @@ float4 PSMain(PSIn input) : SV_Target {
   enum class OpType : std::uint32_t {
     Barrier, BindRoot, Table, Pipeline, Constants, Topology, VertexBuffer, IndexBuffer, Draw, DrawIndexed, Targets, Viewport,
     ClearColor, ClearDepth, Query, Resolve, CopyResource, CopyRegion, CopyDescriptors,
+    CopyBuffer, Cull, Indirect, DrawInstances, TextureIndices,
+    Count
   };
   struct OpBarrier { OpType type = OpType::Barrier; D3D12_RESOURCE_BARRIER barrier; };
   struct OpBindRoot { OpType type = OpType::BindRoot; ID3D12DescriptorHeap* heap; ID3D12RootSignature* root; };
-  struct OpTable { OpType type = OpType::Table; D3D12_GPU_DESCRIPTOR_HANDLE table; };
+  struct OpTable { OpType type = OpType::Table; UINT index = 1; D3D12_GPU_DESCRIPTOR_HANDLE table; };
+  // FastDraw: a mesh upload into its arena, the GPU visibility pass over a world batch, the batch's ExecuteIndirect and
+  // an instanced sprite draw.
+  struct OpCopyBuffer { OpType type = OpType::CopyBuffer; ID3D12Resource* destination; UINT64 destinationOffset; ID3D12Resource* source; UINT64 sourceOffset; UINT64 bytes; };
+  struct OpCull { OpType type = OpType::Cull; ID3D12RootSignature* root; ID3D12PipelineState* pipeline; D3D12_GPU_VIRTUAL_ADDRESS records; D3D12_GPU_VIRTUAL_ADDRESS commands; UINT count; };
+  // `count` is the maximum; with `counts` the visibility pass wrote the actual count at `countOffset`.
+  struct OpIndirect { OpType type = OpType::Indirect; ID3D12CommandSignature* signature; ID3D12Resource* arguments; UINT64 offset; UINT count; ID3D12Resource* counts; UINT64 countOffset; };
+  struct OpDrawInstances { OpType type = OpType::DrawInstances; UINT vertices; UINT instances; UINT firstInstance; };
+  struct OpTextureIndices { OpType type; UINT first, second; };
   struct OpPipeline { OpType type = OpType::Pipeline; ID3D12PipelineState* pipeline; };
   struct OpConstants { OpType type = OpType::Constants; std::uint32_t values[24]; };
   struct OpTopology { OpType type = OpType::Topology; D3D_PRIMITIVE_TOPOLOGY topology; };
@@ -310,9 +557,38 @@ float4 PSMain(PSIn input) : SV_Target {
         list->SetGraphicsRootSignature(op.root);
         return OpSize<OpBindRoot>;
       }
-      case OpType::Table:
-        list->SetGraphicsRootDescriptorTable(1, reinterpret_cast<const OpTable*>(at)->table);
+      case OpType::Table: {
+        const auto& op = *reinterpret_cast<const OpTable*>(at);
+        list->SetGraphicsRootDescriptorTable(op.index, op.table);
         return OpSize<OpTable>;
+      }
+      case OpType::CopyBuffer: {
+        const auto& op = *reinterpret_cast<const OpCopyBuffer*>(at);
+        list->CopyBufferRegion(op.destination, op.destinationOffset, op.source, op.sourceOffset, op.bytes);
+        return OpSize<OpCopyBuffer>;
+      }
+      case OpType::Cull: {
+        const auto& op = *reinterpret_cast<const OpCull*>(at);
+        list->SetComputeRootSignature(op.root);
+        list->SetPipelineState(op.pipeline);
+        list->SetComputeRootShaderResourceView(0, op.records);
+        list->SetComputeRootUnorderedAccessView(1, op.commands);
+        list->SetComputeRoot32BitConstant(2, op.count, 0);
+        list->Dispatch(op.count, 1, 1);  // one group per run
+        return OpSize<OpCull>;
+      }
+      case OpType::Indirect: {
+        const auto& op = *reinterpret_cast<const OpIndirect*>(at);
+        list->ExecuteIndirect(op.signature, op.count, op.arguments, op.offset, op.counts, op.countOffset);
+        return OpSize<OpIndirect>;
+      }
+      case OpType::DrawInstances: {
+        const auto& op = *reinterpret_cast<const OpDrawInstances*>(at);
+        list->DrawInstanced(op.vertices, op.instances, 0, op.firstInstance);
+        return OpSize<OpDrawInstances>;
+      }
+      case OpType::Count:
+        break;
       case OpType::Pipeline:
         list->SetPipelineState(reinterpret_cast<const OpPipeline*>(at)->pipeline);
         return OpSize<OpPipeline>;
@@ -328,6 +604,12 @@ float4 PSMain(PSIn input) : SV_Target {
       case OpType::IndexBuffer:
         list->IASetIndexBuffer(&reinterpret_cast<const OpIndexBuffer*>(at)->view);
         return OpSize<OpIndexBuffer>;
+      case OpType::TextureIndices: {
+        const auto& op = *reinterpret_cast<const OpTextureIndices*>(at);
+        const UINT indices[2] = {op.first, op.second};
+        list->SetGraphicsRoot32BitConstants(2, 2, indices, 16);
+        return OpSize<OpTextureIndices>;
+      }
       case OpType::Draw: {
         const auto& op = *reinterpret_cast<const OpDraw*>(at);
         list->DrawInstanced(op.count, 1, op.first, 0);
@@ -445,6 +727,14 @@ HRESULT DeviceDX12::InitializeDirect3D(const char* displayDevice) {
   hr = adapter ? D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device)) : E_FAIL;
   if (FAILED(hr)) hr = D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device));
   if (FAILED(hr)) return hr;
+  // Optional: PerfMonitor's driver section. Neither is required to render.
+  if (const HMODULE core = GetModuleHandleA("RendererCore.dll")) {
+    m_reportDriver = reinterpret_cast<void (*)(const void*)>(GetProcAddress(core, "RendererCore_ReportDriver"));
+  }
+  if (m_reportDriver) {
+    ComPtr<IDXGIAdapter1> used;
+    if (SUCCEEDED(m_factory->EnumAdapterByLuid(m_device->GetAdapterLuid(), IID_PPV_ARGS(&used)))) used.As(&m_adapter3);
+  }
 
   D3D12_COMMAND_QUEUE_DESC queueDesc = {};
   queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -459,6 +749,22 @@ HRESULT DeviceDX12::InitializeDirect3D(const char* displayDevice) {
     char flag[2] = {};
     m_tableReuse = !(GetEnvironmentVariableA("RENDERERDX12_TABLES", flag, sizeof(flag)) && flag[0] == '0');
     if (!m_tableReuse) LogDX12("RendererDX12: descriptor table reuse off (RENDERERDX12_TABLES=0)");
+    m_offscreen = GetEnvironmentVariableA("RENDERERDX12_OFFSCREEN", flag, sizeof(flag)) && flag[0] == '1';
+    if (GetEnvironmentVariableA("RENDERERDX12_EARLYSUBMIT", flag, sizeof(flag)) && (flag[0] == '0' || flag[0] == '1')) {
+      m_earlySubmitForced = flag[0] - '0';
+      m_earlySubmit = m_earlySubmitForced != 0;
+      LogDX12("RendererDX12: early submit forced %s (RENDERERDX12_EARLYSUBMIT)", m_earlySubmit ? "on" : "off");
+    }
+    if (m_offscreen) LogDX12("RendererDX12: OFFSCREEN diagnostic (RENDERERDX12_OFFSCREEN=1): frames are rendered and fenced, never presented");
+    // In throughput mode keep recording complete, independent world draws into one
+    // command list. Never delay a requested present, use a stale picture or group
+    // callback-owned frame slots. Timestamp diagnostics keep one slot per render.
+    if (!gpuTime && (m_presentInterval || m_offscreen)) {
+      m_groupLimit = 8;
+      if (GetEnvironmentVariableA("RENDERERDX12_GROUP", flag, sizeof(flag)) == 1 && flag[0] >= '1' && flag[0] <= '8')
+        m_groupLimit = flag[0] - '0';
+      LogDX12("RendererDX12: up to %u rendered frames per submission", m_groupLimit);
+    }
   }
   if (gpuTime) {
     auto timer = std::make_unique<GpuTimer>();
@@ -534,7 +840,7 @@ HRESULT DeviceDX12::InitializeDirect3D(const char* displayDevice) {
   heapDesc.NumDescriptors = cpuSrvCapacity;
   hr = m_device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_cpuSrvHeap));
   if (FAILED(hr)) return hr;
-  heapDesc.NumDescriptors = gpuSrvPerFrame * FrameCount;
+  heapDesc.NumDescriptors = gpuSrvCapacity;
   heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   hr = m_device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_gpuSrvHeap));
   if (FAILED(hr)) return hr;
@@ -548,9 +854,11 @@ HRESULT DeviceDX12::InitializeDirect3D(const char* displayDevice) {
 
   hr = CreatePipelineObjects();
   if (FAILED(hr)) return hr;
+  StartPipelineCache();
 
   m_frame = 0;
   if (!BeginRecording()) return DXGI_ERROR_DEVICE_REMOVED;
+  BeginSceneFrame();
   const std::uint32_t white = 0xFFFFFFFFu;
   UploadTexture(m_white, &white, 1, 0, 0, 1, 1);
   if (m_lost) return DXGI_ERROR_DEVICE_REMOVED;
@@ -562,8 +870,18 @@ HRESULT DeviceDX12::Initialize(HWND handle, UINT w, UINT h, const char* display,
   width = w;
   height = h;
   m_uncapped = uncapped;
+  m_presentInterval = m_nextPresent = 0;
+  if (m_uncapped && m_presentationRate) {
+    LARGE_INTEGER hz;
+    QueryPerformanceFrequency(&hz);
+    m_presentInterval = hz.QuadPart / m_presentationRate;
+    LogDX12("RendererDX12: rendering uncapped, presenting up to %u times/s", m_presentationRate);
+  }
   const HRESULT result = InitializeDirect3D(display);
-  if (SUCCEEDED(result)) SetActiveDeviceDX12(this);
+  if (SUCCEEDED(result)) {
+    SetActiveDeviceDX12(this);
+    if (m_fastReady) fast = this;
+  }
   return result;
 }
 
@@ -573,6 +891,8 @@ bool DeviceDX12::HasDrawCallbacks() const { return HasDrawCallbacksDX12(); }
 bool DeviceDX12::DrawWanted(const void* command) const { return DrawWantedDX12(command); }
 
 void DeviceDX12::Close() {
+  // Unpublished first: a background stats reader (RendererDX12_GetStats) no longer reaches the device it tears down.
+  SetActiveDeviceDX12(nullptr);
   // Every packet the game handed over is drawn first; the device is the calling thread's from then on.
   StopRenderThread();
   const std::lock_guard<RenderLock> lock(m_lock);
@@ -586,10 +906,42 @@ void DeviceDX12::Close() {
     if (CheckGpu("signalling shutdown", m_queue->Signal(m_fence.Get(), m_fenceValue))) WaitForFence(m_fenceValue);
   }
 
-  SetActiveDeviceDX12(nullptr);
   StopWorker();
+  ClosePipelineCache();
+  m_telemetryReady = false;
+  m_window = {};
+  m_frameFences.clear();
+  m_groupedRenders = 0;
+  m_groupLimit = 1;
   m_pendingLists.clear();
   m_textureMap.clear();
+  fast = nullptr;
+  m_fastReady = m_fastCapable = m_fastBound = m_holdWorld = false;
+  TeardownWorldVisibility();
+  m_worldUploads.clear();
+  m_meshes.clear();
+  m_arenaReleases.clear();
+  m_arenaFree.clear();
+  m_arena.Reset();
+  m_arenaSize = 0;
+  m_arenaState = m_argumentState = D3D12_RESOURCE_STATE_COMMON;
+  for (UINT i = 0; i < FrameCount; ++i) {
+    m_arguments[i].Reset();
+    m_argumentsUsed[i] = 0;
+  }
+  m_worldPipelines.clear();
+  m_spritePipelines.clear();
+  m_billboardPipelines.clear();
+  m_worldSignature.Reset();
+  m_cullPipeline.Reset();
+  m_cullRoot.Reset();
+  m_worldShader.Reset();
+  m_worldShaderLightmapped.Reset();
+  m_spriteShader.Reset();
+  m_billboardShader.Reset();
+  m_fastPixelShader.Reset();
+  m_indexedVertex.Reset();
+  m_indexedLightmapped.Reset();
   m_pipelines.clear();
   m_lastPipelineKey = ~0u;
   m_lastPipeline = nullptr;
@@ -601,9 +953,15 @@ void DeviceDX12::Close() {
   m_tableTextures[0] = m_tableTextures[1] = nullptr;
   m_target = nullptr;
   m_white = DX12Texture();
+  m_glyphAtlas = DX12Texture();
+  m_glyphSlots.reset();
+  m_glyphUnavailable = false;
   m_depth = DX12Texture();
   m_scene = DX12Texture();
   for (DX12Texture& buffer : m_backBuffers) buffer = DX12Texture();
+  m_directEnabled = -1;
+  m_directFrame = m_directDrawn = m_sceneStale = false;
+  m_sceneHold = 0;
   for (Frame& frame : m_frames) frame = Frame();
   m_spareAllocator.Reset();
   m_texturePool.clear();
@@ -621,6 +979,9 @@ void DeviceDX12::Close() {
     m_fenceEvent = nullptr;
   }
   m_fence.Reset();
+  m_reportDriver = nullptr;
+  m_adapter3.Reset();
+  m_driverFrame = DriverFrame();
   m_list = nullptr;
   m_swapChain.Reset();
   m_queue.Reset();
@@ -638,6 +999,14 @@ HRESULT DeviceDX12::CreateSizedResources() {
     buffer.state = D3D12_RESOURCE_STATE_PRESENT;
     buffer.width = width;
     buffer.height = height;
+    // Its own RTV for direct frames (BeginSceneFrame); the index survives Resize, the view is made again.
+    if (buffer.rtv == UINT(-1)) {
+      buffer.rtv = AllocateDescriptor(m_freeRtv, m_nextRtv, rtvCapacity);
+      if (buffer.rtv == UINT(-1)) return E_OUTOFMEMORY;
+    }
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    rtv.ptr += SIZE_T(buffer.rtv) * m_rtvSize;
+    m_device->CreateRenderTargetView(buffer.resource.Get(), nullptr, rtv);
   }
 
   if (!CreateTexture(width, height, true, m_scene)) return E_FAIL;
@@ -668,9 +1037,7 @@ HRESULT DeviceDX12::CreateSizedResources() {
   srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
   srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
   srvDesc.Texture2D.MipLevels = 1;
-  D3D12_CPU_DESCRIPTOR_HANDLE srv = m_cpuSrvHeap->GetCPUDescriptorHandleForHeapStart();
-  srv.ptr += SIZE_T(m_depth.srv) * m_srvSize;
-  m_device->CreateShaderResourceView(m_depth.resource.Get(), &srvDesc, srv);
+  CreateSrv(m_depth.resource.Get(), &srvDesc, m_depth.srv);
   return S_OK;
 }
 
@@ -694,17 +1061,24 @@ HRESULT DeviceDX12::Resize(UINT targetWidth, UINT targetHeight) {
     DropRetired(frame);
   }
 
-  // The scene's old content is dropped: the next frame redraws everything.
+  // The scene's old content is dropped: the next frame redraws everything. Nothing may keep pointing at the old
+  // scene or back buffers: the target and the bound textures go back to none; the scene object itself (Scene(), the
+  // address deferred ops hold) stays the same and gets the new resource. The frame restarts in scene mode until
+  // BeginSceneFrame decides again.
+  m_directFrame = m_directDrawn = false;
   if (m_target == &m_scene) {
     m_target = nullptr;
   }
+  m_targetBound = false;
   ReleaseTexture(m_scene);
   DropRetired(m_frames[m_frame]);
   const UINT depthSrv = m_depth.srv;
   m_depth = DX12Texture();
   m_depth.srv = depthSrv;
   for (DX12Texture& buffer : m_backBuffers) {
+    const UINT rtv = buffer.rtv;
     buffer = DX12Texture();
+    buffer.rtv = rtv;
   }
 
   HRESULT hr = m_swapChain->ResizeBuffers(FrameCount, targetWidth, targetHeight, colorFormat, m_swapChainFlags);
@@ -717,11 +1091,63 @@ HRESULT DeviceDX12::Resize(UINT targetWidth, UINT targetHeight) {
   m_frame = m_backBuffer % FrameCount;
   if (!CheckGpu("resizing the scene", hr)) return hr;
   if (!BeginRecording()) return DXGI_ERROR_DEVICE_REMOVED;
+  BeginSceneFrame();
   return hr;
 }
 
+void DeviceDX12::BeginSceneFrame() {
+  if (m_directEnabled < 0) {
+    char flag[2] = {};
+    m_directEnabled = !(GetEnvironmentVariableA("RENDERERDX12_DIRECT", flag, sizeof(flag)) && flag[0] == '0');
+    if (!m_directEnabled) LogDX12("RendererDX12: direct swap chain rendering off (RENDERERDX12_DIRECT=0)");
+  }
+  if (m_sceneHold) --m_sceneHold;
+  // Callbacks get the scene as a resource they may copy or sample (RendererDX12World.h): the back buffer cannot be
+  // one of a later frame's, so those frames keep the scene texture. The offscreen diagnostic never touches the swap chain.
+  const bool direct = m_directEnabled && !m_lost && !m_offscreen && !m_presentInterval && m_sceneHold == 0 && m_target == nullptr &&
+                      m_backBuffers[m_backBuffer].resource && m_backBuffers[m_backBuffer].rtv != UINT(-1) &&
+                      !HasFrameCallbacksDX12() && !HasWorldCallbacksDX12() && !HasStageCallbacksDX12() && !HasDrawCallbacksDX12();
+  m_directFrame = direct;
+  m_directDrawn = false;
+  m_targetBound = false;
+}
+
+void DeviceDX12::DemoteDirect(bool preserve) {
+  // Several frames: a readback or an effect that wants the scene once usually wants it again soon.
+  m_sceneHold = 2 * FrameCount + 30;
+  if (!m_directFrame) return;
+  DX12Texture& backBuffer = m_backBuffers[m_backBuffer];
+  m_directFrame = false;
+  m_targetBound = false;
+  if (preserve && m_directDrawn) {
+    Transition(backBuffer, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    Transition(m_scene, D3D12_RESOURCE_STATE_COPY_DEST);
+    Record(OpCopyResource{OpType::CopyResource, m_scene.resource.Get(), backBuffer.resource.Get()});
+    m_sceneStale = false;
+  }
+  // Present copies the scene over it; until then it is in the state Present expects.
+  Transition(backBuffer, D3D12_RESOURCE_STATE_PRESENT);
+  m_directDrawn = false;
+}
+
 HRESULT DeviceDX12::CreatePipelineObjects() {
-  D3D12_ROOT_PARAMETER parameters[2] = {};
+  // FastDraw needs a shader-visible table of the whole heap, partly unwritten: resource binding tier 2.
+  m_fastCapable = false;
+  if (fastEnabled) {
+    char flag[2] = {};
+    D3D12_FEATURE_DATA_D3D12_OPTIONS options = {};
+    if (GetEnvironmentVariableA("RENDERERDX12_FAST", flag, sizeof(flag)) && flag[0] == '0') {
+      LogDX12("RendererDX12: fast world and sprite drawing off (RENDERERDX12_FAST=0)");
+    } else if (FAILED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options))) ||
+               options.ResourceBindingTier < D3D12_RESOURCE_BINDING_TIER_2) {
+      LogDX12("RendererDX12: fast world and sprite drawing off: the GPU has resource binding tier %d, it needs 2",
+              int(options.ResourceBindingTier));
+    } else {
+      m_fastCapable = true;
+    }
+  }
+  static_assert(fastTableSize == gpuSrvCapacity, "the shader's frameTextures array is the whole shader-visible heap");
+  D3D12_ROOT_PARAMETER parameters[4] = {};
   parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
   parameters[0].Constants.ShaderRegister = 0;
   parameters[0].Constants.Num32BitValues = sizeof(DrawConstants) / 4;
@@ -735,33 +1161,37 @@ HRESULT DeviceDX12::CreatePipelineObjects() {
   parameters[1].DescriptorTable.NumDescriptorRanges = 1;
   parameters[1].DescriptorTable.pDescriptorRanges = &range;
   parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+  // FastDraw only: b1, the world constants (WorldCommand::clip to fogEnd), and space1, the whole shader-visible heap.
+  parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+  parameters[2].Constants.ShaderRegister = 1;
+  parameters[2].Constants.Num32BitValues = 20;
+  parameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+  D3D12_DESCRIPTOR_RANGE frameRange = {};
+  frameRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+  frameRange.NumDescriptors = fastTableSize;
+  frameRange.BaseShaderRegister = 0;
+  frameRange.RegisterSpace = 1;
+  parameters[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+  parameters[3].DescriptorTable.NumDescriptorRanges = 1;
+  parameters[3].DescriptorTable.pDescriptorRanges = &frameRange;
+  parameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
-  // s0-s5: {point, linear} x {wrap, clamp, border}; the shader picks one from DrawConstants::address.
-  D3D12_STATIC_SAMPLER_DESC samplers[6] = {};
-  const D3D12_TEXTURE_ADDRESS_MODE modes[3] = {D3D12_TEXTURE_ADDRESS_MODE_WRAP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_BORDER};
-  for (UINT i = 0; i < 6; ++i) {
-    D3D12_STATIC_SAMPLER_DESC& s = samplers[i];
-    s.Filter = i < 3 ? D3D12_FILTER_MIN_MAG_MIP_POINT : D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-    s.AddressU = s.AddressV = s.AddressW = modes[i % 3];
-    s.MaxAnisotropy = 1;
-    s.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-    s.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
-    s.MaxLOD = D3D12_FLOAT32_MAX;
-    s.ShaderRegister = i;
-    s.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-  }
+  D3D12_STATIC_SAMPLER_DESC samplers[6];
+  StaticSamplers(samplers);
 
   D3D12_ROOT_SIGNATURE_DESC rootDesc = {};
-  rootDesc.NumParameters = 2;
+  rootDesc.NumParameters = m_fastCapable ? 4 : 2;
   rootDesc.pParameters = parameters;
   rootDesc.NumStaticSamplers = 6;
   rootDesc.pStaticSamplers = samplers;
   rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-  ComPtr<ID3DBlob> serialized;
-  ComPtr<ID3DBlob> errors;
-  HRESULT hr = D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &serialized, &errors);
-  if (FAILED(hr)) return hr;
-  hr = m_device->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature));
+  HRESULT hr = CreateRoot(m_device.Get(), rootDesc, m_rootSignature);
+  if (FAILED(hr) && m_fastCapable) {
+    LogDX12("RendererDX12: no root signature for fast drawing (0x%08X); it is off", unsigned(hr));
+    m_fastCapable = false;
+    rootDesc.NumParameters = 2;
+    hr = CreateRoot(m_device.Get(), rootDesc, m_rootSignature);
+  }
   if (FAILED(hr)) return hr;
 
   const D3D_SHADER_MACRO lightmapped[] = {{"LIGHTMAPPED", "1"}, {nullptr, nullptr}};
@@ -769,7 +1199,99 @@ HRESULT DeviceDX12::CreatePipelineObjects() {
   if (FAILED(hr)) return hr;
   hr = Compile("VSMain", "vs_5_0", lightmapped, m_vertexShaderLightmapped);
   if (FAILED(hr)) return hr;
-  return Compile("PSMain", "ps_5_0", nullptr, m_pixelShader);
+  hr = Compile("PSMain", "ps_5_0", nullptr, m_pixelShader);
+  if (FAILED(hr)) return hr;
+  if (m_fastCapable) {
+    const HRESULT fastResult = CreateFastObjects();
+    m_fastReady = SUCCEEDED(fastResult);
+    if (!m_fastReady) LogDX12("RendererDX12: fast world and sprite drawing could not start (0x%08X); it is off", unsigned(fastResult));
+  }
+  return S_OK;
+}
+
+HRESULT DeviceDX12::CreateFastObjects() {
+  const D3D_SHADER_MACRO world[] = {{"FAST", "1"}, {"WORLD", "1"}, {nullptr, nullptr}};
+  const D3D_SHADER_MACRO worldLightmapped[] = {{"FAST", "1"}, {"WORLD", "1"}, {"LIGHTMAPPED", "1"}, {nullptr, nullptr}};
+  const D3D_SHADER_MACRO sprite[] = {{"FAST", "1"}, {"SPRITE", "1"}, {nullptr, nullptr}};
+  const D3D_SHADER_MACRO billboard[] = {{"FAST", "1"}, {"BILLBOARD", "1"}, {nullptr, nullptr}};
+  const D3D_SHADER_MACRO pixel[] = {{"FAST", "1"}, {nullptr, nullptr}};
+  HRESULT hr = Compile("VSMain", "vs_5_1", world, m_worldShader);
+  if (SUCCEEDED(hr)) hr = Compile("VSMain", "vs_5_1", worldLightmapped, m_worldShaderLightmapped);
+  if (SUCCEEDED(hr)) hr = Compile("VSMain", "vs_5_1", sprite, m_spriteShader);
+  if (SUCCEEDED(hr)) hr = Compile("VSMain", "vs_5_1", billboard, m_billboardShader);
+  if (SUCCEEDED(hr)) hr = Compile("PSMain", "ps_5_1", pixel, m_fastPixelShader);
+  const D3D_SHADER_MACRO indexedLightmapped[] = {{"FAST", "1"}, {"LIGHTMAPPED", "1"}, {nullptr, nullptr}};
+  if (SUCCEEDED(hr)) hr = Compile("VSMain", "vs_5_1", pixel, m_indexedVertex);
+  if (SUCCEEDED(hr)) hr = Compile("VSMain", "vs_5_1", indexedLightmapped, m_indexedLightmapped);
+  if (FAILED(hr)) return hr;
+
+  // The visibility pass: t0 the batch's CullRecords, u0 its commands, b0 their count.
+  D3D12_ROOT_PARAMETER cullParameters[3] = {};
+  cullParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+  cullParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+  cullParameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+  cullParameters[2].Constants.Num32BitValues = 1;
+  for (D3D12_ROOT_PARAMETER& parameter : cullParameters) parameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+  D3D12_ROOT_SIGNATURE_DESC cullDesc = {};
+  cullDesc.NumParameters = 3;
+  cullDesc.pParameters = cullParameters;
+  hr = CreateRoot(m_device.Get(), cullDesc, m_cullRoot);
+  if (FAILED(hr)) return hr;
+  ComPtr<ID3DBlob> cullShader;
+  hr = Compile("CSMain", "cs_5_0", nullptr, cullShader, cullSource, sizeof(cullSource) - 1);
+  if (FAILED(hr)) return hr;
+  D3D12_COMPUTE_PIPELINE_STATE_DESC cullPipeline = {};
+  cullPipeline.pRootSignature = m_cullRoot.Get();
+  cullPipeline.CS = {cullShader->GetBufferPointer(), cullShader->GetBufferSize()};
+  hr = m_device->CreateComputePipelineState(&cullPipeline, IID_PPV_ARGS(&m_cullPipeline));
+  if (FAILED(hr)) return hr;
+
+  // A WorldCommand: b0, b1, the mesh's vertex buffer, the draw (the cull pass zeroes its instance count).
+  static_assert(sizeof(WorldCommand) == 208 && sizeof(CullRecord) == 240, "cullSource's layout");
+  static_assert(offsetof(WorldCommand, clip) == 96 && offsetof(WorldCommand, view) == 176 && offsetof(WorldCommand, draw) == 192 &&
+                offsetof(CullRecord, minimum) == 208 && offsetof(CullRecord, maximum) == 224, "cullSource's layout");
+  D3D12_INDIRECT_ARGUMENT_DESC arguments[4] = {};
+  arguments[0].Type = D3D12_INDIRECT_ARGUMENT_TYPE_CONSTANT;
+  arguments[0].Constant = {0, 0, 24};
+  arguments[1].Type = D3D12_INDIRECT_ARGUMENT_TYPE_CONSTANT;
+  arguments[1].Constant = {2, 0, 20};
+  arguments[2].Type = D3D12_INDIRECT_ARGUMENT_TYPE_VERTEX_BUFFER_VIEW;
+  arguments[2].VertexBuffer.Slot = 0;
+  arguments[3].Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+  D3D12_COMMAND_SIGNATURE_DESC signature = {};
+  signature.ByteStride = sizeof(CullRecord);
+  signature.NumArgumentDescs = 4;
+  signature.pArgumentDescs = arguments;
+  hr = m_device->CreateCommandSignature(&signature, m_rootSignature.Get(), IID_PPV_ARGS(&m_worldSignature));
+  if (FAILED(hr)) return hr;
+
+  // The mesh arena: world meshes stay here across frames; past it they are drawn from upload memory.
+  const D3D12_HEAP_PROPERTIES defaultHeap = HeapProperties(D3D12_HEAP_TYPE_DEFAULT);
+  m_arenaSize = 192ull << 20;
+  D3D12_RESOURCE_DESC arenaDesc = BufferDesc(m_arenaSize);
+  hr = m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &arenaDesc, D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                         IID_PPV_ARGS(&m_arena));
+  if (FAILED(hr)) {
+    m_arenaSize = 64ull << 20;
+    arenaDesc.Width = m_arenaSize;
+    hr = m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &arenaDesc, D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                           IID_PPV_ARGS(&m_arena));
+  }
+  if (FAILED(hr)) return hr;
+  m_arenaFree.clear();
+  m_arenaFree.emplace(0, m_arenaSize);
+  D3D12_RESOURCE_DESC argumentDesc = BufferDesc(UINT64(kArgumentCapacity) * sizeof(CullRecord));
+  argumentDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+  for (UINT i = 0; i < FrameCount; ++i) {
+    hr = m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &argumentDesc, D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                           IID_PPV_ARGS(&m_arguments[i]));
+    if (FAILED(hr)) return hr;
+    m_argumentsUsed[i] = 0;
+  }
+  SetupWorldVisibility();
+  LogDX12("RendererDX12: fast drawing on: %llu MB world mesh arena, GPU culling with ExecuteIndirect, instanced sprites, "
+          "bindless textures", static_cast<unsigned long long>(m_arenaSize >> 20));
+  return S_OK;
 }
 
 ID3D12PipelineState* DeviceDX12::Pipeline(std::uint32_t key) {
@@ -777,6 +1299,56 @@ ID3D12PipelineState* DeviceDX12::Pipeline(std::uint32_t key) {
   if (found != m_pipelines.end()) {
     return found->second.Get();
   }
+  ComPtr<ID3D12PipelineState> pipeline = m_psoCache.Take(PsoCacheDX12::Kind::Classic, key);
+  if (!pipeline) pipeline = BuildPipeline(PsoCacheDX12::Kind::Classic, key);
+  ID3D12PipelineState* result = pipeline.Get();
+  // Cached as nullptr too: a state that cannot be built is tried once, not on every draw (that froze the game).
+  m_pipelines.emplace(key, std::move(pipeline));
+  return result;
+}
+
+ComPtr<ID3D12PipelineState> DeviceDX12::BuildPipeline(PsoCacheDX12::Kind kind, std::uint32_t key) {
+  const bool sprite = kind == PsoCacheDX12::Kind::Sprite;
+  const bool billboard = kind == PsoCacheDX12::Kind::Billboard;
+  const D3D12_INPUT_ELEMENT_DESC worldElements[] = {
+      {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+      {"COLOR", 0, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+      {"COLOR", 1, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 16, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+      {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 20, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+      {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, 28, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+  };
+  constexpr auto instance = D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA;
+  const D3D12_INPUT_ELEMENT_DESC billboardElements[] = {
+      {"POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, instance, 1},
+      {"POSITION", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, instance, 1},
+      {"COLOR", 0, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 16, instance, 1},
+      {"COLOR", 1, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 20, instance, 1},
+      {"COLOR", 2, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 48, instance, 1},
+      {"COLOR", 3, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 52, instance, 1},
+      {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24, instance, 1},
+      {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, 56, instance, 1},
+      {"TEXINDEX", 0, DXGI_FORMAT_R32G32_UINT, 0, 64, instance, 1},
+  };
+  const D3D12_INPUT_ELEMENT_DESC spriteElements[] = {
+      {"POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, instance, 1},
+      {"POSITION", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, instance, 1},
+      {"POSITION", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, instance, 1},
+      {"POSITION", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 48, instance, 1},
+      {"COLOR", 0, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 64, instance, 1},
+      {"COLOR", 1, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 68, instance, 1},
+      {"COLOR", 2, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 72, instance, 1},
+      {"COLOR", 3, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 76, instance, 1},
+      {"COLOR", 4, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 80, instance, 1},
+      {"COLOR", 5, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 84, instance, 1},
+      {"COLOR", 6, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 88, instance, 1},
+      {"COLOR", 7, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 92, instance, 1},
+      {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 96, instance, 1},
+      {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, 104, instance, 1},
+      {"TEXCOORD", 2, DXGI_FORMAT_R32G32_FLOAT, 0, 112, instance, 1},
+      {"TEXCOORD", 3, DXGI_FORMAT_R32G32_FLOAT, 0, 120, instance, 1},
+      {"TEXINDEX", 0, DXGI_FORMAT_R32G32_UINT, 0, 128, instance, 1},
+  };
+  static_assert(offsetof(SpriteInstance, colors) == 64 && offsetof(SpriteInstance, uv) == 96 && offsetof(SpriteInstance, textures) == 128);
 
   const bool lightmapped = (key & keyLightmapped) != 0;
   const D3D12_INPUT_ELEMENT_DESC elements[] = {
@@ -786,14 +1358,100 @@ ID3D12PipelineState* DeviceDX12::Pipeline(std::uint32_t key) {
       {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
       {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
   };
-  ID3DBlob* vertexShader = lightmapped ? m_vertexShaderLightmapped.Get() : m_vertexShader.Get();
-
   D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
   desc.pRootSignature = m_rootSignature.Get();
-  desc.VS = {vertexShader->GetBufferPointer(), vertexShader->GetBufferSize()};
-  desc.PS = {m_pixelShader->GetBufferPointer(), m_pixelShader->GetBufferSize()};
-  desc.InputLayout = {elements, lightmapped ? 5u : 4u};
+  if (kind == PsoCacheDX12::Kind::Classic) {
+    ID3DBlob* vertexShader = m_fastReady ? (lightmapped ? m_indexedLightmapped.Get() : m_indexedVertex.Get())
+                                        : (lightmapped ? m_vertexShaderLightmapped.Get() : m_vertexShader.Get());
+    ID3DBlob* pixel = m_fastReady ? m_fastPixelShader.Get() : m_pixelShader.Get();
+    desc.VS = {vertexShader->GetBufferPointer(), vertexShader->GetBufferSize()};
+    desc.PS = {pixel->GetBufferPointer(), pixel->GetBufferSize()};
+    desc.InputLayout = {elements, lightmapped ? 5u : 4u};
+    FillPipelineState(key, desc);
+  } else {
+    ID3DBlob* vertexShader = billboard ? m_billboardShader.Get() : sprite ? m_spriteShader.Get() :
+                            lightmapped ? m_worldShaderLightmapped.Get() : m_worldShader.Get();
+    desc.VS = {vertexShader->GetBufferPointer(), vertexShader->GetBufferSize()};
+    desc.PS = {m_fastPixelShader->GetBufferPointer(), m_fastPixelShader->GetBufferSize()};
+    if (billboard) {
+      desc.InputLayout = {billboardElements, UINT(std::size(billboardElements))};
+    } else if (sprite) {
+      desc.InputLayout = {spriteElements, UINT(std::size(spriteElements))};
+    } else {
+      desc.InputLayout = {worldElements, UINT(std::size(worldElements))};
+    }
+    FillPipelineState(key, desc);
+    desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+  }
 
+  // The driver's blob from an earlier session skips its compile; one it refuses (D3D12_ERROR_ADAPTER_NOT_FOUND,
+  // D3D12_ERROR_DRIVER_VERSION_MISMATCH, E_INVALIDARG for a stale blob) is dropped and the pipeline built from scratch.
+  desc.CachedPSO = m_psoCache.Blob(kind, key);
+  const bool fromBlob = desc.CachedPSO.CachedBlobSizeInBytes != 0;
+  ComPtr<ID3D12PipelineState> pipeline;
+  HRESULT hr = m_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline));
+  if (FAILED(hr) && fromBlob) {
+    m_psoCache.Reject(kind, key);
+    desc.CachedPSO = {};
+    hr = m_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline));
+  }
+  if (FAILED(hr)) {
+    if (kind == PsoCacheDX12::Kind::Classic) {
+      char line[160];
+      std::snprintf(line, sizeof(line), "RendererDX12: no pipeline for state key 0x%08X (0x%08X); its draws are skipped\n",
+                    key, static_cast<unsigned>(hr));
+      OutputDebugStringA(line);
+    } else {
+      LogDX12("RendererDX12: no fast %s pipeline for state key 0x%08X (0x%08X)", sprite ? "sprite" : "world", key, unsigned(hr));
+    }
+    return nullptr;
+  }
+  m_psoCache.Built(kind, key, pipeline.Get(), desc.CachedPSO.CachedBlobSizeInBytes != 0);
+  return pipeline;
+}
+
+void DeviceDX12::StartPipelineCache() {
+  // The shader set and root signature layout: FNV-1a over the compiled bytecode the pipelines are built from.
+  std::uint64_t hash = 0xCBF29CE484222325ull;
+  const auto mix = [&hash](const void* data, std::size_t size) {
+    const auto* bytes = static_cast<const std::uint8_t*>(data);
+    for (std::size_t i = 0; i < size; ++i) hash = (hash ^ bytes[i]) * 0x100000001B3ull;
+  };
+  for (ID3DBlob* blob : {m_vertexShader.Get(), m_vertexShaderLightmapped.Get(), m_pixelShader.Get(), m_worldShader.Get(),
+                         m_worldShaderLightmapped.Get(), m_spriteShader.Get(), m_billboardShader.Get(), m_fastPixelShader.Get(),
+                         m_indexedVertex.Get(), m_indexedLightmapped.Get()}) {
+    const std::uint64_t size = blob ? blob->GetBufferSize() : 0;
+    mix(&size, sizeof(size));
+    if (blob) mix(blob->GetBufferPointer(), blob->GetBufferSize());
+  }
+  const std::uint32_t layout[] = {m_fastReady ? 4u : 2u, std::uint32_t(sizeof(DrawConstants)), std::uint32_t(colorFormat),
+                                  std::uint32_t(depthFormat)};
+  mix(layout, sizeof(layout));
+  m_psoCache.Open(m_device.Get(), m_factory.Get(), hash);
+
+  // Prewarming: the pipelines earlier sessions used most recently, from their driver blobs, so the first frames of a
+  // map do not stall on compiles. Bounded in count and time; the rest are built on first use as before.
+  constexpr std::size_t kPrewarmCount = 256;
+  constexpr ULONGLONG kPrewarmMilliseconds = 1500;
+  const ULONGLONG start = GetTickCount64();
+  std::size_t built = 0;
+  for (const PsoCacheDX12::Observed& observed : m_psoCache.PrewarmKeys(kPrewarmCount)) {
+    if (observed.kind != PsoCacheDX12::Kind::Classic && !m_fastReady) continue;
+    if (GetTickCount64() - start > kPrewarmMilliseconds) break;
+    if (ComPtr<ID3D12PipelineState> pipeline = BuildPipeline(observed.kind, observed.key)) {
+      m_psoCache.Warm(observed.kind, observed.key, std::move(pipeline));
+      ++built;
+    }
+  }
+  if (built) LogDX12("RendererDX12: %u pipelines prewarmed in %llu ms", unsigned(built), GetTickCount64() - start);
+}
+
+void DeviceDX12::ClosePipelineCache() {
+  m_psoCache.Close();
+}
+
+// Everything of a pipeline the state key decides: blending, culling, depth, topology type and the target formats.
+void DeviceDX12::FillPipelineState(std::uint32_t key, D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc) {
   const bool textureTarget = (key & keyTextureTarget) != 0;
   D3D12_RENDER_TARGET_BLEND_DESC& blend = desc.BlendState.RenderTarget[0];
   blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
@@ -850,19 +1508,6 @@ ID3D12PipelineState* DeviceDX12::Pipeline(std::uint32_t key) {
   desc.RTVFormats[0] = colorFormat;
   desc.DSVFormat = textureTarget ? DXGI_FORMAT_UNKNOWN : depthFormat;
   desc.SampleDesc.Count = 1;
-
-  ComPtr<ID3D12PipelineState> pipeline;
-  const HRESULT hr = m_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline));
-  if (FAILED(hr)) {
-    // Cached as nullptr: a state that cannot be built is tried once, not on every draw (that froze the game).
-    char line[160];
-    std::snprintf(line, sizeof(line), "RendererDX12: no pipeline for state key 0x%08X (0x%08X); its draws are skipped\n",
-                  key, static_cast<unsigned>(hr));
-    OutputDebugStringA(line);
-  }
-  ID3D12PipelineState* result = pipeline.Get();
-  m_pipelines.emplace(key, std::move(pipeline));
-  return result;
 }
 
 DeviceDX12::Allocation DeviceDX12::Allocate(UINT64 size, UINT64 alignment) {
@@ -900,7 +1545,7 @@ void DeviceDX12::Transition(DX12Texture& resource, D3D12_RESOURCE_STATES next) {
   op.barrier = TransitionBarrier(resource.resource.Get(), resource.state, next);
   Record(op);
   resource.state = next;
-  DX12Texture* target = m_target ? m_target : &m_scene;
+  DX12Texture* target = m_target ? m_target : &SceneTarget();
   if (&resource == target && next != D3D12_RESOURCE_STATE_RENDER_TARGET) {
     m_targetBound = false;
   }
@@ -980,6 +1625,13 @@ bool DeviceDX12::BeginRecording() {
   m_pipeline = nullptr;
   m_rebind = false;
   ForgetInputBindings();
+  m_fastBound = false;
+  if (m_fastReady) {
+    // The slot's previous frame is finished: its arguments are free, and the arena ranges released before it too.
+    m_argumentsUsed[m_frame] = 0;
+    m_arenaState = m_argumentState = D3D12_RESOURCE_STATE_COMMON;
+    ReleaseArenaRanges();
+  }
 
   OpBindRoot root;
   root.heap = m_gpuSrvHeap.Get();
@@ -996,13 +1648,15 @@ struct DeviceDX12::OpChunk {
 };
 
 bool DeviceDX12::Submit() {
-  return SubmitJob(false);
+  return SubmitJob(false, false);
 }
 
 // The worker closes and executes the list, signals the fence and, with `present`, presents; the main thread does not
-// wait for it.
-bool DeviceDX12::SubmitJob(bool present) {
+// wait for it. One fence signal per call: a frame costs one submission (two when a mid-frame Flush ran).
+bool DeviceDX12::SubmitJob(bool present, bool frame) {
   if (m_lost || !CheckWorker()) return false;
+  FlushWorld();
+  EndFastList();
   if (m_chunk && m_chunk->size) Publish();
   // A callback's list ends the frame: it goes after the game's lists, and the worker has no open list to close.
   ID3D12GraphicsCommandList* list = m_list;
@@ -1014,6 +1668,15 @@ bool DeviceDX12::SubmitJob(bool present) {
   m_frames[m_frame].fence = m_fenceValue;
   PublishJob({JobKind::Submit, nullptr, list, nullptr, m_fenceValue, present});
   m_list = nullptr;
+  const unsigned renders = m_groupedRenders + unsigned(frame);
+  m_groupedRenders = 0;
+  if (renders) {
+    // A mid-frame readback may flush prior complete frames, but never count the
+    // partially drawn frame. Completion belongs to the actual submission fence.
+    m_frameFences.push_back({m_fenceValue, renders});
+    m_window.submitted += renders;
+    RollTelemetry();
+  }
   return true;
 }
 
@@ -1075,10 +1738,27 @@ bool DeviceDX12::WaitForFence(UINT64 value) {
   if (m_lost) return false;
   UINT64 done = m_fence->GetCompletedValue();
   if (done < value) {
+    LARGE_INTEGER waitStart, waitEnd;
+    QueryPerformanceCounter(&waitStart);
+    struct Count {
+      DriverFrame& frame;
+      LONGLONG& window;
+      LARGE_INTEGER& start;
+      LARGE_INTEGER& end;
+      ~Count() {
+        QueryPerformanceCounter(&end);
+        frame.fenceWaitTicks += end.QuadPart - start.QuadPart;
+        window += end.QuadPart - start.QuadPart;
+        ++frame.fenceWaits;
+      }
+    } count{m_driverFrame, m_window.fenceWaitTicks, waitStart, waitEnd};
     // The worker may not have signalled it yet, or have failed before: then it never will. Only that signal is
     // waited for, not the jobs queued after it (the frame just submitted and its Present).
     WaitSubmitted(value);
     if (!CheckWorker()) return false;
+    // Submission can take longer than execution. Don't arm and wait on a completed fence.
+    done = m_fence->GetCompletedValue();
+    if (done >= value) return done != UINT64_MAX || CheckGpu("waiting for the GPU", DXGI_ERROR_DEVICE_REMOVED);
     if (!CheckGpu("arming the GPU fence", m_fence->SetEventOnCompletion(value, m_fenceEvent))) return false;
     for (;;) {
       const DWORD wait = WaitForSingleObject(m_fenceEvent, 5000);
@@ -1102,6 +1782,9 @@ class DeviceDX12::DirectScope {
 public:
   explicit DirectScope(DeviceDX12& device) : m_device(device), m_previous(device.m_direct) {
     if (!device.m_callbackOpen && !device.m_lost) {
+      // The game's list ends here: its pending world batch first, then the fast buffers back to COMMON.
+      device.FlushWorld();
+      device.EndFastList();
       if (device.m_chunk && device.m_chunk->size) device.Publish();
       device.PublishJob({JobKind::Close, nullptr, device.m_list, nullptr, 0, false});
       device.OpenCallbackList();
@@ -1120,8 +1803,42 @@ private:
 };
 
 namespace {
-  void ReplayChunk(ID3D12Device* device, ID3D12GraphicsCommandList* list, const std::uint8_t* at, std::size_t size) {
-    for (const std::uint8_t* end = at + size; at < end;) at += Apply(device, list, at);
+  // Consecutive transitions go to the list in one ResourceBarrier call. A batch ends at any other op, at a barrier
+  // that is not a transition, and before a second transition of a resource already in it, so the states each
+  // barrier names stay the ones its resource is in when it runs.
+  void ReplayChunk(ID3D12Device* device, ID3D12GraphicsCommandList* list, const std::uint8_t* at, std::size_t size,
+                   LONG& barrierCalls, LONG& transitions) {
+    constexpr UINT capacity = 16;
+    D3D12_RESOURCE_BARRIER batch[capacity];
+    UINT count = 0;
+    const auto flush = [&] {
+      if (!count) return;
+      list->ResourceBarrier(count, batch);
+      ++barrierCalls;
+      transitions += LONG(count);
+      count = 0;
+    };
+    for (const std::uint8_t* end = at + size; at < end;) {
+      if (*reinterpret_cast<const OpType*>(at) == OpType::Barrier) {
+        const D3D12_RESOURCE_BARRIER& barrier = reinterpret_cast<const OpBarrier*>(at)->barrier;
+        at += OpSize<OpBarrier>;
+        if (barrier.Type != D3D12_RESOURCE_BARRIER_TYPE_TRANSITION) {
+          flush();
+          list->ResourceBarrier(1, &barrier);
+          ++barrierCalls;
+          ++transitions;
+          continue;
+        }
+        bool clash = count == capacity;
+        for (UINT i = 0; i < count && !clash; ++i) clash = batch[i].Transition.pResource == barrier.Transition.pResource;
+        if (clash) flush();
+        batch[count++] = barrier;
+        continue;
+      }
+      flush();
+      at += Apply(device, list, at);
+    }
+    flush();
   }
 }
 
@@ -1130,7 +1847,12 @@ void DeviceDX12::Record(const Op& op) {
   static_assert(std::is_trivially_copyable_v<Op> && alignof(Op) <= 8 && OpSize<Op> <= OpChunk::capacity);
   // After a loss the list is closed for good: nothing more goes into it.
   if (m_lost) return;
-  if (m_counts) ++m_counts->ops[std::size_t(op.type)];
+  // A FastDraw world batch goes into the list before any command recorded after it.
+  if (!m_holdWorld && !m_worldPending.empty()) FlushWorld();
+  if (m_counts) {
+    ++m_counts->ops[std::size_t(op.type)];
+    if constexpr (std::is_same_v<Op, OpCopyDescriptors>) m_counts->descriptorCopies += op.count;
+  }
   // Into a callback's list: barriers, copies and queries keep the callback's bindings, which the next callback may
   // still use (RendererDX12Draw::continued). The game's state-dependent commands go through Rebind first.
   if (m_direct || m_callbackOpen) {
@@ -1186,6 +1908,7 @@ void DeviceDX12::WaitIdle() {
 }
 
 void DeviceDX12::Drain() {
+  FlushWorld();
   WaitIdle();
   if (!m_chunk) return;
   // After a failure of the worker nothing more is recorded (CheckWorker reports it).
@@ -1197,7 +1920,12 @@ void DeviceDX12::Drain() {
     return;
   }
   // The worker is idle and only the main thread publishes: the list is this thread's now.
-  if (!m_lost) ReplayChunk(m_device.Get(), m_list, m_chunk->data, m_chunk->size);
+  if (!m_lost) {
+    LONG calls = 0, transitions = 0;
+    ReplayChunk(m_device.Get(), m_list, m_chunk->data, m_chunk->size, calls, transitions);
+    InterlockedExchangeAdd(&m_barrierCalls, calls);
+    InterlockedExchangeAdd(&m_transitions, transitions);
+  }
   m_chunk->size = 0;
 }
 
@@ -1233,9 +1961,13 @@ void DeviceDX12::RunJob(const Job& job) {
   const char* where = nullptr;
   HRESULT hr = S_OK;
   switch (job.kind) {
-  case JobKind::Replay:
-    ReplayChunk(m_device.Get(), job.list, job.chunk->data, job.chunk->size);
+  case JobKind::Replay: {
+    LONG calls = 0, transitions = 0;
+    ReplayChunk(m_device.Get(), job.list, job.chunk->data, job.chunk->size, calls, transitions);
+    InterlockedExchangeAdd(&m_barrierCalls, calls);
+    InterlockedExchangeAdd(&m_transitions, transitions);
     return;
+  }
   case JobKind::Begin:
     hr = job.list->Reset(job.allocator, nullptr);
     where = "resetting the command list";
@@ -1282,14 +2014,17 @@ void DeviceDX12::RunJob(const Job& job) {
   }
   if (SUCCEEDED(hr) && job.present) {
     // ALLOW_TEARING is only valid with sync interval 0 and not in exclusive fullscreen (this renderer never enters it).
-    LARGE_INTEGER start = {}, end = {};
-    if (m_gpuTimer) QueryPerformanceCounter(&start);
+    LARGE_INTEGER start, end;
+    QueryPerformanceCounter(&start);
     hr = m_uncapped ? m_swapChain->Present(0, m_swapChainFlags ? DXGI_PRESENT_ALLOW_TEARING : 0) : m_swapChain->Present(1, 0);
-    if (m_gpuTimer) {
-      QueryPerformanceCounter(&end);
-      InterlockedExchangeAdd64(&m_presentTicks, end.QuadPart - start.QuadPart);
+    QueryPerformanceCounter(&end);
+    InterlockedExchangeAdd64(&m_presentCpuTicks, end.QuadPart - start.QuadPart);
+    if (m_gpuTimer) InterlockedExchangeAdd64(&m_presentTicks, end.QuadPart - start.QuadPart);
+    if (FAILED(hr)) {
+      where = "presenting";
+    } else if (hr == S_OK) {
+      InterlockedIncrement(&m_presents);
     }
-    if (FAILED(hr)) where = "presenting";
   }
   if (FAILED(hr)) {
     AcquireSRWLockExclusive(&m_queueLock);
@@ -1344,7 +2079,18 @@ void DeviceDX12::Mark(const char* point) {
   if (Defer([this, point] { Mark(point); })) return;
   const std::lock_guard<RenderLock> lock(m_lock);
   UINT& count = m_gpuTimer->marks[m_frame];
-  if (count >= GpuTimer::maxMarks) return;
+  if (count >= GpuTimer::maxMarks - 1) return;  // the last slot is the frame end's
+  m_gpuTimer->names[m_frame][count] = point;
+  OpQuery op;
+  op.index = m_frame * GpuTimer::maxMarks + count;
+  op.heap = m_gpuTimer->heap.Get();
+  Record(op);
+  ++count;
+}
+
+void DeviceDX12::MarkFrameEnd(const char* point) {
+  UINT& count = m_gpuTimer->marks[m_frame];
+  if (count == 0 || count >= GpuTimer::maxMarks) return;
   m_gpuTimer->names[m_frame][count] = point;
   OpQuery op;
   op.index = m_frame * GpuTimer::maxMarks + count;
@@ -1366,11 +2112,21 @@ void DeviceDX12::CollectGpuTimes(UINT frame) {
   const D3D12_RANGE range = {frame * GpuTimer::maxMarks * sizeof(UINT64), (frame + 1) * GpuTimer::maxMarks * sizeof(UINT64)};
   if (SUCCEEDED(timer.readback->Map(0, &range, reinterpret_cast<void**>(&ticks)))) {
     const UINT64* t = ticks + frame * GpuTimer::maxMarks;
+    // By label: an optional effect that skipped its mark this frame leaves the other labels' intervals in place.
     for (UINT i = 1; i < count; ++i) {
-      timer.sums[i] += double(t[i] - t[i - 1]) * 1000.0 / double(timer.frequency);
-      timer.sumNames[i] = timer.names[frame][i];
+      const char* name = timer.names[frame][i];
+      const double ms = double(t[i] - t[i - 1]) * 1000.0 / double(timer.frequency);
+      auto label = std::find_if(timer.labels.begin(), timer.labels.end(),
+                                [name](const GpuLabel& l) { return l.name == name || std::strcmp(l.name, name) == 0; });
+      if (label == timer.labels.end()) {
+        timer.labels.push_back({name, ms, 1});
+      } else {
+        label->sum += ms;
+        ++label->frames;
+      }
     }
-    timer.sums[0] += double(t[count - 1] - t[0]) * 1000.0 / double(timer.frequency);
+    timer.total += double(t[count - 1] - t[0]) * 1000.0 / double(timer.frequency);
+    m_driverFrame.gpuUs = float(double(t[count - 1] - t[0]) * 1000000.0 / double(timer.frequency));
     if (m_counts) {
       m_counts->gpuMs += double(t[count - 1] - t[0]) * 1000.0 / double(timer.frequency);
       ++m_counts->gpuFrames;
@@ -1382,10 +2138,13 @@ void DeviceDX12::CollectGpuTimes(UINT frame) {
   const ULONGLONG now = GetTickCount64();
   if (now - timer.lastLog >= 5000 && timer.frames) {
     char line[1024];
-    int at = std::snprintf(line, sizeof(line), "RendererDX12: GPU ms/frame over %u frames: total %.3f", timer.frames, timer.sums[0] / timer.frames);
-    for (UINT i = 1; i < GpuTimer::maxMarks && timer.sumNames[i]; ++i) {
-      at += std::snprintf(line + at, sizeof(line) - at, ", until %s %.3f", timer.sumNames[i], timer.sums[i] / timer.frames);
+    int at = std::snprintf(line, sizeof(line), "RendererDX12: GPU ms/frame over %u frames: total %.3f", timer.frames, timer.total / timer.frames);
+    // Each label's average over the frames it was marked in (x frames when fewer than all).
+    for (const GpuLabel& label : timer.labels) {
       if (at >= int(sizeof(line))) break;
+      at += label.frames == timer.frames
+              ? std::snprintf(line + at, sizeof(line) - at, ", until %s %.3f", label.name, label.sum / label.frames)
+              : std::snprintf(line + at, sizeof(line) - at, ", until %s %.3f (x%u)", label.name, label.sum / label.frames, label.frames);
     }
     LARGE_INTEGER frequency;
     QueryPerformanceFrequency(&frequency);
@@ -1401,11 +2160,15 @@ void DeviceDX12::CollectGpuTimes(UINT frame) {
     for (const auto& [size, count] : timer.createdSizes) {
       if (count >= 5) LogDX12("RendererDX12:   created %ux%u x%u", size >> 16, size & 0xFFFF, count);
     }
+    // The other slots' frames are still in flight: their marks are kept for their own CollectGpuTimes.
     GpuTimer fresh;
     fresh.heap = timer.heap;
     fresh.readback = timer.readback;
     fresh.frequency = timer.frequency;
     fresh.lastLog = now;
+    std::memcpy(fresh.names, timer.names, sizeof(fresh.names));
+    std::memcpy(fresh.marks, timer.marks, sizeof(fresh.marks));
+    fresh.labels.reserve(timer.labels.size());
     *m_gpuTimer = std::move(fresh);
   }
   Mark("frame start");
@@ -1429,30 +2192,92 @@ HRESULT DeviceDX12::Present() {
   // Dependent plugins draw over the finished frame (scene and HUD) before it is copied to the swap chain. The frame
   // so far is in the list first: a capture tool (RenderDocCapture) ends its capture there.
   if (HasFrameCallbacksDX12()) {
+    // Registered during a direct frame: callbacks get the scene texture, with what the frame drew so far.
+    DemoteDirect();
     Drain();
     RunFrameCallbacksDX12(*this);
   }
   if (m_lost) return DXGI_ERROR_DEVICE_REMOVED;
   // Tracked here: the swap chain's own index moves only when the worker has presented. Flip-model back buffers are
   // presented in turn.
-  DX12Texture& backBuffer = m_backBuffers[m_backBuffer];
-  m_backBuffer = (m_backBuffer + 1) % FrameCount;
-  Transition(m_scene, D3D12_RESOURCE_STATE_COPY_SOURCE);
-  Transition(backBuffer, D3D12_RESOURCE_STATE_COPY_DEST);
-  Record(OpCopyResource{OpType::CopyResource, backBuffer.resource.Get(), m_scene.resource.Get()});
-  Transition(backBuffer, D3D12_RESOURCE_STATE_PRESENT);
+  // Offscreen: no copy and no Present; the frame's fence is still signalled, so slot reuse waits exactly as presented.
+  // m_scene keeps the frame for diagnostic readback (offscreen frames are never direct).
+  // Direct: the frame is already in the back buffer; only its transition to PRESENT is left (also when nothing drew).
+  if (m_readbackRequested && InterlockedExchange(&m_readbackRequested, 0)) DemoteDirect();
+  bool present = !m_offscreen;
+  if (present && m_presentInterval) {
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    present = now.QuadPart >= m_nextPresent;
+    if (present) m_nextPresent = now.QuadPart + m_presentInterval;
+  }
+  const bool direct = m_directFrame;
+  if (present) {
+    DX12Texture& backBuffer = m_backBuffers[m_backBuffer];
+    m_backBuffer = (m_backBuffer + 1) % FrameCount;
+    if (!direct) {
+      Transition(m_scene, D3D12_RESOURCE_STATE_COPY_SOURCE);
+      Transition(backBuffer, D3D12_RESOURCE_STATE_COPY_DEST);
+      Record(OpCopyResource{OpType::CopyResource, backBuffer.resource.Get(), m_scene.resource.Get()});
+    }
+    Transition(backBuffer, D3D12_RESOURCE_STATE_PRESENT);
+  }
+  m_directFrame = m_directDrawn = false;
+  m_targetBound = false;
+  m_sceneStale = direct;
   if (m_gpuTimer && m_gpuTimer->marks[m_frame]) {
-    Mark("present copy");
+    MarkFrameEnd(!present ? "frame end (not presented)" : direct ? "frame end (direct)" : "present copy");
     Record(OpResolve{OpType::Resolve, m_frame * GpuTimer::maxMarks, m_gpuTimer->marks[m_frame], m_gpuTimer->heap.Get(),
                      m_gpuTimer->readback.Get(), UINT64(m_frame) * GpuTimer::maxMarks * sizeof(UINT64)});
   }
-  if (!SubmitJob(true)) return DXGI_ERROR_DEVICE_REMOVED;
+  if (!present && m_groupedRenders + 1 < m_groupLimit && !m_target && !m_callbackOpen &&
+      !HasFrameCallbacksDX12() && !HasWorldCallbacksDX12() && !HasStageCallbacksDX12() && !HasDrawCallbacksDX12()) {
+    FlushWorld();
+    ++m_groupedRenders;
+    if (m_counts) RollStats();
+    if (m_reportDriver) ReportDriver();
+    // No allocator rewind here. Upload ranges, indirect arguments, descriptors and
+    // retired textures stay owned by this slot until the group's fence completes.
+    return S_FALSE;
+  }
+  if (!SubmitJob(present, true)) return DXGI_ERROR_DEVICE_REMOVED;
   m_frame = (m_frame + 1) % FrameCount;
   if (!BeginRecording()) return DXGI_ERROR_DEVICE_REMOVED;
+  BeginSceneFrame();
   // The slot's previous frame is finished (BeginRecording waited for it): its timestamps can be read.
   if (m_gpuTimer) CollectGpuTimes(m_frame);
   if (m_counts) RollStats();
-  return S_OK;
+  if (m_reportDriver) ReportDriver();
+  return present ? S_OK : S_FALSE;  // no presentation request for a render-only frame
+}
+
+void DeviceDX12::ReportDriver() {
+  DriverFrame& d = m_driverFrame;
+  // A kernel call: the budget gauge is refreshed every 64 frames.
+  if (m_adapter3 && (d.frames++ & 63) == 0) {
+    DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
+    if (SUCCEEDED(m_adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
+      d.memoryUsage = info.CurrentUsage;
+      d.memoryBudget = info.Budget;
+    }
+  }
+  LARGE_INTEGER frequency;
+  QueryPerformanceFrequency(&frequency);
+  RendererDriverFrame out = {};
+  out.size = sizeof(out);
+  out.gpuUs = d.gpuUs;
+  out.fenceWaitUs = float(double(d.fenceWaitTicks) * 1000000.0 / double(frequency.QuadPart));
+  out.fenceWaits = d.fenceWaits;
+  out.uploads = d.uploads;
+  out.uploadBytes = d.uploadBytes;
+  out.memoryUsage = d.memoryUsage;
+  out.memoryBudget = d.memoryBudget;
+  const UINT64 completed = m_fence->GetCompletedValue();
+  out.queueDepth = completed == UINT64_MAX || completed >= m_fenceValue ? 0 : unsigned(m_fenceValue - completed);
+  m_reportDriver(&out);
+  d.fenceWaitTicks = 0;
+  d.fenceWaits = d.uploads = 0;
+  d.uploadBytes = 0;
 }
 
 void DeviceDX12::RollStats() {
@@ -1466,18 +2291,22 @@ void DeviceDX12::RollStats() {
   const UINT64* o = c.ops;
   RendererDX12Stats s = {};
   s.frames = n * 1000.0f / float(now - c.start);
-  s.draws = per(o[std::size_t(OpType::Draw)] + o[std::size_t(OpType::DrawIndexed)]);
+  s.draws = per(o[std::size_t(OpType::Draw)] + o[std::size_t(OpType::DrawIndexed)] +
+                o[std::size_t(OpType::DrawInstances)] + o[std::size_t(OpType::Indirect)]);
   s.pipelines = per(o[std::size_t(OpType::Pipeline)]);
   s.rootBinds = per(o[std::size_t(OpType::BindRoot)]);
   s.tables = per(o[std::size_t(OpType::Table)]);
   s.tablesReused = per(c.tablesReused);
-  s.descriptorCopies = per(o[std::size_t(OpType::CopyDescriptors)] * 2);
+  s.descriptorCopies = per(c.descriptorCopies);
   s.constants = per(o[std::size_t(OpType::Constants)]);
   s.vertexBinds = per(o[std::size_t(OpType::VertexBuffer)] + o[std::size_t(OpType::IndexBuffer)]);
   s.barriers = per(o[std::size_t(OpType::Barrier)]);
   s.copies = per(o[std::size_t(OpType::CopyRegion)] + o[std::size_t(OpType::CopyResource)]);
-  s.executes = float(InterlockedExchange(&m_executes, 0)) / n;
-  s.signals = float(InterlockedExchange(&m_signals, 0)) / n;
+  const LONG executes = m_executes, signals = m_signals;
+  s.executes = float(executes - m_statsExecutes) / n;
+  s.signals = float(signals - m_statsSignals) / n;
+  m_statsExecutes = executes;
+  m_statsSignals = signals;
   s.gpuMs = c.gpuFrames ? float(c.gpuMs / c.gpuFrames) : 0.0f;
   LARGE_INTEGER frequency;
   QueryPerformanceFrequency(&frequency);
@@ -1501,14 +2330,103 @@ void DeviceDX12::RollStats() {
     LogDX12("RendererDX12: per frame at %.0f FPS: %.0f draws, %.0f pipelines, %.1f root binds, %.0f tables (%.0f reused), "
             "%.0f descriptor copies, %.0f constants, %.0f vertex/index binds, %.0f barriers, %.1f copies, %.2f executes, "
             "%.2f signals; %.0f sorted entries in %.3f ms; GPU %s; game thread waited %.3f ms; optimized %d, "
-            "early submit %d, render thread %d",
+            "early submit %d, render thread %d%s",
             s.frames, s.draws, s.pipelines, s.rootBinds, s.tables, s.tablesReused, s.descriptorCopies, s.constants, s.vertexBinds,
             s.barriers, s.copies, s.executes, s.signals, s.sortedEntries, s.sortMs, gpu, s.waitMs, m_optimized ? 1 : 0,
             m_earlySubmit ? 1 : 0,
-            m_renderThread ? 1 : 0);
+            m_renderThread ? 1 : 0, m_offscreen ? "; OFFSCREEN: not presented, FPS is rendered frames only" : "");
+    if (m_fastReady) {
+      UINT64 resident = 0;
+      for (const auto& [id, mesh] : m_meshes) resident += mesh.bytes;
+      LogDX12("RendererDX12: fast per frame: %.0f world draws in %.1f batches (%.1f ExecuteIndirect, %.1f unculled), "
+              "%.1f mesh uploads (%.1f KB), %.1f streamed, %.2f evicted; %zu meshes resident (%.1f of %llu MB); "
+              "%.0f sprites in %.1f instanced draws",
+              per(c.worldDraws), per(c.worldBatches), per(c.worldIndirect), per(c.worldUnculled), per(c.worldUploads),
+              per(c.worldUploadBytes) / 1024.0f, per(c.worldStreamed), per(c.worldEvicted), m_meshes.size(),
+              double(resident) / 1048576.0, static_cast<unsigned long long>(m_arenaSize >> 20), per(c.sprites), per(c.spriteBatches));
+    }
   }
   c = Counts();
   c.start = now;
+}
+
+// Once a second, on the recording thread after each frame's submit. Only frames whose fence the worker has signalled
+// count as completed: the GPU's value is capped at m_submittedFence, so a removed device (UINT64_MAX) or a frame not
+// yet on the queue never counts.
+void DeviceDX12::RollTelemetry() {
+  if (!m_fence) return;
+  AcquireSRWLockExclusive(&m_queueLock);
+  const UINT64 submitted = m_submittedFence;
+  ReleaseSRWLockExclusive(&m_queueLock);
+  UINT64 completed = m_fence->GetCompletedValue();
+  if (completed == UINT64_MAX) return;
+  completed = std::min(completed, submitted);
+  while (!m_frameFences.empty() && m_frameFences.front().value <= completed) {
+    m_window.completed += m_frameFences.front().renders;
+    m_frameFences.erase(m_frameFences.begin());
+  }
+  TelemetryWindow& w = m_window;
+  const ULONGLONG now = GetTickCount64();
+  if (!w.start) {
+    w.start = now;
+    w.executes = m_executes, w.signals = m_signals, w.presents = m_presents;
+    w.barrierCalls = m_barrierCalls, w.transitions = m_transitions;
+    w.presentTicks = m_presentCpuTicks;
+    return;
+  }
+  if (now - w.start < 1000) return;
+  const LONG executes = m_executes, signals = m_signals, presents = m_presents;
+  const LONG barrierCalls = m_barrierCalls, transitions = m_transitions;
+  const LONGLONG presentTicks = m_presentCpuTicks;
+  LARGE_INTEGER frequency;
+  QueryPerformanceFrequency(&frequency);
+  const double toMs = 1000.0 / double(frequency.QuadPart);
+  const float seconds = float(now - w.start) / 1000.0f;
+  const float frames = float(std::max(w.submitted, 1u));
+  const LONG presented = presents - w.presents;
+  RendererDX12Telemetry t = {};
+  t.size = sizeof(t);
+  t.version = 1;
+  t.flags = (m_offscreen ? RendererDX12TelemetryOffscreen : 0) | (m_uncapped ? RendererDX12TelemetryUncapped : 0) |
+            (m_swapChainFlags ? RendererDX12TelemetryTearing : 0) | (m_earlySubmit ? RendererDX12TelemetryEarlySubmit : 0) |
+            (m_renderThread ? RendererDX12TelemetryRenderThread : 0);
+  t.seconds = seconds;
+  t.submittedFps = float(w.submitted) / seconds;
+  t.completedFps = float(w.completed) / seconds;
+  RendererCore_PublishGpuFps(t.completedFps);
+  t.presentedFps = float(presented) / seconds;
+  // Refresh counters cannot measure how many distinct images reached scanout (tearing or repeats).
+  t.displayedFps = 0;
+  t.presentCpuMs = presented ? float(double(presentTicks - w.presentTicks) * toMs / presented) : 0.0f;
+  t.fenceWaitMs = float(double(w.fenceWaitTicks) * toMs) / frames;
+  t.signalsPerFrame = float(signals - w.signals) / frames;
+  t.executesPerFrame = float(executes - w.executes) / frames;
+  t.barrierCallsPerFrame = float(barrierCalls - w.barrierCalls) / frames;
+  t.transitionsPerFrame = float(transitions - w.transitions) / frames;
+  t.submittedFence = submitted;
+  t.completedFence = completed;
+  for (const auto& fence : m_frameFences) t.framesInFlight += fence.renders;
+  AcquireSRWLockExclusive(&m_statsLock);
+  m_telemetry = t;
+  m_telemetryReady = true;
+  ReleaseSRWLockExclusive(&m_statsLock);
+  w = TelemetryWindow();
+  w.start = now;
+  w.executes = executes, w.signals = signals, w.presents = presents;
+  w.barrierCalls = barrierCalls, w.transitions = transitions;
+  w.presentTicks = presentTicks;
+}
+
+bool DeviceDX12::Telemetry(RendererDX12Telemetry& out) {
+  AcquireSRWLockExclusive(&m_statsLock);
+  const bool ready = m_telemetryReady;
+  const unsigned bytes = std::min<unsigned>(out.size, sizeof(m_telemetry));
+  if (ready) {
+    std::memcpy(&out, &m_telemetry, bytes);
+    out.size = bytes;
+  }
+  ReleaseSRWLockExclusive(&m_statsLock);
+  return ready;
 }
 
 bool DeviceDX12::Stats(RendererDX12Stats& out) {
@@ -1598,7 +2516,11 @@ void DeviceDX12::SetRenderTarget(GpuResource* output) {
 
 void DeviceDX12::BindTarget() {
   Rebind();
-  DX12Texture& target = m_target ? *m_target : m_scene;
+  DX12Texture& target = m_target ? *m_target : SceneTarget();
+  if (!m_target) {
+    if (m_directFrame) m_directDrawn = true;
+    else m_sceneStale = false;  // the scene texture is drawn in this frame again
+  }
   Transition(target, D3D12_RESOURCE_STATE_RENDER_TARGET);
   if (m_targetBound) {
     return;
@@ -1624,7 +2546,7 @@ void DeviceDX12::Clear(bool color, bool depth, DWORD argb) {
   if (m_lost) return;
   BindTarget();
   if (color) {
-    DX12Texture& target = m_target ? *m_target : m_scene;
+    DX12Texture& target = m_target ? *m_target : SceneTarget();
     OpClearColor op = {OpType::ClearColor,
                        {((argb >> 16) & 0xFF) / 255.0f, ((argb >> 8) & 0xFF) / 255.0f, (argb & 0xFF) / 255.0f, (argb >> 24) / 255.0f},
                        m_rtvHeap->GetCPUDescriptorHandleForHeapStart()};
@@ -1654,6 +2576,8 @@ void DeviceDX12::SubmitDraw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const v
 void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void* vertices, UINT vertexCount, UINT stride,
                          const std::uint16_t* indices, std::uint32_t key, const DrawConstants& constants, DX12Texture* texture0,
                          DX12Texture* texture1) {
+  // A pending world batch is recorded before the bound state is compared against.
+  FlushWorld();
   // Consecutive draws mostly share their pipeline: the last one found is kept instead of hashing the key again.
   ID3D12PipelineState* pipeline;
   if (m_optimized && key == m_lastPipelineKey) {
@@ -1669,7 +2593,12 @@ void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void
   Rebind();
 
   // Descriptors first: running out flushes, which recycles this frame's upload memory.
-  if (m_gpuSrvUsed < 2 || m_tableTextures[0] != texture0 || m_tableTextures[1] != texture1) {
+  if (m_fastReady) {
+    // Use the same immutable texture views as the world and sprite paths. Indirect
+    // draws reset b1, so supply the two indices even after a texture cache hit.
+    BindFastTable();
+    Record(OpTextureIndices{OpType::TextureIndices, texture0->srv, texture1->srv});
+  } else if (m_gpuSrvUsed < 2 || m_tableTextures[0] != texture0 || m_tableTextures[1] != texture1) {
     // A pair of textures bound earlier in this frame: its table is still in this slot's part of the heap, unchanged
     // (only appended to), so it is bound again without copying descriptors (a sprite atlas page alternating with the
     // white texture, a model's few textures).
@@ -1691,7 +2620,7 @@ void DeviceDX12::DrawRaw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void
     if (m_gpuSrvUsed + 2 > gpuSrvPerFrame) {
       if (!Flush()) return;
     }
-    const UINT base = m_frame * gpuSrvPerFrame + m_gpuSrvUsed;
+    const UINT base = transientSrvBase + m_frame * gpuSrvPerFrame + m_gpuSrvUsed;
     cache.keys[slot] = key;
     cache.bases[slot] = base;
     cache.stamps[slot] = cache.stamp;
@@ -1723,14 +2652,7 @@ tableBound:
     m_pipeline = pipeline;
   }
   // Only what changed is recorded: most consecutive draws share their constants, topology and upload page.
-  if (!m_constantsBound || std::memcmp(&constants, &m_boundConstants, sizeof(DrawConstants)) != 0) {
-    OpConstants op;
-    static_assert(sizeof(op.values) == sizeof(DrawConstants));
-    std::memcpy(op.values, &constants, sizeof(DrawConstants));
-    Record(op);
-    m_boundConstants = constants;
-    m_constantsBound = true;
-  }
+  BindConstants(constants);
   if (topology != m_boundTopology) {
     Record(OpTopology{OpType::Topology, topology});
     m_boundTopology = topology;
@@ -1778,7 +2700,7 @@ UINT64 DeviceDX12::PageSize(ID3D12Resource* buffer) const {
 void DeviceDX12::RunWorldCallbacks() {
   const std::lock_guard<RenderLock> lock(m_lock);
   if (m_lost) return;
-  if (!HasWorldCallbacksDX12()) {
+  if (!HasWorldCallbacksDX12() || !PassNeededDX12(drawing.sequence, 2)) {
     return;
   }
   // The scene is the target: the world was drawn on it, and the interface follows.
@@ -1794,7 +2716,7 @@ void DeviceDX12::RunWorldCallbacks() {
 void DeviceDX12::RunStageCallbacks(unsigned stage) {
   const std::lock_guard<RenderLock> lock(m_lock);
   if (m_lost) return;
-  if (!HasStageCallbacksDX12()) {
+  if (!HasStageCallbacksDX12() || !PassNeededDX12(drawing.sequence, stage)) {
     return;
   }
   SetRenderTarget(nullptr);
@@ -1811,6 +2733,8 @@ D3D12_CPU_DESCRIPTOR_HANDLE DeviceDX12::TextureSrv(GpuResource* texture) {
   const std::lock_guard<RenderLock> lock(m_lock);
   if (m_lost) return {};
   if (!resource || !resource->resource) resource = &m_white;
+  // Sampling the scene: it has to hold this frame.
+  if (resource == &m_scene) DemoteDirect();
   Transition(*resource, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
   D3D12_CPU_DESCRIPTOR_HANDLE srv = m_cpuSrvHeap->GetCPUDescriptorHandleForHeapStart();
   srv.ptr += SIZE_T(resource->srv) * m_srvSize;
@@ -1845,6 +2769,8 @@ bool DeviceDX12::RunDrawCallbacks(const void* command) {
 }
 
 RendererDX12WorldContext DeviceDX12::WorldContext() {
+  // A callback registered during a direct frame: it gets the scene texture, with what was drawn so far.
+  DemoteDirect();
   Transition(m_scene, D3D12_RESOURCE_STATE_RENDER_TARGET);
   D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_rtvHeap->GetCPUDescriptorHandleForHeapStart();
   rtv.ptr += SIZE_T(m_scene.rtv) * m_rtvSize;
@@ -1877,7 +2803,18 @@ void DeviceDX12::Rebind() {
   m_pipeline = nullptr;
   m_tableTextures[0] = m_tableTextures[1] = nullptr;
   m_targetBound = false;
+  m_fastBound = false;
   ForgetInputBindings();
+}
+
+void DeviceDX12::BindConstants(const DrawConstants& constants) {
+  if (m_constantsBound && std::memcmp(&constants, &m_boundConstants, sizeof(DrawConstants)) == 0) return;
+  OpConstants op;
+  static_assert(sizeof(op.values) == sizeof(DrawConstants));
+  std::memcpy(op.values, &constants, sizeof(DrawConstants));
+  Record(op);
+  m_boundConstants = constants;
+  m_constantsBound = true;
 }
 
 void DeviceDX12::ForgetInputBindings() {
@@ -2038,9 +2975,7 @@ bool DeviceDX12::CreateTextureResource(UINT textureWidth, UINT textureHeight, bo
     handle.ptr += SIZE_T(rtv) * m_rtvSize;
     m_device->CreateRenderTargetView(resource.Get(), nullptr, handle);
   }
-  D3D12_CPU_DESCRIPTOR_HANDLE handle = m_cpuSrvHeap->GetCPUDescriptorHandleForHeapStart();
-  handle.ptr += SIZE_T(srv) * m_srvSize;
-  m_device->CreateShaderResourceView(resource.Get(), nullptr, handle);
+  CreateSrv(resource.Get(), nullptr, srv);
 
   output.resource = std::move(resource);
   output.state = D3D12_RESOURCE_STATE_COMMON;
@@ -2113,17 +3048,20 @@ DWORD WINAPI DeviceDX12::RenderThreadMain(void* self) {
 void DeviceDX12::RenderLoop() {
   for (;;) {
     AcquireSRWLockExclusive(&m_packetLock);
-    while (m_packets.empty() && !m_renderStop) SleepConditionVariableSRW(&m_packetWake, &m_packetLock, INFINITE, 0);
-    if (m_packets.empty()) {
+    while (!m_inFlight && !m_renderStop) SleepConditionVariableSRW(&m_packetWake, &m_packetLock, INFINITE, 0);
+    if (!m_inFlight) {
       ReleaseSRWLockExclusive(&m_packetLock);
       return;
     }
-    Packet packet = std::move(m_packets.front());
-    m_packets.pop_front();
+    Packet& packet = m_packets[m_packetHead];
     ReleaseSRWLockExclusive(&m_packetLock);
     for (auto& op : packet.ops) op();
     for (auto& op : packet.after) op();
+    // Destroyed here (captures released on the render thread, as before); the vectors keep their capacity.
+    packet.ops.clear();
+    packet.after.clear();
     AcquireSRWLockExclusive(&m_packetLock);
+    m_packetHead ^= 1;
     --m_inFlight;
     ReleaseSRWLockExclusive(&m_packetLock);
     WakeAllConditionVariable(&m_packetDone);
@@ -2141,6 +3079,10 @@ void DeviceDX12::StopRenderThread() {
   CloseHandle(m_renderThread);
   m_renderThread = nullptr;
   m_renderThreadId = 0;
+  AcquireSRWLockExclusive(&m_packetLock);
+  for (const HANDLE event : m_syncEvents) CloseHandle(event);
+  m_syncEvents.clear();
+  ReleaseSRWLockExclusive(&m_packetLock);
 }
 
 bool DeviceDX12::Defer(std::function<void()> op) {
@@ -2197,15 +3139,19 @@ void DeviceDX12::SubmitPacket() {
     QueryPerformanceCounter(&end);
     InterlockedExchangeAdd64(&m_waitTicks, end.QuadPart - start.QuadPart);
   }
+  if (m_renderStop) {
+    ReleaseSRWLockExclusive(&m_packetLock);
+    return;
+  }
   AcquireSRWLockExclusive(&m_buildLock);
-  Packet packet = std::move(m_building);
-  m_building = Packet();
-  ReleaseSRWLockExclusive(&m_buildLock);
-  const bool empty = packet.ops.empty() && packet.after.empty();
+  const bool empty = m_building.ops.empty() && m_building.after.empty();
   if (!empty) {
-    m_packets.push_back(std::move(packet));
+    Packet& tail = m_packets[m_packetHead ^ m_inFlight];
+    tail.ops.swap(m_building.ops);
+    tail.after.swap(m_building.after);
     ++m_inFlight;
   }
+  ReleaseSRWLockExclusive(&m_buildLock);
   ReleaseSRWLockExclusive(&m_packetLock);
   if (!empty) WakeConditionVariable(&m_packetWake);
 }
@@ -2215,14 +3161,28 @@ void DeviceDX12::SyncCall(const std::function<void()>& call) {
     call();
     return;
   }
-  const HANDLE done = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+  // Auto-reset: the single wait consumes the single SetEvent, so the event goes back to the pool unsignalled.
+  HANDLE done = nullptr;
+  AcquireSRWLockExclusive(&m_packetLock);
+  if (!m_syncEvents.empty()) {
+    done = m_syncEvents.back();
+    m_syncEvents.pop_back();
+  }
+  ReleaseSRWLockExclusive(&m_packetLock);
+  if (!done) done = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+  if (!done) {
+    LogDX12("RendererDX12: SyncCall could not create an event (%lu)", GetLastError());
+    return;
+  }
   Defer([&call, done] {
     call();
     SetEvent(done);
   });
   SubmitPacket();
   WaitForSingleObject(done, INFINITE);
-  CloseHandle(done);
+  AcquireSRWLockExclusive(&m_packetLock);
+  m_syncEvents.push_back(done);
+  ReleaseSRWLockExclusive(&m_packetLock);
 }
 
 void DeviceDX12::DropRetired(Frame& frame) {
@@ -2231,8 +3191,74 @@ void DeviceDX12::DropRetired(Frame& frame) {
 }
 
 void DeviceDX12::FreeTextureDescriptors(const DX12Texture& texture) {
+  // Only textures no recorded or in-flight frame samples get here (retired ones after their frame's fence, pooled ones,
+  // or with the GPU idle), so the persistent shader-visible copy at the index may be overwritten by its next owner.
   if (texture.srv != UINT(-1)) m_freeSrv.push_back(texture.srv);
   if (texture.rtv != UINT(-1)) m_freeRtv.push_back(texture.rtv);
+}
+
+void DeviceDX12::CreateSrv(ID3D12Resource* resource, const D3D12_SHADER_RESOURCE_VIEW_DESC* desc, UINT srv) {
+  D3D12_CPU_DESCRIPTOR_HANDLE handle = m_cpuSrvHeap->GetCPUDescriptorHandleForHeapStart();
+  handle.ptr += SIZE_T(srv) * m_srvSize;
+  m_device->CreateShaderResourceView(resource, desc, handle);
+  // The persistent mirror (transientSrvBase): written directly, the index is not in use by any frame (see above).
+  handle = m_gpuSrvHeap->GetCPUDescriptorHandleForHeapStart();
+  handle.ptr += SIZE_T(srv) * m_srvSize;
+  m_device->CreateShaderResourceView(resource, desc, handle);
+}
+
+// A glyph tile includes its background and outlines: no assumptions about language, GDI
+// shaping or color keys. GPU copies stay ordered on the same direct queue as the draws.
+bool DeviceDX12::CopyGlyphTile(DX12Texture& texture, const std::uint32_t* pixels, UINT pitch, UINT& index) {
+  if (m_glyphUnavailable) return false;
+  if (!m_glyphSlots) {
+    if (!CreateTextureResource(1024, 1024, false, m_glyphAtlas)) {
+      m_glyphUnavailable = true;
+      return false;
+    }
+    m_glyphSlots = std::make_unique<GlyphSlot[]>(1024);
+  }
+  // Sparse fingerprint selects a slot only. The byte comparison decides identity.
+  unsigned hash = 2166136261u;
+  for (UINT row = 0; row < 32; ++row) {
+    const auto* line = pixels + row * pitch;
+    for (UINT col = row % 3; col < 32; col += 3) hash = (hash ^ line[col]) * 16777619u;
+  }
+  index = (hash ^ (hash >> 12)) & 1023;
+  GlyphSlot& slot = m_glyphSlots[index];
+  bool hit = slot.occupied;
+  for (UINT row = 0; hit && row < 32; ++row)
+    hit = std::memcmp(slot.pixels + row * 32, pixels + row * pitch, 32 * sizeof(*pixels)) == 0;
+  if (!hit) {
+    for (UINT row = 0; row < 32; ++row)
+      std::memcpy(slot.pixels + row * 32, pixels + row * pitch, 32 * sizeof(*pixels));
+    slot.occupied = false;
+    return false;
+  }
+  Transition(m_glyphAtlas, D3D12_RESOURCE_STATE_COPY_SOURCE);
+  Transition(texture, D3D12_RESOURCE_STATE_COPY_DEST);
+  const UINT left = (index % 32) * 32, top = (index / 32) * 32;
+  OpCopyRegion op = {};
+  op.type = OpType::CopyRegion;
+  op.destination.pResource = texture.resource.Get();
+  op.source.pResource = m_glyphAtlas.resource.Get();
+  op.hasBox = TRUE;
+  op.box = {left, top, 0, left + 32, top + 32, 1};
+  Record(op);
+  return true;
+}
+
+void DeviceDX12::RememberGlyphTile(DX12Texture& texture, UINT index) {
+  Transition(texture, D3D12_RESOURCE_STATE_COPY_SOURCE);
+  Transition(m_glyphAtlas, D3D12_RESOURCE_STATE_COPY_DEST);
+  OpCopyRegion op = {};
+  op.type = OpType::CopyRegion;
+  op.x = (index % 32) * 32;
+  op.y = (index / 32) * 32;
+  op.destination.pResource = m_glyphAtlas.resource.Get();
+  op.source.pResource = texture.resource.Get();
+  Record(op);
+  m_glyphSlots[index].occupied = true;
 }
 
 void DeviceDX12::UploadTexture(GpuResource& output, const std::uint32_t* pixels, UINT pitchPixels, UINT x, UINT y, UINT copyWidth, UINT copyHeight) {
@@ -2255,6 +3281,9 @@ void DeviceDX12::UploadTexture(GpuResource& output, const std::uint32_t* pixels,
   if (!texture.resource || copyWidth == 0 || copyHeight == 0) {
     return;
   }
+  UINT glyph = UINT(-1);
+  if (fastEnabled && m_optimized && x == 0 && y == 0 && copyWidth == 32 && copyHeight == 32 &&
+      IsReserveTexture(texture) && CopyGlyphTile(texture, pixels, pitchPixels, glyph)) return;
   const UINT rowPitch = (copyWidth * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
   const Allocation memory = Allocate(UINT64(rowPitch) * copyHeight, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
   if (!memory.cpu) return;
@@ -2274,6 +3303,9 @@ void DeviceDX12::UploadTexture(GpuResource& output, const std::uint32_t* pixels,
   op.source.PlacedFootprint.Footprint = {colorFormat, copyWidth, copyHeight, 1, rowPitch};
   Transition(texture, D3D12_RESOURCE_STATE_COPY_DEST);
   Record(op);
+  ++m_driverFrame.uploads;
+  m_driverFrame.uploadBytes += UINT64(copyWidth) * copyHeight * 4;
+  if (glyph != UINT(-1)) RememberGlyphTile(texture, glyph);
 }
 
 void DeviceDX12::CopyTexture(DX12Texture& destination, DX12Texture& source) {
@@ -2284,6 +3316,10 @@ void DeviceDX12::CopyTexture(DX12Texture& destination, DX12Texture& source) {
   if (m_lost) return;
   if (!destination.resource || !source.resource || &destination == &source) {
     return;
+  }
+  // The scene texture read, or written in part: it has to hold this frame first. Overwritten whole: no copy needed.
+  if (&source == &m_scene || &destination == &m_scene) {
+    DemoteDirect(&source == &m_scene || destination.width > source.width || destination.height > source.height);
   }
   Transition(source, D3D12_RESOURCE_STATE_COPY_SOURCE);
   Transition(destination, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -2324,6 +3360,13 @@ std::vector<std::uint32_t> DeviceDX12::ReadScene() {
   op.destination.pResource = readback.Get();
   op.destination.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
   op.destination.PlacedFootprint.Footprint = {colorFormat, width, height, 1, rowPitch};
+  // A direct frame moves to the scene texture, with what it drew so far; the next frames stay there (screenshots and
+  // locks come in runs). Nothing drawn yet after a direct frame: its back buffer is discarded, the scene texture
+  // holds the last frame drawn there.
+  DemoteDirect();
+  // The last frame went straight to a back buffer the swap chain has discarded since, and this one drew nothing yet:
+  // no copy of it exists. Nothing is returned rather than an older frame; the hold keeps the next frames readable.
+  if (m_sceneStale) return {};
   op.source.pResource = m_scene.resource.Get();
   op.source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
   Transition(m_scene, D3D12_RESOURCE_STATE_COPY_SOURCE);
@@ -2350,5 +3393,517 @@ void DeviceDX12::WriteScene(const std::uint32_t* pixels) {
     return;
   }
   const std::lock_guard<RenderLock> lock(m_lock);
+  if (m_lost) return;
+  // Overwritten whole: nothing of a direct frame to keep, but the frame goes on in the scene texture.
+  DemoteDirect(false);
+  m_sceneStale = false;
   UploadTexture(m_scene, pixels, width, 0, 0, width, height);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// FastDraw
+
+namespace {
+  constexpr UINT kWorldStride = sizeof(WorldVertex);
+  static_assert(sizeof(WorldVertex) == 36, "the WORLD input layout");
+}
+
+bool DeviceDX12::WorldReady() const {
+  return m_fastReady && !m_lost;
+}
+
+ID3D12PipelineState* DeviceDX12::FastPipeline(std::uint32_t key, PsoCacheDX12::Kind kind) {
+  auto& cache = kind == PsoCacheDX12::Kind::Billboard ? m_billboardPipelines :
+                kind == PsoCacheDX12::Kind::Sprite ? m_spritePipelines : m_worldPipelines;
+  const auto found = cache.find(key);
+  if (found != cache.end()) return found->second.Get();
+  ComPtr<ID3D12PipelineState> pipeline = m_psoCache.Take(kind, key);
+  if (!pipeline) pipeline = BuildPipeline(kind, key);
+  ID3D12PipelineState* result = pipeline.Get();
+  cache.emplace(key, std::move(pipeline));
+  return result;
+}
+
+void DeviceDX12::TransitionBuffer(ID3D12Resource* buffer, D3D12_RESOURCE_STATES& current, D3D12_RESOURCE_STATES next) {
+  if (current == next) return;
+  OpBarrier op;
+  op.barrier = TransitionBarrier(buffer, current, next);
+  Record(op);
+  current = next;
+}
+
+void DeviceDX12::EndFastList() {
+  if (!m_fastReady || m_lost) return;
+  TransitionBuffer(m_arena.Get(), m_arenaState, D3D12_RESOURCE_STATE_COMMON);
+  TransitionBuffer(m_arguments[m_frame].Get(), m_argumentState, D3D12_RESOURCE_STATE_COMMON);
+}
+
+void DeviceDX12::BindFastTable() {
+  if (m_fastBound) return;
+  OpTable table;
+  table.index = 3;
+  table.table = m_gpuSrvHeap->GetGPUDescriptorHandleForHeapStart();
+  Record(table);
+  m_fastBound = true;
+}
+
+UINT DeviceDX12::FrameSlot(const DX12Texture& texture) {
+  return texture.srv;
+}
+
+bool DeviceDX12::ArenaAllocate(UINT64 bytes, UINT64& offset) {
+  for (auto it = m_arenaFree.begin(); it != m_arenaFree.end(); ++it) {
+    if (it->second < bytes) continue;
+    offset = it->first;
+    const UINT64 rest = it->second - bytes;
+    m_arenaFree.erase(it);
+    if (rest) m_arenaFree.emplace(offset + bytes, rest);
+    return true;
+  }
+  return false;
+}
+
+void DeviceDX12::ArenaFree(UINT64 offset, UINT64 bytes) {
+  auto next = m_arenaFree.lower_bound(offset);
+  if (next != m_arenaFree.begin()) {
+    auto previous = std::prev(next);
+    if (previous->first + previous->second == offset) {
+      offset = previous->first;
+      bytes += previous->second;
+      m_arenaFree.erase(previous);
+    }
+  }
+  if (next != m_arenaFree.end() && offset + bytes == next->first) {
+    bytes += next->second;
+    m_arenaFree.erase(next);
+  }
+  m_arenaFree.emplace(offset, bytes);
+}
+
+void DeviceDX12::ReleaseArenaRanges() {
+  if (m_arenaReleases.empty() || !m_fence) return;
+  const UINT64 done = m_fence->GetCompletedValue();
+  if (done == UINT64_MAX) return;  // removed: nothing is reused
+  auto keep = m_arenaReleases.begin();
+  for (auto it = m_arenaReleases.begin(); it != m_arenaReleases.end(); ++it) {
+    if (it->fence <= done) {
+      ArenaFree(it->offset, it->bytes);
+    } else {
+      *keep++ = *it;
+    }
+  }
+  m_arenaReleases.erase(keep, m_arenaReleases.end());
+}
+
+void DeviceDX12::EvictStaleMeshes() {
+  const UINT64 recording = m_fenceValue + 1;
+  if (m_evictFence == recording) return;
+  m_evictFence = recording;
+  for (auto it = m_meshes.begin(); it != m_meshes.end();) {
+    if (it->second.lastFence < recording) {
+      m_arenaReleases.push_back({it->second.lastFence, it->second.offset, it->second.bytes});
+      if (m_counts) ++m_counts->worldEvicted;
+      it = m_meshes.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  ReleaseArenaRanges();
+}
+
+void DeviceDX12::ReleaseWorld(std::uint64_t id) {
+  // After every draw queued so far: a frame handed to the render thread may still draw the mesh.
+  const auto release = [this, id] {
+    const std::lock_guard<RenderLock> lock(m_lock);
+    const auto found = m_meshes.find(id);
+    if (found == m_meshes.end()) return;
+    // Its range is reused once the GPU finished the last submission that draws it.
+    m_arenaReleases.push_back({found->second.lastFence, found->second.offset, found->second.bytes});
+    m_meshes.erase(found);
+  };
+  if (!DeferAfter(release)) release();
+}
+
+void DeviceDX12::World(const WorldDraw& draw, std::uint32_t key, const DrawConstants& constants, GpuResource* first, GpuResource* second) {
+  const std::lock_guard<RenderLock> lock(m_lock);
+  if (!m_fastReady || m_lost || !draw.mesh.vertices || draw.mesh.count == 0) return;
+  if (draw.lightmapped) key |= keyLightmapped;
+  ID3D12PipelineState* pipeline = FastPipeline(key, PsoCacheDX12::Kind::World);
+  if (!pipeline) return;
+  // What may record state the pending batch must not see before it draws goes after the batch.
+  if (m_worldPending.size() >= kWorldBatch || m_rebind || m_callbackOpen || !m_targetBound) FlushWorld();
+  Rebind();
+  BindTarget();
+
+  m_holdWorld = true;
+  BindFastTable();
+  const auto texture = [this](GpuResource* resource) -> DX12Texture& {
+    auto* t = static_cast<DX12Texture*>(resource);
+    return t && t->resource ? *t : m_white;
+  };
+  DX12Texture& texture0 = texture(first);
+  DX12Texture& texture1 = texture(second);
+  Transition(texture0, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+  Transition(texture1, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+
+  CullRecord pending = {};  // zeroed padding: static sequences compare records bytewise
+  WorldCommand& command = pending.command;
+  std::memcpy(command.constants, &constants, sizeof(DrawConstants));
+  std::memcpy(command.clip, draw.clip, sizeof(command.clip));
+  command.textures[0] = FrameSlot(texture0);
+  command.textures[1] = FrameSlot(texture1);
+  command.fogStart = draw.fogStart;
+  command.fogEnd = draw.fogEnd;
+  command.draw = {draw.mesh.count, 1, 0, 0};
+  std::memcpy(pending.minimum, draw.mesh.minimum, sizeof(pending.minimum));
+  std::memcpy(pending.maximum, draw.mesh.maximum, sizeof(pending.maximum));
+
+  const UINT64 bytes = UINT64(draw.mesh.count) * kWorldStride;
+  const UINT64 recording = m_fenceValue + 1;
+  D3D12_GPU_VIRTUAL_ADDRESS address = 0;
+  if (const auto found = m_meshes.find(draw.mesh.id); found != m_meshes.end()) {
+    found->second.lastFence = recording;
+    address = m_arena->GetGPUVirtualAddress() + found->second.offset;
+  } else {
+    const UINT64 reserved = (bytes + kArenaAlignment - 1) & ~(kArenaAlignment - 1);
+    UINT64 offset = 0;
+    bool resident = reserved <= m_arenaSize && ArenaAllocate(reserved, offset);
+    if (!resident && reserved <= m_arenaSize) {
+      ReleaseArenaRanges();
+      resident = ArenaAllocate(reserved, offset);
+      if (!resident) {
+        EvictStaleMeshes();
+        resident = ArenaAllocate(reserved, offset);
+      }
+    }
+    const Allocation staging = Allocate(bytes, 16);
+    if (!staging.cpu) {
+      if (resident) ArenaFree(offset, reserved);
+      m_holdWorld = false;
+      return;
+    }
+    std::memcpy(staging.cpu, draw.mesh.vertices, bytes);
+    ++m_driverFrame.uploads;
+    m_driverFrame.uploadBytes += bytes;
+    if (resident) {
+      // Copied into the arena when the batch is recorded, before its draws.
+      m_worldUploads.push_back({staging.buffer, staging.offset, offset, bytes});
+      m_meshes.emplace(draw.mesh.id, MeshEntry{offset, reserved, recording});
+      address = m_arena->GetGPUVirtualAddress() + offset;
+      if (m_counts) {
+        ++m_counts->worldUploads;
+        m_counts->worldUploadBytes += bytes;
+      }
+    } else {
+      // The arena is full of meshes this frame draws: this one is drawn from upload memory, uploaded again next time.
+      address = staging.gpu;
+      if (m_counts) ++m_counts->worldStreamed;
+    }
+  }
+  command.view = {address, UINT(bytes), kWorldStride};
+  m_holdWorld = false;
+  m_worldPending.push_back(pending);
+  m_worldPipelineOf.push_back(pipeline);
+  if (m_counts) ++m_counts->worldDraws;
+}
+
+namespace {
+  // The visibility pass's test on the CPU (cullSource's Visible).
+  bool WorldVisible(const float clip[16], const float lo[3], const float hi[3]) {
+    unsigned outside = 0x3F;
+    for (unsigned c = 0; c < 8 && outside; ++c) {
+      const float p[3] = {(c & 1) ? hi[0] : lo[0], (c & 2) ? hi[1] : lo[1], (c & 4) ? hi[2] : lo[2]};
+      float r[4];
+      for (int row = 0; row < 4; ++row) {
+        const float* m = clip + row * 4;
+        r[row] = m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3];
+      }
+      const float x = r[0], y = r[1], z = r[2], w = r[3];
+      outside &= (x < -w ? 1u : 0u) | (x > w ? 2u : 0u) | (y < -w ? 4u : 0u) | (y > w ? 8u : 0u) | (z < 0.0f ? 16u : 0u) |
+                 (z > w ? 32u : 0u);
+    }
+    return outside == 0;
+  }
+}
+
+void DeviceDX12::SetupWorldVisibility() {
+  m_worldPending.reserve(kWorldBatch);
+  m_worldPipelineOf.reserve(kWorldBatch);
+  m_worldRuns.reserve(64);
+  m_staticBatches.reserve(kStaticEntries);
+  m_staticClock = 0;
+}
+
+void DeviceDX12::TeardownWorldVisibility() {
+  // The GPU is idle (Close): resident sequences and retired buffers go at once.
+  m_worldPending.clear();
+  m_worldPipelineOf.clear();
+  m_worldRuns.clear();
+  m_staticBatches.clear();
+  m_staticRetired.clear();
+  m_staticClock = 0;
+}
+
+void DeviceDX12::BuildWorldRuns(UINT& tableBytes) {
+  const UINT count = UINT(m_worldPending.size());
+  m_worldRuns.clear();
+  for (UINT start = 0; start < count;) {
+    ID3D12PipelineState* pipeline = m_worldPipelineOf[start];
+    UINT end = start + 1;
+    while (end < count && m_worldPipelineOf[end] == pipeline) ++end;
+    m_worldRuns.push_back({start, end - start, 0, 0});  // `source` holds the first draw until the offsets below
+    start = end;
+  }
+  const UINT runs = UINT(m_worldRuns.size());
+  tableBytes = runs * UINT(sizeof(WorldRun));
+  // Relative to the batch's argument space: the commands (the signature's stride), then one count per run.
+  for (UINT r = 0; r < runs; ++r) {
+    WorldRun& run = m_worldRuns[r];
+    run.destination = run.source * UINT(sizeof(CullRecord));
+    run.source = tableBytes + run.source * UINT(sizeof(CullRecord));
+    run.countOffset = count * UINT(sizeof(CullRecord)) + r * 4;
+  }
+}
+
+DeviceDX12::StaticBatch* DeviceDX12::FindStaticBatch(bool& hit) {
+  hit = false;
+  const std::size_t count = m_worldPending.size();
+  if (count < kStaticMin) return nullptr;
+  ++m_staticClock;
+  for (StaticBatch& batch : m_staticBatches) {
+    if (batch.records.size() != count) continue;
+    if (std::memcmp(batch.pipelines.data(), m_worldPipelineOf.data(), count * sizeof(ID3D12PipelineState*)) != 0) continue;
+    if (std::memcmp(batch.records.data(), m_worldPending.data(), count * sizeof(CullRecord)) != 0) continue;
+    batch.lastUse = m_staticClock;
+    hit = true;
+    return &batch;
+  }
+  // Retired resident buffers the GPU finished with.
+  if (!m_staticRetired.empty() && m_fence) {
+    const UINT64 done = m_fence->GetCompletedValue();
+    if (done != UINT64_MAX) {
+      m_staticRetired.erase(std::remove_if(m_staticRetired.begin(), m_staticRetired.end(),
+                                           [done](const RetiredBuffer& retired) { return retired.fence <= done; }),
+                            m_staticRetired.end());
+    }
+  }
+  StaticBatch* slot;
+  if (m_staticBatches.size() < kStaticEntries) {
+    slot = &m_staticBatches.emplace_back();
+  } else {
+    slot = &*std::min_element(m_staticBatches.begin(), m_staticBatches.end(),
+                              [](const StaticBatch& a, const StaticBatch& b) { return a.lastUse < b.lastUse; });
+    if (slot->resident) m_staticRetired.push_back({slot->lastFence, std::move(slot->resident)});
+    slot->resident.Reset();
+    slot->runs.clear();
+    slot->inputBytes = 0;
+  }
+  slot->records.assign(m_worldPending.begin(), m_worldPending.end());
+  slot->pipelines.assign(m_worldPipelineOf.begin(), m_worldPipelineOf.end());
+  slot->lastUse = m_staticClock;
+  return slot;
+}
+
+void DeviceDX12::DrawWorldOnCpu() {
+  const UINT count = UINT(m_worldPending.size());
+  const Allocation commands = Allocate(UINT64(count) * sizeof(CullRecord), 256);
+  if (!commands.cpu) return;
+  if (m_boundTopology != D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+    Record(OpTopology{OpType::Topology, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST});
+    m_boundTopology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+  }
+  // Visible commands packed per run of a pipeline, each run one ExecuteIndirect with its exact count.
+  UINT written = 0;
+  for (UINT start = 0; start < count;) {
+    ID3D12PipelineState* pipeline = m_worldPipelineOf[start];
+    const UINT first = written;
+    UINT end = start;
+    for (; end < count && m_worldPipelineOf[end] == pipeline; ++end) {
+      const CullRecord& record = m_worldPending[end];
+      if (!WorldVisible(record.command.clip, record.minimum, record.maximum)) continue;
+      std::memcpy(commands.cpu + SIZE_T(written) * sizeof(CullRecord), &record.command, sizeof(WorldCommand));
+      ++written;
+    }
+    if (written != first) {
+      if (m_pipeline != pipeline) {
+        Record(OpPipeline{OpType::Pipeline, pipeline});
+        m_pipeline = pipeline;
+      }
+      Record(OpIndirect{OpType::Indirect, m_worldSignature.Get(), commands.buffer,
+                        commands.offset + UINT64(first) * sizeof(CullRecord), written - first, nullptr, 0});
+      if (m_counts) ++m_counts->worldIndirect;
+    }
+    start = end;
+  }
+  if (m_counts) m_counts->worldUnculled += count;  // culled on the CPU
+}
+
+void DeviceDX12::FlushWorld() {
+  if (m_worldPending.empty()) return;
+  if (m_lost) {
+    m_worldPending.clear();
+    m_worldPipelineOf.clear();
+    m_worldUploads.clear();
+    return;
+  }
+  m_holdWorld = true;
+  const UINT count = UINT(m_worldPending.size());
+  if (!m_worldUploads.empty()) {
+    TransitionBuffer(m_arena.Get(), m_arenaState, D3D12_RESOURCE_STATE_COPY_DEST);
+    for (const WorldUpload& upload : m_worldUploads) {
+      Record(OpCopyBuffer{OpType::CopyBuffer, m_arena.Get(), upload.destinationOffset, upload.source, upload.sourceOffset, upload.bytes});
+    }
+    m_worldUploads.clear();
+  }
+  TransitionBuffer(m_arena.Get(), m_arenaState, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+
+  // Argument space this batch needs in the frame slot's buffer: the compacted commands, then one count per run (at
+  // most one run per draw), 16-byte aligned.
+  UINT& used = m_argumentsUsed[m_frame];  // bytes
+  const UINT64 capacity = UINT64(kArgumentCapacity) * sizeof(CullRecord);
+  const UINT64 worst = (UINT64(count) * (sizeof(CullRecord) + 4) + 15) & ~UINT64(15);
+  if (count < kWorldGpuMin || used + worst > capacity) {
+    // Small batch, or the slot's argument space is used up this frame: visibility on the CPU, direct packed commands.
+    DrawWorldOnCpu();
+  } else {
+    bool hit = false;
+    StaticBatch* batch = FindStaticBatch(hit);
+    const std::vector<WorldRun>* runs = &m_worldRuns;
+    D3D12_GPU_VIRTUAL_ADDRESS input = 0;
+    bool ready = true;
+    if (hit && batch->resident) {
+      // A static sequence: its run table and records are on the GPU already.
+      runs = &batch->runs;
+      input = batch->resident->GetGPUVirtualAddress();
+    } else {
+      UINT tableBytes = 0;
+      BuildWorldRuns(tableBytes);
+      const UINT64 inputBytes = tableBytes + UINT64(count) * sizeof(CullRecord);
+      const Allocation staging = Allocate(inputBytes, 256);
+      if (!staging.cpu) {
+        ready = false;
+      } else {
+        std::memcpy(staging.cpu, m_worldRuns.data(), tableBytes);
+        std::memcpy(staging.cpu + tableBytes, m_worldPending.data(), SIZE_T(count) * sizeof(CullRecord));
+        input = staging.gpu;
+        if (hit) {
+          // Second sighting: kept on the GPU from now on. Created in COMMON, promoted to COPY_DEST by the copy.
+          const D3D12_HEAP_PROPERTIES defaultHeap = HeapProperties(D3D12_HEAP_TYPE_DEFAULT);
+          const D3D12_RESOURCE_DESC desc = BufferDesc(inputBytes);
+          ComPtr<ID3D12Resource> resident;
+          if (SUCCEEDED(m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON,
+                                                          nullptr, IID_PPV_ARGS(&resident)))) {
+            Record(OpCopyBuffer{OpType::CopyBuffer, resident.Get(), 0, staging.buffer, staging.offset, inputBytes});
+            OpBarrier barrier;
+            barrier.barrier = TransitionBarrier(resident.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+                                                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            Record(barrier);
+            batch->resident = std::move(resident);
+            batch->runs = m_worldRuns;
+            batch->inputBytes = inputBytes;
+            input = batch->resident->GetGPUVirtualAddress();
+            runs = &batch->runs;
+          }
+        }
+      }
+    }
+    if (!ready) {
+      DrawWorldOnCpu();
+    } else {
+      if (batch && batch->resident) batch->lastFence = m_fenceValue + 1;
+      // GPU visibility with compaction: per run, visible commands packed in order and their count.
+      ID3D12Resource* output = m_arguments[m_frame].Get();
+      const UINT64 base = used;
+      const UINT runCount = UINT(runs->size());
+      used += UINT((UINT64(count) * sizeof(CullRecord) + UINT64(runCount) * 4 + 15) & ~UINT64(15));
+      TransitionBuffer(output, m_argumentState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+      Record(OpCull{OpType::Cull, m_cullRoot.Get(), m_cullPipeline.Get(), input, output->GetGPUVirtualAddress() + base, runCount});
+      TransitionBuffer(output, m_argumentState, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+      if (m_boundTopology != D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+        Record(OpTopology{OpType::Topology, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST});
+        m_boundTopology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+      }
+      // One ExecuteIndirect per run of draws sharing a pipeline, bounded by the run's visible count: the game's order
+      // is kept. Runs start at their draw index (destination / stride), so the pipelines come from the pending list.
+      for (const WorldRun& run : *runs) {
+        Record(OpPipeline{OpType::Pipeline, m_worldPipelineOf[run.destination / sizeof(CullRecord)]});
+        Record(OpIndirect{OpType::Indirect, m_worldSignature.Get(), output, base + run.destination, run.count, output,
+                          base + run.countOffset});
+        if (m_counts) ++m_counts->worldIndirect;
+      }
+    }
+  }
+  // The cull pass bound a compute pipeline; the commands set root constants and the vertex buffer.
+  m_constantsBound = false;
+  m_boundVertexBase = 0;
+  m_boundStride = 0;
+  m_pipeline = nullptr;  // the compute pass (or nothing) may be bound last: the next draw binds its own
+  if (m_counts) ++m_counts->worldBatches;
+  m_worldPending.clear();
+  m_worldPipelineOf.clear();
+  m_holdWorld = false;
+}
+
+bool DeviceDX12::Sprites(const SpriteQuad* quads, UINT count, std::uint32_t key, const DrawConstants& constants) {
+  const std::lock_guard<RenderLock> lock(m_lock);
+  if (!m_fastReady || m_lost || !quads || count == 0 || m_target) return false;
+  const bool compact = std::all_of(quads, quads + count, Billboard);
+  const UINT stride = compact ? sizeof(BillboardInstance) : kSpriteStride;
+  ID3D12PipelineState* pipeline = FastPipeline(key, compact ? PsoCacheDX12::Kind::Billboard : PsoCacheDX12::Kind::Sprite);
+  if (!pipeline) return false;
+  // The world batch first: it changes the pipeline, constants and vertex buffer this draw compares against.
+  FlushWorld();
+  Rebind();
+  const Allocation memory = Allocate(UINT64(count) * stride, 16);
+  if (!memory.cpu) return false;
+  BindTarget();
+  BindFastTable();
+  const UINT white = FrameSlot(m_white);
+  auto* instances = reinterpret_cast<SpriteInstance*>(memory.cpu);
+  for (UINT i = 0; i < count; ++i) {
+    const SpriteQuad& quad = quads[i];
+    auto* texture = static_cast<DX12Texture*>(quad.texture);
+    if (!texture || !texture->resource) texture = &m_white;
+    Transition(*texture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    if (compact) {
+      const BillboardInstance item{quad.vertices[0], quad.vertices[3], texture == &m_white ? white : FrameSlot(*texture), white};
+      std::memcpy(reinterpret_cast<BillboardInstance*>(memory.cpu) + i, &item, sizeof(item));
+      continue;
+    }
+    SpriteInstance instance;
+    for (int c = 0; c < 4; ++c) {
+      const SpriteQuad::Vertex& v = quad.vertices[c];
+      instance.position[c][0] = v.x;
+      instance.position[c][1] = v.y;
+      instance.position[c][2] = v.z;
+      instance.position[c][3] = v.rhw;
+      instance.colors[c][0] = v.diffuse;
+      instance.colors[c][1] = v.specular;
+      instance.uv[c][0] = v.u;
+      instance.uv[c][1] = v.v;
+    }
+    instance.textures[0] = texture == &m_white ? white : FrameSlot(*texture);
+    instance.textures[1] = white;
+    std::memcpy(instances + i, &instance, sizeof(instance));
+  }
+  // The target may have changed state through a texture transition (the scene sampled by nothing here): bound again.
+  BindTarget();
+  if (pipeline != m_pipeline) {
+    Record(OpPipeline{OpType::Pipeline, pipeline});
+    m_pipeline = pipeline;
+  }
+  BindConstants(constants);
+  if (m_boundTopology != D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+    Record(OpTopology{OpType::Topology, D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP});
+    m_boundTopology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
+  }
+  Record(OpVertexBuffer{OpType::VertexBuffer, {memory.gpu, count * stride, stride}});
+  m_boundVertexBase = 0;  // not an upload page base: the next legacy draw binds its page again
+  m_boundStride = 0;
+  Record(OpDrawInstances{OpType::DrawInstances, 4, count, 0});
+  if (m_counts) {
+    m_counts->sprites += count;
+    ++m_counts->spriteBatches;
+  }
+  return true;
 }

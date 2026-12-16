@@ -8,12 +8,14 @@
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 
+#include "PsoCacheDX12.h"
 #include "RendererDX12Api.h"
 #include "../RendererCore/RenderDevice.h"
+#include "../RendererCore/FastDraw.h"
 
 #include <cstdint>
-#include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -28,7 +30,7 @@ struct DX12Texture : GpuResource {
   UINT rtv = UINT(-1);
 };
 
-class DeviceDX12 final : public RenderDevice, public RenderExtensions {
+class DeviceDX12 final : public RenderDevice, public RenderExtensions, public FastDraw {
 public:
   // Frames in flight: the CPU records one while the GPU runs the others, so neither waits for the other each frame.
   static constexpr UINT FrameCount = 3;
@@ -49,7 +51,8 @@ public:
   // window must already have its new size; render-target textures and every other resource are kept.
   HRESULT Resize(UINT width, UINT height);
 
-  // Copies the scene into the swap chain, presents, and starts recording the next frame.
+  // Copies the scene into the swap chain (nothing to copy in a direct frame), presents, and starts recording the next
+  // frame. S_FALSE in the offscreen diagnostic: the frame was rendered but not presented.
   HRESULT Present();
   // Executes everything recorded so far and waits for the GPU.
   bool Flush();
@@ -86,13 +89,27 @@ public:
   GpuResource* ResolveTexture(const void* owner);
   bool CreateTextureResource(UINT width, UINT height, bool renderTarget, DX12Texture& output);  // a new one, no pool
   void FillTextureReserve();
+  // Repeated 32x32 name and balloon tiles: compare the full pixels before reusing a GPU tile.
+  struct GlyphSlot {
+    std::uint32_t pixels[32 * 32];
+    bool occupied = false;
+  };
+  std::unique_ptr<GlyphSlot[]> m_glyphSlots;
+  DX12Texture m_glyphAtlas;
+  bool m_glyphUnavailable = false;
+  bool CopyGlyphTile(DX12Texture& texture, const std::uint32_t* pixels, UINT pitch, UINT& index);
+  void RememberGlyphTile(DX12Texture& texture, UINT index);
   // 32-bit BGRA rows into texture rectangle (x, y, width, height).
   void UploadTexture(GpuResource& texture, const std::uint32_t* pixels, UINT pitchPixels, UINT x, UINT y, UINT width, UINT height);
   void CopyTexture(DX12Texture& destination, DX12Texture& source);
 
   std::vector<std::uint32_t> ReadScene();
+  void RequestReadback() { InterlockedExchange(&m_readbackRequested, 1); }
+  void SetPresentationRate(unsigned hz) { m_presentationRate = hz; }
   void WriteScene(const std::uint32_t* pixels);
 
+  // The offscreen scene texture. Kept allocated in every mode (fallback frames, readback, the offscreen diagnostic);
+  // its content is the last scene-mode frame's when the current frame renders straight to the swap chain.
   DX12Texture& Scene() {
     return m_scene;
   }
@@ -106,12 +123,15 @@ public:
   void StopRenderThread();
   // Each closed command list executed at once (the GPU starts on a frame while the rest is recorded) instead of a
   // frame's lists together at Submit. Set per frame by PluginRenderer::Draw.
-  void SetEarlySubmit(bool enabled) { m_earlySubmit = enabled; }
+  // RENDERERDX12_EARLYSUBMIT=0/1 overrides the renderer's choice (m_earlySubmitForced: -1 none).
+  void SetEarlySubmit(bool enabled) { m_earlySubmit = m_earlySubmitForced < 0 ? enabled : m_earlySubmitForced != 0; }
   // QueryPerformanceCounter ticks the game's thread has spent blocked on the render thread (SubmitPacket, WaitDrawn),
   // in total: each reader keeps its own last value.
   LONGLONG WaitTicks() const { return m_waitTicks; }
   // RENDERERDX12_STATS=1 (or RENDERERDX12_GPUTIME=1): the averages of the last full second, false without.
   bool Stats(RendererDX12Stats& out);
+  // The last full second of RendererDX12_GetTelemetry (always counted); writes at most out.size bytes.
+  bool Telemetry(RendererDX12Telemetry& out);
   bool Counting() const { return m_counts != nullptr; }
   // A depth sort of `entries` that took `ticks` (QueryPerformanceCounter), for the statistics.
   void CountSort(std::size_t entries, LONGLONG ticks) {
@@ -143,7 +163,133 @@ public:
   void SubmitDraw(D3D_PRIMITIVE_TOPOLOGY topology, UINT count, const void* vertices, UINT vertexCount, UINT stride,
                   const std::uint16_t* indices, std::uint32_t key, const DrawConstants& constants) override;
 
+  // FastDraw (RendererCore/FastDraw.h), on the recording thread under the device lock. World meshes stay in a GPU
+  // arena (streamed from upload memory when it is full), are transformed on the GPU and batched: a batch is culled
+  // by a compute pass against each draw's bounds and drawn with one ExecuteIndirect per pipeline. Textures are picked
+  // in the shader by their persistent index in the shader-visible heap. Off (fast stays null) without resource binding
+  // tier 2 or with RENDERERDX12_FAST=0.
+  bool WorldReady() const override;
+  void World(const WorldDraw& draw, std::uint32_t key, const DrawConstants& constants, GpuResource* first, GpuResource* second) override;
+  void ReleaseWorld(std::uint64_t id) override;
+  bool Sprites(const SpriteQuad* quads, UINT count, std::uint32_t key, const DrawConstants& constants) override;
+
 private:
+  // One ExecuteIndirect command (m_worldSignature): root constants b0, root constants b1, vertex buffer, draw.
+  struct WorldCommand {
+    std::uint32_t constants[24];
+    float clip[16];
+    std::uint32_t textures[2];
+    float fogStart, fogEnd;
+    D3D12_VERTEX_BUFFER_VIEW view;
+    D3D12_DRAW_ARGUMENTS draw;
+  };
+  // What the visibility pass reads: the command, then the mesh's object-space bounds.
+  struct CullRecord {
+    WorldCommand command;
+    float minimum[3], pad0;
+    float maximum[3], pad1;
+  };
+  // One run of a batch's draws sharing a pipeline, as the visibility pass reads it (byte offsets): `source` into the
+  // pass's input (run table, then the records), `destination` and `countOffset` from the batch's argument space.
+  struct WorldRun {
+    UINT source, count, destination, countOffset;
+  };
+  // A large batch seen again with the same records and pipelines (a static sequence): from its second sighting its run
+  // table and records stay in `resident` (default heap), so a hit only compares, with no upload and no run building.
+  struct StaticBatch {
+    std::vector<CullRecord> records;
+    std::vector<ID3D12PipelineState*> pipelines;
+    std::vector<WorldRun> runs;
+    ComPtr<ID3D12Resource> resident;
+    UINT64 inputBytes = 0;  // run table + records
+    UINT64 lastFence = 0;   // the fence value of the last submission that reads `resident`
+    UINT64 lastUse = 0;     // m_staticClock at the last sighting
+  };
+  struct RetiredBuffer {
+    UINT64 fence;
+    ComPtr<ID3D12Resource> buffer;
+  };
+  std::vector<StaticBatch> m_staticBatches;
+  std::vector<RetiredBuffer> m_staticRetired;
+  UINT64 m_staticClock = 0;
+  std::vector<WorldRun> m_worldRuns;  // scratch for FlushWorld
+  // The pending batch's static sequence entry: a hit, or a fresh candidate filled with it; null below kStaticMin.
+  StaticBatch* FindStaticBatch(bool& hit);
+  // Builds m_worldRuns for the pending batch with a run table of `tableBytes` before the records.
+  void BuildWorldRuns(UINT& tableBytes);
+  // The pending batch culled on the CPU into upload memory and drawn with exact counts (small batches, or when the
+  // frame slot's argument space is used up).
+  void DrawWorldOnCpu();
+  // World visibility hooks: after CreateFastObjects succeeds, and in Close once the GPU is idle.
+  void SetupWorldVisibility();
+  void TeardownWorldVisibility();
+  struct MeshEntry {
+    UINT64 offset, bytes;
+    UINT64 lastFence;  // the fence value of the last submission that draws it
+  };
+  // An arena range whose mesh was released or evicted while the GPU may still read it: free once `fence` is reached.
+  struct ArenaRelease {
+    UINT64 fence, offset, bytes;
+  };
+  std::vector<ArenaRelease> m_arenaReleases;
+  void ReleaseArenaRanges();
+  HRESULT CreateFastObjects();
+  void FillPipelineState(std::uint32_t key, D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc);
+  ID3D12PipelineState* FastPipeline(std::uint32_t key, PsoCacheDX12::Kind kind);
+  // Builds the pipeline of `key` for `kind` (no lookup), from the persistent cache's driver blob when it has one.
+  ComPtr<ID3D12PipelineState> BuildPipeline(PsoCacheDX12::Kind kind, std::uint32_t key);
+  // After CreatePipelineObjects: opens the persistent pipeline cache for this device, driver and shader set and builds
+  // the pipelines most used in earlier sessions (bounded). ClosePipelineCache, before the device goes, saves it.
+  void StartPipelineCache();
+  void ClosePipelineCache();
+  PsoCacheDX12 m_psoCache;
+  // The world batch so far, recorded: before any other command goes into the list (Record), a submit or a callback.
+  void FlushWorld();
+  // Root parameter 3 (the bindless table): the whole shader-visible heap, after each root bind.
+  void BindFastTable();
+  bool m_fastBound = false;  // parameter 3 is bound since the last root bind
+  // The index of `texture` in the bindless table: its persistent shader-visible descriptor, written with its view.
+  UINT FrameSlot(const DX12Texture& texture);
+  bool ArenaAllocate(UINT64 bytes, UINT64& offset);
+  void ArenaFree(UINT64 offset, UINT64 bytes);
+  // Arena space of meshes not drawn in the submission being recorded, at most once per submission.
+  void EvictStaleMeshes();
+  // Explicit buffer transitions from the tracked state. Before a game list ends (SubmitJob, DirectScope) EndFastList
+  // returns the arena and the arguments buffer to COMMON, so every list starts them there, whether the lists run in one
+  // ExecuteCommandLists or several.
+  void TransitionBuffer(ID3D12Resource* buffer, D3D12_RESOURCE_STATES& state, D3D12_RESOURCE_STATES next);
+  void EndFastList();
+  D3D12_RESOURCE_STATES m_arenaState = D3D12_RESOURCE_STATE_COMMON;
+  D3D12_RESOURCE_STATES m_argumentState = D3D12_RESOURCE_STATE_COMMON;  // of m_arguments[m_frame]
+  // A mesh copy from upload memory into the arena, recorded at the start of the batch that first draws it.
+  struct WorldUpload {
+    ID3D12Resource* source;
+    UINT64 sourceOffset, destinationOffset, bytes;
+  };
+  std::vector<WorldUpload> m_worldUploads;
+  // Records `constants` as root parameter 0 unless they are what is bound already.
+  void BindConstants(const DrawConstants& constants);
+  UINT64 m_arenaSize = 0;
+  bool m_fastReady = false;
+  // fastEnabled, RENDERERDX12_FAST is not 0 and resource binding tier 2 or better: the root signature then has the
+  // world constants (parameter 2) and the bindless table (parameter 3), shared with the device's own draws.
+  bool m_fastCapable = false;
+  bool m_holdWorld = false;      // Record leaves the world batch pending (FastDraw's own commands, FlushWorld itself)
+  ComPtr<ID3D12RootSignature> m_cullRoot;
+  ComPtr<ID3D12PipelineState> m_cullPipeline;
+  ComPtr<ID3D12CommandSignature> m_worldSignature;
+  ComPtr<ID3DBlob> m_worldShader, m_worldShaderLightmapped, m_spriteShader, m_billboardShader, m_fastPixelShader;
+  ComPtr<ID3DBlob> m_indexedVertex, m_indexedLightmapped;
+  std::unordered_map<std::uint32_t, ComPtr<ID3D12PipelineState>> m_worldPipelines, m_spritePipelines, m_billboardPipelines;
+  ComPtr<ID3D12Resource> m_arena;
+  std::map<UINT64, UINT64> m_arenaFree;  // offset -> bytes, coalesced
+  std::unordered_map<std::uint64_t, MeshEntry> m_meshes;
+  UINT64 m_evictFence = 0;  // the fence value being recorded at the last eviction pass (one per submission)
+  ComPtr<ID3D12Resource> m_arguments[FrameCount];  // the cull pass's output, per frame slot
+  UINT m_argumentsUsed[FrameCount] = {};
+  std::vector<CullRecord> m_worldPending;                 // the world batch, in the game's order
+  std::vector<ID3D12PipelineState*> m_worldPipelineOf;    // the pipeline of each pending record
+
   struct UploadPage {
     ComPtr<ID3D12Resource> buffer;
     std::uint8_t* cpu = nullptr;
@@ -181,21 +327,29 @@ private:
   bool m_reserveTaken = false;  // a texture came from or went to the pool since the last FillTextureReserve
   ULONGLONG m_reserveBusyUntil = 0;
   void FreeTextureDescriptors(const DX12Texture& texture);
+  // Writes the view at `srv` in the CPU heap and in the shader-visible heap's persistent mirror.
+  void CreateSrv(ID3D12Resource* resource, const D3D12_SHADER_RESOURCE_VIEW_DESC* desc, UINT srv);
   void DropRetired(Frame& frame);
   UINT64 PageSize(ID3D12Resource* buffer) const;
   void ForgetInputBindings();
 
   HRESULT InitializeDirect3D(const char* displayDevice);
   // What the command list has bound since it was reset or a callback recorded into it (ForgetInputBindings).
+  // Per-label interval sums: a mark an optional effect skips this frame shifts no other label's figure.
+  struct GpuLabel {
+    const char* name;
+    double sum;
+    UINT frames;
+  };
   struct GpuTimer {
-    static constexpr UINT maxMarks = 16;
+    static constexpr UINT maxMarks = 48;  // optional effects plus the reserved end timestamp
     ComPtr<ID3D12QueryHeap> heap;
     ComPtr<ID3D12Resource> readback;  // FrameCount * maxMarks timestamps
     const char* names[FrameCount][maxMarks] = {};
     UINT marks[FrameCount] = {};
     UINT64 frequency = 0;
-    double sums[maxMarks] = {};
-    const char* sumNames[maxMarks] = {};
+    double total = 0;
+    std::vector<GpuLabel> labels;  // in first-seen order
     UINT frames = 0;
     ULONGLONG lastLog = 0;
     LONGLONG presentTicks = 0;  // CPU time inside the swap chain's Present
@@ -206,20 +360,44 @@ private:
   };
   std::unique_ptr<GpuTimer> m_gpuTimer;
   void CollectGpuTimes(UINT frame);
+  // The frame's last timestamp, in the slot Mark leaves free for it.
+  void MarkFrameEnd(const char* point);
   // Counters (RENDERERDX12_STATS=1 or RENDERERDX12_GPUTIME=1): ops by OpType on the recording thread, executes and
   // signals by the worker; RollStats turns a second of them into m_stats at Present.
   struct Counts {
-    UINT64 ops[24] = {};
+    UINT64 ops[32] = {};
     UINT64 descriptorCopies = 0, tablesReused = 0;
     UINT64 sorted = 0;
     LONGLONG sortTicks = 0;
+    // FastDraw
+    UINT64 worldDraws = 0, worldBatches = 0, worldIndirect = 0, worldUnculled = 0, worldStreamed = 0;
+    UINT64 worldUploads = 0, worldUploadBytes = 0, worldEvicted = 0, sprites = 0, spriteBatches = 0;
     double gpuMs = 0;
     UINT gpuFrames = 0, frames = 0;
     ULONGLONG start = 0;
   };
   std::unique_ptr<Counts> m_counts;
   void RollStats();
-  volatile LONG m_executes = 0, m_signals = 0;
+  // Totals since creation, by the worker; RollStats and RollTelemetry keep their own last values.
+  volatile LONG m_executes = 0, m_signals = 0, m_presents = 0, m_barrierCalls = 0, m_transitions = 0;
+  volatile LONGLONG m_presentCpuTicks = 0;  // CPU time inside the swap chain's Present, total
+  LONG m_statsExecutes = 0, m_statsSignals = 0;
+  // RendererDX12_GetTelemetry's window, on the recording thread; m_telemetry under m_statsLock.
+  struct TelemetryWindow {
+    ULONGLONG start = 0;
+    UINT submitted = 0, completed = 0;
+    LONGLONG fenceWaitTicks = 0;
+    LONG executes = 0, signals = 0, presents = 0, barrierCalls = 0, transitions = 0;
+    LONGLONG presentTicks = 0;
+  } m_window;
+  struct FrameFence { UINT64 value; unsigned renders; };
+  std::vector<FrameFence> m_frameFences;
+  unsigned m_groupedRenders = 0;
+  unsigned m_groupLimit = 1;
+  RendererDX12Telemetry m_telemetry = {};
+  bool m_telemetryReady = false;
+  volatile LONG m_readbackRequested = 0;
+  void RollTelemetry();
   RendererDX12Stats m_stats = {};  // the last full window (under m_statsLock)
   SRWLOCK m_statsLock = SRWLOCK_INIT;
   ULONGLONG m_statsLogged = 0;
@@ -249,7 +427,8 @@ private:
   bool CheckGpu(const char* operation, HRESULT result);
   bool BeginRecording();
   bool Submit();
-  bool SubmitJob(bool present);
+  // `frame`: the end of a frame (Present), counted in the telemetry; `present`: the worker presents it.
+  bool SubmitJob(bool present, bool frame);
   bool WaitForFence(UINT64 value);
   // Once the GPU stops answering (a driver reset: Windows event 153 from nvlddmkm, or a removed device), logs the
   // reason and, with DRED, the last commands the GPU ran and the faulting address. Further frames are not drawn.
@@ -311,7 +490,12 @@ private:
   };
   Packet m_building;                     // (under m_buildLock): the game's thread and the map loader append
   SRWLOCK m_buildLock = SRWLOCK_INIT;
-  std::deque<Packet> m_packets;          // handed over, not run yet (under m_packetLock)
+  // The head remains in flight while the render thread runs it. Only a completed
+  // slot may exchange its retained storage with the producer's building packet.
+  Packet m_packets[2];
+  unsigned m_packetHead = 0;
+  // Auto-reset events SyncCall waits on, reused (under m_packetLock); several threads may SyncCall at once.
+  std::vector<HANDLE> m_syncEvents;
   UINT m_inFlight = 0;                   // handed over and not finished (under m_packetLock)
   unsigned m_drawnFrames = 0;            // frames drawn: sequences below it are finished (under m_packetLock)
   bool m_renderStop = false;             // (under m_packetLock)
@@ -327,6 +511,19 @@ private:
   void RenderLoop();
   void FlushPending();
   volatile bool m_earlySubmit = true;
+  int m_earlySubmitForced = -1;
+  // Per-frame driver counters for RendererCore_ReportDriver (RendererCore/FrameStats.h), found by GetProcAddress.
+  struct DriverFrame {
+    LONGLONG fenceWaitTicks = 0;
+    UINT fenceWaits = 0, uploads = 0;
+    UINT64 uploadBytes = 0;
+    float gpuUs = 0;  // the last frame the timestamps measured
+    UINT64 memoryUsage = 0, memoryBudget = 0;
+    UINT frames = 0;
+  } m_driverFrame;
+  void (*m_reportDriver)(const void*) = nullptr;
+  ComPtr<IDXGIAdapter3> m_adapter3;
+  void ReportDriver();
   volatile LONGLONG m_waitTicks = 0;  // QueryPerformanceCounter ticks the game's thread waited (TakeWaitMs)
   // Per frame-slot cache of shader-visible descriptor tables by the source descriptors (srv indices) they hold: a
   // table already written this frame is bound again instead of copied again. Valid until the slot is recorded again
@@ -376,6 +573,22 @@ private:
 
   DX12Texture m_backBuffers[FrameCount];
   DX12Texture m_scene;
+  // Direct swapchain rendering (RENDERERDX12_DIRECT=0 turns it off): a frame without callbacks that read the scene draws
+  // straight into the current back buffer, which has an RTV of its own, and Present skips the scene copy. Decided per
+  // frame (BeginSceneFrame); a request that needs the scene texture mid-frame demotes it (DemoteDirect).
+  int m_directEnabled = -1;      // -1: not read from the environment yet
+  bool m_directFrame = false;    // the frame being recorded targets m_backBuffers[m_backBuffer]
+  bool m_directDrawn = false;    // the back buffer was bound as a target in this direct frame
+  UINT m_sceneHold = 0;          // frames left in scene mode after a demotion (readback, screenshots, effects)
+  // The last presented frame was direct: m_scene does not hold it, and the back buffer it went to is discarded.
+  bool m_sceneStale = false;
+  // What "the scene" is for the frame being recorded: the back buffer when direct, m_scene otherwise.
+  DX12Texture& SceneTarget() { return m_directFrame ? m_backBuffers[m_backBuffer] : m_scene; }
+  // After BeginRecording for a new frame (Present, Resize): chooses direct or scene mode.
+  void BeginSceneFrame();
+  // Switches the frame being recorded to m_scene and keeps the next frames there (m_sceneHold). `preserve`: what was
+  // drawn into the back buffer so far is copied into m_scene first (not needed when m_scene is overwritten whole).
+  void DemoteDirect(bool preserve = true);
   DX12Texture m_depth;
   DX12Texture m_white;
   DX12Texture* m_target = nullptr;
@@ -395,6 +608,11 @@ private:
   bool m_targetBound = false;
   bool m_rebind = false;        // a callback bound its own state (RebindAfterCallback)
   bool m_uncapped = false;      // Present with sync interval 0
+  // RENDERERDX12_OFFSCREEN=1 (diagnostic): frames are drawn and fenced as usual, but neither copied to the swap chain
+  // nor presented; the stats line says so, so its FPS is never mistaken for presented frames.
+  bool m_offscreen = false;
+  unsigned m_presentationRate = 0;
+  LONGLONG m_presentInterval = 0, m_nextPresent = 0;
   UINT m_swapChainFlags = 0;    // DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING when uncapped and supported
   ID3D12PipelineState* m_pipeline = nullptr;
 

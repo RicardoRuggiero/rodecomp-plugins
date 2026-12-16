@@ -5,11 +5,17 @@
 
 namespace {
   constexpr const char* kName = "RendererDX12";
-  RenderDevice* CreateDevice() { return new DeviceDX12; }
+  unsigned g_presentationRate;
+  RenderDevice* CreateDevice() {
+    auto* device = new DeviceDX12;
+    device->SetPresentationRate(g_presentationRate);
+    return device;
+  }
 }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   SetLogDX12(host->Log);
+  if (host->version >= 6 && host->SettingInt) g_presentationRate = unsigned(host->SettingInt(kName, "PresentationRate"));
   if (host->version >= 6 && host->SettingBool(kName, "RenderThread")) {
     SetRenderThreadDX12(true);
     host->Log("%s: separate render thread enabled", kName);

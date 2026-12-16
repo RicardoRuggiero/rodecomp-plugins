@@ -5,6 +5,7 @@
 
 #include "RenderDevice.h"
 #include "Texture.h"
+#include "WorldQueue.h"
 
 #include <cstdint>
 #include <list>
@@ -77,6 +78,8 @@ struct PluginFrameQueues {
   bool lightmapOn = false;
   unsigned char multitexture = 0;
   unsigned sequence = 0;
+  WorldFrame world;
+  bool batchSprites = false;
 
   // Copies of what the game owns outside its pools, sized before they are filled (pointers into them stay valid).
   // Depth ties sort by the game's command address (originals), as the game's renderer orders them.
@@ -126,6 +129,8 @@ public:
 
   void SetTextureMode(int mode);
   void DrawDepthQueue(bool sort, std::vector<DepthPrimitive>& queue);
+  void DrawSpriteRuns(const std::vector<DepthPrimitive>& entries, bool alphaRef, bool fixed = false);
+  SpriteQuad m_sprites[128];
   void DrawOpaqueQueues();
   void DrawGroundQueues();
   void DrawAlphaQueues();
@@ -143,6 +148,8 @@ public:
   bool SaveScreenshot(const char* filename, int format, CTexture* overlay, const tagRECT* rectangle);
 
   RenderDevice* device;
+  WorldQueue world;
+  void DrawMeshes(const std::vector<WorldBatch>& batches);
   unsigned clearColor = 0;
   unsigned lastTick = 0;
   unsigned frames = 0;
@@ -178,14 +185,13 @@ private:
 
   PluginFrameQueues* m_queues = nullptr;   // the frame DrawQueues draws
   PluginFrameQueues m_direct;              // RenderThread off: the game's queues, swapped in for the draw
-  // RenderThread: copied frames the render thread has drawn, kept for their capacity (under m_freeLock).
-  std::vector<std::unique_ptr<PluginFrameQueues>> m_free;
-  SRWLOCK m_freeLock = SRWLOCK_INIT;
+  // Two packets may be in flight while the producer builds the third. Only the producer
+  // owns these slots; the previous publication fence guarantees each reuse is safe.
+  std::unique_ptr<PluginFrameQueues> m_slots[3];
   unsigned m_sequence = 0;               // frames drawn, for RendererDX12_AddPublishCallback
 
   std::vector<std::uint32_t> m_captured;
   std::vector<std::uint32_t> m_lockedBackBuffer;
-  std::vector<RenderVertex> m_merged;  // consecutive custom-blend triangles drawn as one list (DrawQueues)
 };
 
 #endif

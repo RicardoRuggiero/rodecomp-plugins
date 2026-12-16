@@ -6,6 +6,7 @@
 #include "Render/RenderSystemBase.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdarg>
 #include <cstdio>
 #include <utility>
@@ -13,14 +14,21 @@
 
 namespace {
   DeviceDX12* g_device;
+  // RendererDX12_GetStats may run on a background reader (PerfMonitor): it holds this shared while it reads the device,
+  // and SetActiveDeviceDX12 exclusive, so the device is not torn down under it (DeviceDX12::Close clears it first).
+  SRWLOCK g_deviceLock = SRWLOCK_INIT;
   std::vector<std::pair<RendererDX12FrameCallback, void*>> g_frameCallbacks;
   std::vector<std::pair<RendererDX12WorldCallback, void*>> g_worldCallbacks;
   std::vector<std::pair<RendererDX12DrawCallback, void*>> g_drawCallbacks;
   // One per draw callback, in the same order; null: the callback wants every command.
   std::vector<RendererDX12DrawFilter> g_drawFilters;
+  std::vector<RendererDX12WorldFilter> g_worldFilters;
   std::vector<std::pair<RendererDX12StageCallback, void*>> g_stageCallbacks;
   std::vector<std::pair<RendererDX12PublishCallback, void*>> g_publishCallbacks;
   bool g_renderThread;
+  RendererDX12WorldCallback g_filteredWorld;
+  RendererDX12StageCallback g_filteredStage;
+  bool (*g_passWanted)(unsigned sequence, unsigned stage);
 }
 
 bool RendererDX12_AddPublishCallback(RendererDX12PublishCallback callback, void* user) {
@@ -52,7 +60,19 @@ const void* RendererDX12_OriginalCommand(const void* command) {
 }
 
 bool RendererDX12_GetStats(RendererDX12Stats* out) {
-  return g_device && out && g_device->Stats(*out);
+  if (!out) return false;
+  AcquireSRWLockShared(&g_deviceLock);
+  const bool result = g_device && g_device->Stats(*out);
+  ReleaseSRWLockShared(&g_deviceLock);
+  return result;
+}
+
+bool RendererDX12_GetTelemetry(RendererDX12Telemetry* out) {
+  if (!out || out->size < offsetof(RendererDX12Telemetry, flags)) return false;
+  AcquireSRWLockShared(&g_deviceLock);
+  const bool result = g_device && g_device->Telemetry(*out);
+  ReleaseSRWLockShared(&g_deviceLock);
+  return result;
 }
 
 bool RendererDX12_RenderThread() {
@@ -75,6 +95,12 @@ bool RenderThreadDX12() {
 
 DeviceDX12* RendererDX12_Device() {
   return g_device;
+}
+
+extern "C" __declspec(dllexport) bool RendererDX12_RequestReadback() {
+  if (!g_device) return false;
+  g_device->RequestReadback();
+  return true;
 }
 
 bool RendererDX12_AddFrameCallback(RendererDX12FrameCallback callback, void* user) {
@@ -116,6 +142,7 @@ bool RendererDX12_AddDrawCallback(RendererDX12DrawCallback callback, void* user)
   }
   g_drawCallbacks.push_back(entry);
   g_drawFilters.push_back(nullptr);
+  g_worldFilters.push_back(nullptr);
   return true;
 }
 
@@ -129,8 +156,21 @@ void RendererDX12_RemoveDrawCallback(RendererDX12DrawCallback callback, void* us
   const auto found = std::find(g_drawCallbacks.begin(), g_drawCallbacks.end(), std::make_pair(callback, user));
   if (found != g_drawCallbacks.end()) {
     g_drawFilters.erase(g_drawFilters.begin() + (found - g_drawCallbacks.begin()));
+    g_worldFilters.erase(g_worldFilters.begin() + (found - g_drawCallbacks.begin()));
     g_drawCallbacks.erase(found);
   }
+}
+
+bool RendererDX12_SetWorldFilter(RendererDX12DrawCallback callback, void* user, RendererDX12WorldFilter filter) {
+  const auto it = std::find(g_drawCallbacks.begin(), g_drawCallbacks.end(), std::make_pair(callback, user));
+  if (it == g_drawCallbacks.end() || !g_drawFilters[it - g_drawCallbacks.begin()]) return false;
+  g_worldFilters[it - g_drawCallbacks.begin()] = filter;
+  return true;
+}
+
+bool RendererDX12_CanCacheWorld(bool ground, CTexture* const* textures, unsigned count) {
+  for (auto filter : g_worldFilters) if (!filter || !filter(ground, textures, count)) return false;
+  return true;
 }
 
 bool DrawWantedDX12(const void* command) {
@@ -174,7 +214,9 @@ long RendererDX12_Resize(CRenderSystemBase* renderSystem, unsigned width, unsign
 }
 
 void SetActiveDeviceDX12(DeviceDX12* device) {
+  AcquireSRWLockExclusive(&g_deviceLock);
   g_device = device;
+  ReleaseSRWLockExclusive(&g_deviceLock);
 }
 
 namespace {
@@ -213,6 +255,23 @@ void RunFrameCallbacksDX12(DeviceDX12& device) {
 
 bool HasFrameCallbacksDX12() {
   return !g_frameCallbacks.empty();
+}
+
+// A layer may aggregate many optional effects. Query its published slot before
+// opening a callback list. Other subscribers are always given their own draw.
+extern "C" __declspec(dllexport) void RendererDX12_SetLayerDemand(RendererDX12WorldCallback world,
+    RendererDX12StageCallback stage, bool (*wanted)(unsigned, unsigned)) {
+  g_filteredWorld = world;
+  g_filteredStage = stage;
+  g_passWanted = wanted;
+}
+
+bool PassNeededDX12(unsigned sequence, unsigned stage) {
+  if (!g_passWanted) return true;
+  if (stage == 2) {
+    if (g_worldCallbacks.size() != 1 || g_worldCallbacks.front().first != g_filteredWorld) return true;
+  } else if (g_stageCallbacks.size() != 1 || g_stageCallbacks.front().first != g_filteredStage) return true;
+  return g_passWanted(sequence, stage);
 }
 
 bool HasWorldCallbacksDX12() {

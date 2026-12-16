@@ -1,0 +1,4 @@
+name = "BenchmarkScene"
+category = "Performance"
+version = "1.0.0"
+description = "Keeps the camera and interface consistent during automated benchmarks. Does nothing during normal play."

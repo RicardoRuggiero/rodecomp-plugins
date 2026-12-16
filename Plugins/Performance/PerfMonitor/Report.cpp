@@ -3,6 +3,7 @@
 #include "Monitor.h"
 #include "PacketNames.h"
 #include "Recorder.h"
+#include "Renderer.h"
 #include "Symbols.h"
 #include "Trigger.h"
 #include "WindowStats.h"
@@ -278,6 +279,12 @@ namespace perf {
       frameMs.insert_or_assign("p99", R(Percentile(periods, 99)));
       frameMs.insert_or_assign("max", R(periods.empty() ? 0.0f : periods.back()));
       out.insert_or_assign("frame_ms", std::move(frameMs));
+      // Low rates: the update rate the slowest 1% / 0.1% of frames would give, from their frame time.
+      Json lows = Object();
+      const float p99 = Percentile(periods, 99), p999 = periods.empty() ? 0.0f : periods[std::min(periods.size() - 1, periods.size() * 999 / 1000)];
+      lows.insert_or_assign("low_1pct", R(p99 > 0 ? 1000.0 / p99 : 0.0, 1));
+      lows.insert_or_assign("low_0_1pct", R(p999 > 0 ? 1000.0 / p999 : 0.0, 1));
+      out.insert_or_assign("updates_low_s", std::move(lows));
       out.insert_or_assign("work_ms", R(work / frames / 1000.0, 3));
 
       // Every part of the average frame; the parts add up to frame_ms.avg. A zone's ms leaves out the zones inside it
@@ -369,6 +376,152 @@ namespace perf {
       network.insert_or_assign("in_packets_s", R(packetsIn / span, 1));
       network.insert_or_assign("out_packets_s", R(packetsOut / span, 1));
       out.insert_or_assign("network", std::move(network));
+
+      // The plugin renderer's own count of what it was given and what it presented, over its last one-second
+      // window. Submitted frames are not displayed frames: only presents reach the screen, and the display may show
+      // fewer still (vsync, compositor). Null without a plugin renderer.
+      const RendererSecond renderer = Renderer();
+      if (renderer.core) {
+        const RendererFrameStats& stats = renderer.frame;
+        Json json = Object();
+        json.insert_or_assign("window_s", R(stats.seconds, 3));
+        json.insert_or_assign("submitted_frames_s", R(stats.frames / stats.seconds, 1));
+        json.insert_or_assign("presents_s", R(stats.presents / stats.seconds, 1));
+        if (stats.frames) {
+          Json accelerated = Object();
+          const double n = stats.frames;
+          accelerated.insert_or_assign("ground_meshes", R(stats.groundMeshes / n, 2));
+          accelerated.insert_or_assign("model_meshes", R(stats.modelMeshes / n, 2));
+          accelerated.insert_or_assign("sprite_batches", R(stats.spriteBatches / n, 2));
+          accelerated.insert_or_assign("sprites", R(stats.sprites / n, 2));
+          json.insert_or_assign("accelerated_per_frame", std::move(accelerated));
+        }
+        Json cpu = Object();
+        cpu.insert_or_assign("opaque_ms", R(stats.opaqueUs / 1000.0, 3));
+        cpu.insert_or_assign("ground_ms", R(stats.groundUs / 1000.0, 3));
+        cpu.insert_or_assign("alpha_ms", R(stats.alphaUs / 1000.0, 3));
+        cpu.insert_or_assign("queue_ms", R(stats.queueUs / 1000.0, 3));
+        cpu.insert_or_assign("present_ms", R(stats.presentUs / 1000.0, 3));
+        json.insert_or_assign("cpu_ms_per_call", std::move(cpu));
+        if (renderer.dx12) {
+          const Dx12Stats& dx = renderer.dx12Stats;
+          Json counters = Object();
+          counters.insert_or_assign("frames", R(dx.frames, 1));
+          counters.insert_or_assign("draws", R(dx.draws, 0));
+          counters.insert_or_assign("pipelines", R(dx.pipelines, 0));
+          counters.insert_or_assign("root_binds", R(dx.rootBinds, 0));
+          counters.insert_or_assign("tables", R(dx.tables, 0));
+          counters.insert_or_assign("tables_reused", R(dx.tablesReused, 0));
+          counters.insert_or_assign("descriptor_copies", R(dx.descriptorCopies, 0));
+          counters.insert_or_assign("constants", R(dx.constants, 0));
+          counters.insert_or_assign("vertex_binds", R(dx.vertexBinds, 0));
+          counters.insert_or_assign("barriers", R(dx.barriers, 0));
+          counters.insert_or_assign("copies", R(dx.copies, 0));
+          counters.insert_or_assign("executes", R(dx.executes, 3));
+          counters.insert_or_assign("signals", R(dx.signals, 0));
+          counters.insert_or_assign("gpu_ms", dx.gpuMs > 0 ? Json(R(dx.gpuMs, 3)) : Json::null());
+          counters.insert_or_assign("render_thread_wait_ms", R(dx.waitMs, 3));
+          counters.insert_or_assign("sorted_entries", R(dx.sortedEntries, 0));
+          counters.insert_or_assign("sort_ms", R(dx.sortMs, 3));
+          json.insert_or_assign("dx12_per_frame", std::move(counters));
+        }
+        if (renderer.dx12Telemetry) {
+          const Dx12Telemetry& t = renderer.telemetry;
+          Json tj = Object();
+          tj.insert_or_assign("window_s", R(t.seconds, 3));
+          tj.insert_or_assign("submitted_fps", R(t.submittedFps, 1));
+          tj.insert_or_assign("completed_fps", R(t.completedFps, 1));
+          tj.insert_or_assign("presented_fps", R(t.presentedFps, 1));
+          tj.insert_or_assign("displayed_fps", t.displayedFps > 0 ? Json(R(t.displayedFps, 1)) : Json::null());
+          tj.insert_or_assign("present_cpu_ms", R(t.presentCpuMs, 3));
+          tj.insert_or_assign("fence_wait_ms", R(t.fenceWaitMs, 3));
+          tj.insert_or_assign("signals_per_frame", R(t.signalsPerFrame, 2));
+          tj.insert_or_assign("executes_per_frame", R(t.executesPerFrame, 2));
+          tj.insert_or_assign("barrier_calls_per_frame", R(t.barrierCallsPerFrame, 2));
+          tj.insert_or_assign("transitions_per_frame", R(t.transitionsPerFrame, 2));
+          tj.insert_or_assign("frames_in_flight", t.framesInFlight);
+          tj.insert_or_assign("offscreen", (t.flags & 1) != 0);
+          tj.insert_or_assign("uncapped", (t.flags & 2) != 0);
+          tj.insert_or_assign("tearing", (t.flags & 4) != 0);
+          tj.insert_or_assign("early_submit", (t.flags & 8) != 0);
+          tj.insert_or_assign("render_thread", (t.flags & 16) != 0);
+          json.insert_or_assign("dx12_telemetry", std::move(tj));
+        }
+        // Schema 2 (appended; every key above is unchanged): RendererCore's granular counters, per submitted frame
+        // unless named otherwise. Absent with a RendererCore older than 2.1.
+        if (renderer.coreV2 && stats.frames) {
+          const RendererFrameStatsV2& v2 = renderer.frameV2;
+          const double n = stats.frames;
+          const double builds = v2.buildFrames ? double(v2.buildFrames) : n;
+          Json detail = Object();
+          detail.insert_or_assign("schema", 2);
+          static const char* const stageNames[RendererStageCount] = {"opaque", "ground", "auxiliary", "sorted", "alpha", "other"};
+          Json stages = Object();
+          double draws = 0, vertices = 0, triangles = 0;
+          for (unsigned i = 0; i < RendererStageCount; ++i) {
+            const RendererStageTotals& s = v2.stage[i];
+            Json stage = Object();
+            stage.insert_or_assign("draws", R(s.draws / n, 1));
+            stage.insert_or_assign("vertices", R(s.vertices / n, 0));
+            stage.insert_or_assign("triangles", R(s.triangles / n, 0));
+            stage.insert_or_assign("cpu_ms", R(s.cpuUs / n / 1000.0, 3));
+            stages.insert_or_assign(stageNames[i], std::move(stage));
+            draws += double(s.draws);
+            vertices += double(s.vertices);
+            triangles += double(s.triangles);
+          }
+          detail.insert_or_assign("stages", std::move(stages));
+          Json total = Object();
+          total.insert_or_assign("draws", R(draws / n, 1));
+          total.insert_or_assign("vertices", R(vertices / n, 0));
+          total.insert_or_assign("triangles", R(triangles / n, 0));
+          detail.insert_or_assign("total", std::move(total));
+          static const char* const buildNames[RendererBuildCount] = {"ground", "model", "sprite", "ui", "capture", "snapshot"};
+          Json build = Object();
+          for (unsigned i = 0; i < RendererBuildCount; ++i) {
+            Json item = Object();
+            item.insert_or_assign("items", R(v2.build[i].items / builds, 1));
+            item.insert_or_assign("cpu_ms", R(v2.build[i].cpuUs / builds / 1000.0, 3));
+            build.insert_or_assign(buildNames[i], std::move(item));
+          }
+          detail.insert_or_assign("construction_per_game_frame", std::move(build));
+          detail.insert_or_assign("game_frames_s", R(v2.buildFrames / stats.seconds, 1));
+          detail.insert_or_assign("sorted_entries", R(v2.sortedEntries / n, 0));
+          detail.insert_or_assign("sort_ms", R(v2.sortUs / n / 1000.0, 3));
+          detail.insert_or_assign("allocations", R(v2.allocations / n, 2));
+          detail.insert_or_assign("allocation_bytes", R(v2.allocationBytes / n, 0));
+          detail.insert_or_assign("queue_draws", R(v2.queueDraws / n, 1));
+          detail.insert_or_assign("queue_commands", R(v2.queueCommands / n, 1));
+          detail.insert_or_assign("fence_waits", R(v2.fenceWaits / builds, 2));
+          detail.insert_or_assign("fence_wait_ms", R(v2.fenceWaitUs / builds / 1000.0, 3));
+          detail.insert_or_assign("uploads", R(v2.uploads / n, 2));
+          detail.insert_or_assign("upload_bytes", R(v2.uploadBytes / n, 0));
+          detail.insert_or_assign("queue_depth_max", v2.queueDepthMax);
+          detail.insert_or_assign("textures_live", v2.texturesLive);
+          detail.insert_or_assign("texture_mb", R(v2.textureBytes / 1048576.0, 1));
+          if (v2.driverFrames) {
+            const RendererDriverFrame& d = v2.driver;
+            const double k = v2.driverFrames;
+            Json driver = Object();
+            driver.insert_or_assign("frames_s", R(k / stats.seconds, 1));
+            driver.insert_or_assign("gpu_ms", d.gpuUs > 0 ? Json(R(d.gpuUs / k / 1000.0, 3)) : Json::null());
+            driver.insert_or_assign("fence_waits", R(d.fenceWaits / k, 2));
+            driver.insert_or_assign("fence_wait_ms", R(d.fenceWaitUs / k / 1000.0, 3));
+            driver.insert_or_assign("uploads", R(d.uploads / k, 2));
+            driver.insert_or_assign("upload_bytes", R(d.uploadBytes / k, 0));
+            driver.insert_or_assign("memory_mb", d.memoryUsage ? Json(R(d.memoryUsage / 1048576.0, 1)) : Json::null());
+            driver.insert_or_assign("budget_mb", d.memoryBudget ? Json(R(d.memoryBudget / 1048576.0, 1)) : Json::null());
+            driver.insert_or_assign("queue_depth", d.queueDepth);
+            detail.insert_or_assign("driver", std::move(driver));
+          } else {
+            detail.insert_or_assign("driver", Json::null());
+          }
+          json.insert_or_assign("v2", std::move(detail));
+        }
+        out.insert_or_assign("renderer", std::move(json));
+      } else {
+        out.insert_or_assign("renderer", Json::null());
+      }
       out.insert_or_assign("sample_rate_hz", SampleRate());
       return out;
     }
@@ -444,7 +597,8 @@ namespace perf {
       g_seconds.Read(static_cast<std::uint32_t>(Number(parameters, "seconds", 120, 1, 4000)), seconds);
       Json out = Object();
       Json columns = Array();
-      for (const char* column : {"t_s", "fps", "p50_ms", "p99_ms", "max_ms", "cpu_pct", "private_mb", "ping_ms", "rtt_ms", "in_bytes", "out_bytes"}) {
+      for (const char* column : {"t_s", "fps", "p50_ms", "p99_ms", "max_ms", "cpu_pct", "private_mb", "ping_ms", "rtt_ms", "in_bytes", "out_bytes",
+                                 "low_1pct_s", "submitted_frames_s", "presents_s", "queue_ms", "present_ms"}) {
         columns.push_back(column);
       }
       out.insert_or_assign("columns", std::move(columns));
@@ -462,6 +616,12 @@ namespace perf {
         row.push_back(second.rtt < 0 ? Json::null() : Json(R(second.rtt, 1)));
         row.push_back(second.bytesIn);
         row.push_back(second.bytesOut);
+        row.push_back(R(second.low1, 1));
+        const auto optional = [](float value, int digits) { return value < 0 ? Json::null() : Json(R(value, digits)); };
+        row.push_back(optional(second.submitted, 1));
+        row.push_back(optional(second.presented, 1));
+        row.push_back(optional(second.queueMs, 3));
+        row.push_back(optional(second.presentMs, 3));
         rows.push_back(std::move(row));
       }
       out.insert_or_assign("rows", std::move(rows));

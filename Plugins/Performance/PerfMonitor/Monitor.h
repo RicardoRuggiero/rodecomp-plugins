@@ -12,6 +12,9 @@ namespace perf {
   struct SecondRecord {
     std::uint64_t time;
     float fps, p50, p99, worst;  // frame times in milliseconds
+    float low1;                  // 1% low: updates a second at the 99th-percentile frame time
+    float submitted, presented;  // the plugin renderer's frames handed to it and presents a second; -1 without one
+    float queueMs, presentMs;    // its CPU time per frame queueing and presenting; -1 without one
     float cpu;                   // percent of one core, all threads
     float privateMb;
     float ping, rtt;             // milliseconds

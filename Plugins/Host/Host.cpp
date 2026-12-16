@@ -162,7 +162,10 @@ namespace {
     std::vector<std::string> plugins;  // in hook order
   };
 
-  std::map<void*, HookChain> g_hooks;  // by target
+  // System hooks stay installed through process detach. Other DLLs (including the
+  // SDK's clock routines) still call them after this DLL's CRT destructors run.
+  // The relay reads &HookChain::head, so the registry must live as long as the relay.
+  auto& g_hooks = *new std::map<void*, HookChain>();
   std::uint8_t* g_relays;               // executable page of 6-byte `jmp [head]` stubs
   std::size_t g_relaysUsed;
   // While plugins initialise, new hooks are queued and enabled together once all have loaded: enabling one freezes

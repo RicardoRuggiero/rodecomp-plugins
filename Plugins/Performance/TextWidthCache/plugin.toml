@@ -1,6 +1,7 @@
 name = "TextWidthCache"
 category = "Performance"
-version = "1.2.1"
+version = "1.4.0"
+libs = ["gdi32.lib"]
 description = "Remembers how wide and how tall each piece of interface text is, instead of asking Windows again every time it is measured. The name over the character under the mouse is measured on every frame, and a crowd of monsters talking at once measures hundreds of lines in one frame; text looks exactly the same."
 
 [dependencies]
@@ -11,3 +12,23 @@ type = "bool"
 label = "Check against the game (diagnostics)"
 description = "Also measures every remembered text again the game's way and writes to RoPluginHost.log, every second, how many sizes were compared and how many differed. For testing only: it makes the game slower."
 default = false
+
+[settings.LayoutCache]
+type = "bool"
+label = "Remember text sizes inside windows"
+description = "Also remembers the size of every piece of text a window measures while drawing (centred and right-aligned text, coloured and mixed-language text), instead of asking Windows again. Text looks exactly the same."
+default = true
+
+[settings.TextRaster]
+type = "bool"
+label = "Remember drawn text"
+description = "Reuse the pixels of repeated text: every letter of a font is drawn once and kept, and text in any colour (outlines, shadows, names) is put together from those letters when that gives exactly what Windows draws. Windows still draws smoothed text and text it shapes differently. Off by default."
+default = false
+
+[settings.RasterMemoryMB]
+type = "int"
+label = "Memory for drawn text (MB)"
+description = "How much memory remembered text may use; the text drawn longest ago is forgotten first. Only used when Remember drawn text is on."
+default = 8
+min = 1
+max = 128

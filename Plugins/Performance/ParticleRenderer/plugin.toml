@@ -1,0 +1,27 @@
+name = "ParticleRenderer"
+category = "Performance"
+version = "1.0.0"
+description = "Makes skill effects cheaper to draw: effect sprites that are entirely off screen are skipped before they are prepared, and glowing (additive) effects can be grouped by image so the graphics card draws them together. Skills keep their timing; with the default settings the picture is the same."
+
+[dependencies]
+OptimizeSwitch = "^2.0.0"
+
+[settings.CullOffscreen]
+type = "bool"
+label = "Skip off-screen effect sprites"
+description = "Effect sprites that lie entirely outside the screen are not prepared or sent to the graphics card. They would cover no pixel, so nothing changes on screen. On by default."
+default = true
+
+[settings.GroupAdditive]
+type = "bool"
+label = "Group glowing effects by image"
+description = "Draws the glowing (additive) effects of a frame grouped by image instead of from far to near, so groups of the same sparkle are drawn together. Glows add up the same in any order; overlapping glows can differ by the smallest step of brightness from rounding. Off by default."
+default = false
+
+[settings.ParticleDensity]
+type = "int"
+label = "Particle density (%)"
+description = "Share of skill particles drawn. Lower values draw fewer sparks, smoke and petals in crowded fights; the effects still last exactly as long. 100 draws every particle, as the game does."
+default = 100
+min = 25
+max = 100

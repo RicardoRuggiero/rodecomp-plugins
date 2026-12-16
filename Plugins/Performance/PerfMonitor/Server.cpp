@@ -48,9 +48,19 @@ namespace perf {
        "(the named exe function it times) with its own milliseconds per frame, plus scene size, process CPU and memory, and "
        "connection latency. The zones add up to frame_ms.avg; a zone with `in` runs inside that zone and its ms leaves "
        "out the zones inside it (with_children_ms includes them). measuring_cost is what timing the zones costs per frame. "
+       "updates_low_s: 1% and 0.1% low update rates. renderer (null under DirectX 9): a plugin renderer's own last second, "
+       "frames submitted to it and presents per second (submitted frames are not displayed frames), CPU ms per call of its "
+       "opaque, ground, alpha, queue and present stages, and with DirectX 12 its command counters per frame. "
+       "renderer.v2 (schema 2, RendererCore 2.1+): per-stage draws/vertices/triangles/cpu_ms, construction per game frame "
+       "(ground, model, sprite, ui, capture, snapshot), sort, allocations, queue batching, render-thread waits, uploads, "
+       "live textures, and the native driver's GPU time, fence waits, uploads, VRAM usage/budget and queue depth (null "
+       "when the driver does not report). "
        "Default window: 5 s.",
        {kSeconds, kFrom, kTo}},
-      {"history", "One row per second of the run: fps, frame time p50/p99/max, CPU, memory, ping, TCP round trip, bytes in and out. Default: the last 120 s.",
+      {"history",
+       "One row per second of the run: fps, frame time p50/p99/max, CPU, memory, ping, TCP round trip, bytes in and out, 1% low "
+       "update rate, and a plugin renderer's submitted frames and presents per second and queue/present CPU ms (null without one). "
+       "Default: the last 120 s.",
        {kSeconds}},
       {"frames",
        "Frames one by one: when, how long, the actor count, the milliseconds each part took (its own time), and for frames "

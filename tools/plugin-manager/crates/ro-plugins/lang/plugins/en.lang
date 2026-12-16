@@ -708,17 +708,33 @@ RenderDocCapture.Frames.description=Consecutive frames to record per shortcut pr
 
 # RendererCore
 RendererCore.description=Adds enabled renderer plugins to Settings > Graphics > Graphics API. If the selected renderer cannot start, the game uses DirectX 9.
+RendererCore.FastGeometry.label=Accelerate world and sprite rendering
+RendererCore.FastGeometry.description=Cache static geometry on the graphics card and draw groups of sprites together. Turn this off if objects or effects look incorrect.
 
 # RendererDX12
 RendererDX12.description=Adds DirectX 12 to Settings > Graphics > Graphics API. If DirectX 12 cannot start, the game uses DirectX 9.
+RendererDX12.PresentationRate.label=Maximum presentation rate
+RendererDX12.PresentationRate.description=0 sends every frame to the display as usual. With VSync off, a positive rate limits only screen updates, not rendering or input. Try your monitor's refresh rate. Rendering extra frames uses more power.
 RendererDX12.RenderThread.label=Draw on a separate thread
 RendererDX12.RenderThread.description=With DirectX 12, draws each frame on a separate thread while the game prepares the next one. This can improve frame rates on busy maps but adds one frame of delay. Off by default.
 
 # RendererOpenGL
 RendererOpenGL.description=Adds OpenGL to Settings > Graphics > Graphics API. If OpenGL cannot start, the game uses DirectX 9.
+RendererOpenGL.PresentationRate.label=Maximum presentation rate
+RendererOpenGL.PresentationRate.description=0 sends every frame to the display as usual. With VSync off, a positive rate limits only screen updates, not rendering or input. Try your monitor's refresh rate. Rendering extra frames uses more power.
+RendererOpenGL.DirectPresent.label=Draw straight to the window
+RendererOpenGL.DirectPresent.description=Frames that start by clearing the screen are drawn into the window's image without an extra copy. Turn this off if the screen flickers or shows old frames.
 
 # RendererVulkan
 RendererVulkan.description=Adds Vulkan to Settings > Graphics > Graphics API. If Vulkan cannot start, the game uses DirectX 9.
+RendererVulkan.PresentationRate.label=Maximum presentation rate
+RendererVulkan.PresentationRate.description=0 sends every frame to the display as usual. With VSync off, a positive rate limits only screen updates, not rendering or input. Try your monitor's refresh rate. Rendering extra frames uses more power.
+RendererVulkan.DirectPresent.label=Draw straight to the window
+RendererVulkan.DirectPresent.description=Frames that start by clearing the screen are drawn into the window's image without an extra copy. Turn this off if the screen flickers or shows old frames.
+RendererVulkan.GpuCulling.label=Cull world objects on the graphics card
+RendererVulkan.GpuCulling.description=Large groups of world objects are tested against the view on the graphics card. Needs Accelerate world and sprite rendering. Turn this off if objects disappear.
+RendererVulkan.PipelineCache.label=Keep compiled shaders between sessions
+RendererVulkan.PipelineCache.description=Saves compiled rendering states in RendererVulkan.pipelines next to the plugin, so later sessions do not stutter while building them.
 
 # RenderLayer
 RenderLayer.description=Base plugin: lets graphics effect plugins work the same way on every renderer. It draws nothing itself.
@@ -1353,6 +1369,9 @@ WebServices.MerchantStoreLoadPath.description=Path on the web service where a ve
 WebServices.DefaultBrowser.label=Open pages in your browser
 WebServices.DefaultBrowser.description=Web pages the game opens (/web, cash shop and NPC links) open in your default browser instead of the game's own browser window.
 
+# ActorInstances
+ActorInstances.description=Keeps the game fast around many players: what each garment looks like and whether it is drawn over the character is worked out once and remembered, and each player's sprite layers reuse what they were drawn with last frame, rebuilding only what changed. Nothing changes on screen.
+
 # ActorLookup
 ActorLookup.description=Keeps the game fast in crowds: finding a character or monster by its id no longer searches through everyone around you, and working out which sprite a character shows (mount, costume) takes one check instead of many. The game does both for everyone around you each frame. Nothing changes on screen.
 ActorLookup.Verify.label=Check against the game (diagnostics)
@@ -1364,10 +1383,13 @@ ActorPickPool.Verify.label=Check against the game (diagnostics)
 ActorPickPool.Verify.description=Also runs the game's own code for every clickable area and writes to RoPluginHost.log, every second, how many were compared and how many differed. For testing only: it makes the game slower.
 
 # BatchedCastingCircles
-BatchedCastingCircles.description=Keeps the game smooth when many monsters or players cast at once: skill casting circles and teleport rings are drawn in one go each instead of triangle by triangle. They look exactly the same.
+BatchedCastingCircles.description=Keeps the game smooth when many monsters or players cast at once: skill casting circles and teleport rings are drawn in one go each instead of triangle by triangle, parts outside the screen are skipped, and a circle that has not changed since the last frame is not rebuilt. They look exactly the same.
+
+# BenchmarkScene
+BenchmarkScene.description=Keeps the camera and interface consistent during automated benchmarks. Does nothing during normal play.
 
 # EffectParticlePool
-EffectParticlePool.description=Keeps the game smooth when many skills start at once (a crowd of monsters casting together): the memory of skill-effect particles is kept and reused instead of being given back to Windows and requested again for each one. Nothing changes on screen.
+EffectParticlePool.description=Keeps the game smooth when many skills start at once (a crowd of monsters casting together): the memory of skill effects and their particles is kept and reused instead of being given back to Windows and requested again for each one. Nothing changes on screen.
 
 # FastObsoleteCheck
 FastObsoleteCheck.description=Starts the game several seconds faster: the check for obsolete minimap images in data.grf, done before the window appears, only looks at the archive's minimap images instead of every file. The same files are removed.
@@ -1395,6 +1417,15 @@ OptimizeSwitch.description=Type /optimize in chat to turn performance optimizati
 # PacketPacing
 PacketPacing.description=Keeps the game smooth when a crowd appears at once: a burst of messages from the server is handled over a few frames instead of freezing the game for one long frame. Nothing is skipped or reordered, and map changes load as before.
 
+# ParticleRenderer
+ParticleRenderer.description=Makes skill effects cheaper to draw: effect sprites that are entirely off screen are skipped before they are prepared, and glowing (additive) effects can be grouped by image so the graphics card draws them together. Skills keep their timing; with the default settings the picture is the same.
+ParticleRenderer.CullOffscreen.label=Skip off-screen effect sprites
+ParticleRenderer.CullOffscreen.description=Effect sprites that lie entirely outside the screen are not prepared or sent to the graphics card. They would cover no pixel, so nothing changes on screen. On by default.
+ParticleRenderer.GroupAdditive.label=Group glowing effects by image
+ParticleRenderer.GroupAdditive.description=Draws the glowing (additive) effects of a frame grouped by image instead of from far to near, so groups of the same sparkle are drawn together. Glows add up the same in any order; overlapping glows can differ by the smallest step of brightness from rounding. Off by default.
+ParticleRenderer.ParticleDensity.label=Particle density (%)
+ParticleRenderer.ParticleDensity.description=Share of skill particles drawn. Lower values draw fewer sparks, smoke and petals in crowded fights; the effects still last exactly as long. 100 draws every particle, as the game does.
+
 # PerfMonitor
 PerfMonitor.description=Measures how the game performs while you play: frames per second, what each frame spends its time on, a flame graph of the game's code, its threads and the connection's latency. Open the page it serves in a browser on this computer, or connect an AI tool to it. Nothing is sent anywhere else.
 PerfMonitor.Port.label=Local port
@@ -1415,6 +1446,46 @@ ProcessPriority.InactivePriority.Idle.label=Idle
 ProcessPriority.InactivePriority.Idle.description=The game slows right down while another window is in front, as it always does.
 ProcessPriority.InactivePriority.Normal.label=Normal
 ProcessPriority.InactivePriority.Normal.description=The game keeps running normally behind other windows (useful with several clients open).
+ProcessPriority.PerformanceCores.label=Performance cores (experimental)
+ProcessPriority.PerformanceCores.description=On processors with performance and efficiency cores, asks Windows to prefer the performance cores. Windows still uses other cores when these are busy. Does nothing on other processors or before Windows 10.
+ProcessPriority.PerformanceCores.Off.label=Off
+ProcessPriority.PerformanceCores.Off.description=Windows chooses the cores, as usual.
+ProcessPriority.PerformanceCores.Game.label=Whole game
+ProcessPriority.PerformanceCores.Game.description=Every thread of the game prefers the performance cores.
+ProcessPriority.PerformanceCores.MainThread.label=Main thread
+ProcessPriority.PerformanceCores.MainThread.description=Only the thread that runs and draws the game prefers the performance cores.
+ProcessPriority.PowerThrottling.label=Power throttling (experimental)
+ProcessPriority.PowerThrottling.description=Whether Windows may slow the game down to save power (efficiency mode). Needs Windows 10 1709 or later.
+ProcessPriority.PowerThrottling.Default.label=Windows decides
+ProcessPriority.PowerThrottling.Default.description=As usual.
+ProcessPriority.PowerThrottling.Never.label=Never
+ProcessPriority.PowerThrottling.Never.description=Windows keeps the game at full speed and honours its timer requests even while it is minimized or in the background.
+ProcessPriority.TimerResolution.label=Timer resolution (experimental)
+ProcessPriority.TimerResolution.description=How finely Windows wakes the game from waits. Finer is more responsive with a frame limit but costs a little power.
+ProcessPriority.TimerResolution.Default.label=Default
+ProcessPriority.TimerResolution.Default.description=Whatever the game and Windows use.
+ProcessPriority.TimerResolution.1ms.label=1 ms
+ProcessPriority.TimerResolution.1ms.description=Requests 1 ms timer resolution for the life of the game (timeBeginPeriod).
+
+# ResourcePrefetch
+ResourcePrefetch.description=Reads and unpacks the files of the next map, and the monster, character and skill files last seen on it, from the game's archives in the background while the map changes, so the game finds them already in memory instead of waiting on the disk. Files are the same bytes the game would read; anything not ready in time is read the game's own way.
+ResourcePrefetch.MemoryMB.label=Memory for files read ahead (MB)
+ResourcePrefetch.MemoryMB.description=How much memory files read ahead and not yet used by the game may take. Files that do not fit are left for the game to read itself.
+ResourcePrefetch.Threads.label=Background readers
+ResourcePrefetch.Threads.description=How many files are read and unpacked at the same time in the background.
+ResourcePrefetch.KeepSeconds.label=Keep unused files (seconds)
+ResourcePrefetch.KeepSeconds.description=A file read ahead that the game has not asked for after this long is forgotten, freeing its memory.
+ResourcePrefetch.MapFiles.label=Read the next map ahead
+ResourcePrefetch.MapFiles.description=When the map changes, read its ground, terrain, models and their textures in the background.
+ResourcePrefetch.Remember.label=Remember monster and skill files per map
+ResourcePrefetch.Remember.description=Remember the sprites, palettes, effects and sounds the game reads on each map (kept in ResourcePrefetch.journal next to the plugin) and read them ahead the next time you enter that map.
+
+# SimulationClock
+SimulationClock.description=Reduce extra world updates between game ticks while keeping the camera, input and rendering at full speed. Off by default.
+SimulationClock.WorldRate.label=Character refresh rate between updates (per second)
+SimulationClock.WorldRate.description=0 updates the world every frame as usual. Try your monitor's refresh rate first. Lower rates can make movement and fades less smooth. The game still processes every simulation tick.
+SimulationClock.ReuseWorldFrames.label=Reuse unchanged world geometry
+SimulationClock.ReuseWorldFrames.description=With a refresh rate above 0, redraws an unchanged scene from saved geometry between updates. Windows and the cursor still update every frame. Some visual effects prevent reuse. Off by default.
 
 # SleepDelays
 SleepDelays.description=Changes the client's Sleep(0) and Sleep(1) delays: the yield in its loading/input paths and the per-frame game loop sleep.
@@ -1430,6 +1501,19 @@ TerrainPickCache.description=Finds the map cell under the mouse once and reuses 
 TextWidthCache.description=Remembers how wide and how tall each piece of interface text is, instead of asking Windows again every time it is measured. The name over the character under the mouse is measured on every frame, and a crowd of monsters talking at once measures hundreds of lines in one frame; text looks exactly the same.
 TextWidthCache.Verify.label=Check against the game (diagnostics)
 TextWidthCache.Verify.description=Also measures every remembered text again the game's way and writes to RoPluginHost.log, every second, how many sizes were compared and how many differed. For testing only: it makes the game slower.
+TextWidthCache.LayoutCache.label=Remember text sizes inside windows
+TextWidthCache.LayoutCache.description=Also remembers the size of every piece of text a window measures while drawing (centred and right-aligned text, coloured and mixed-language text), instead of asking Windows again. Text looks exactly the same.
+TextWidthCache.TextRaster.label=Remember drawn text
+TextWidthCache.TextRaster.description=Reuse the pixels of repeated text: every letter of a font is drawn once and kept, and text in any colour (outlines, shadows, names) is put together from those letters when that gives exactly what Windows draws. Windows still draws smoothed text and text it shapes differently. Off by default.
+TextWidthCache.RasterMemoryMB.label=Memory for drawn text (MB)
+TextWidthCache.RasterMemoryMB.description=How much memory remembered text may use; the text drawn longest ago is forgotten first. Only used when Remember drawn text is on.
+
+# UiDrawCache
+UiDrawCache.description=Stops the game from sending an interface window's picture to the graphics card again when it has not changed since the last time, and sends only the changed parts of a large window. Windows and their text look exactly the same.
+UiDrawCache.UploadMemoryMB.label=Memory for window copies (MB)
+UiDrawCache.UploadMemoryMB.description=How much memory is used to remember what each window last looked like. Windows that do not fit are sent to the graphics card as before.
+UiDrawCache.Verify.label=Check against the game (diagnostics)
+UiDrawCache.Verify.description=Sends every window to the graphics card anyway and writes to RoPluginHost.log, every second, how many sends would have been skipped. For testing only.
 
 # VSync
 VSync.description=Turns vertical sync on or off with DirectX 7, DirectX 9, DirectX 12, OpenGL and Vulkan when supported by the driver.
@@ -1452,7 +1536,7 @@ DebugTools.ResourceLog.description=Every file the game loads is listed in resour
 DebugTools.PacketErrors.label=Report unknown packets
 DebugTools.PacketErrors.description=A chat line names each packet number the server sends that the client does not know, once per number.
 DebugTools.Fps.label=FPS counter
-DebugTools.Fps.description=Once a second the chat window shows how many frames the game drew.
+DebugTools.Fps.description=Shows frames completed by the GPU per second in the lower right, even with the interface hidden. Requires DirectX 12, Vulkan or OpenGL.
 
 # ExtraDlls
 ExtraDlls.description=Loads extra DLLs of your choice into the game when it starts.

@@ -1,5 +1,5 @@
 #pragma once
-#include "NativeDevice.h"
+#include "FastDraw.h"
 #include <functional>
 #include <mutex>
 
@@ -139,6 +139,10 @@ public:
   void MapTexture(const void* owner, GpuResource* texture) { if (extensions) extensions->MapTexture(owner, texture); }
   RenderExtensions* extensions = nullptr;
   NativeDevice* native = nullptr;
+  FastDraw* fast = nullptr;
+  bool fastEnabled = false;
+  void DrawWorld(const WorldDraw& draw, GpuResource* texture, GpuResource* lightmap);
+  bool DrawSprites(const SpriteQuad* quads, UINT count);
   DeviceStateDX12 state;
   HWND window = nullptr;
   UINT width = 0, height = 0;
@@ -160,6 +164,7 @@ private:
     std::uint32_t key = 0;
     DrawConstants constants = {};
   } m_derived;
+  const DerivedState& Pipeline(bool lightmapped);
   void DeriveState(DerivedState& derived, const GpuResource& target, bool textureTarget, bool lightmapped);
   std::vector<std::uint16_t> m_fanIndices;
 };

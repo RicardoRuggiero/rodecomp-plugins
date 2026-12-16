@@ -1,6 +1,8 @@
 // Port of the game's DX9 queue drawing (TextureModesDX9, QueuedDrawingDX9, Opaque/Alpha/GroundQueuesDX9): the same
 // DeviceStateDX9 calls, recorded by DeviceStateDX12.
 #include "Renderer.h"
+#include "FrameStats.h"
+#include "QueueBatch.h"
 
 #include "Contents/Configuration/ServiceOptions.h"
 #include "Render/Primitives/RenderQueues.h"
@@ -22,6 +24,7 @@ namespace {
   void SortByDepth(const PluginFrameQueues& frame, std::vector<DepthPrimitive>& queue, RenderDevice& device) {
     const std::size_t n = queue.size();
     if (n < 2) return;
+    const SortTimer sortTimer(n);
     LARGE_INTEGER start;
     if (device.extensions && device.extensions->Counting()) QueryPerformanceCounter(&start);
     struct Item {
@@ -29,6 +32,7 @@ namespace {
       DepthPrimitive entry;
     };
     thread_local std::vector<Item> items, scratch;
+    ReserveCounted(items, n);
     items.resize(n);
     bool ordered = true;
     for (std::size_t i = 0; i < n; ++i) {
@@ -45,6 +49,7 @@ namespace {
       std::uint64_t all = ~std::uint64_t(0), any = 0;
       for (const Item& item : items) all &= item.key, any |= item.key;
       const std::uint64_t varying = all ^ any;
+      ReserveCounted(scratch, n);
       scratch.resize(n);
       std::size_t counts[2048];
       for (unsigned shift = 0; shift < 64; shift += 11) {
@@ -71,6 +76,38 @@ namespace {
 
   bool WritesDepth(const RenderCommand& command) {
     return (command.depthFlags & 0xFFu) != 0 && (command.depthFlags & 0xFF00u) != 0;
+  }
+
+  // The game's std::sort by texture (then lightmap), skipped when already in order (a static view keeps its order).
+  template <class Command>
+  bool TextureBefore(const Command* left, const Command* right) {
+    const auto first = reinterpret_cast<std::uintptr_t>(left->texture);
+    const auto second = reinterpret_cast<std::uintptr_t>(right->texture);
+    if constexpr (requires { left->lightmap; }) {
+      if (first != second) return first < second;
+      return reinterpret_cast<std::uintptr_t>(left->lightmap) < reinterpret_cast<std::uintptr_t>(right->lightmap);
+    } else {
+      return first < second;
+    }
+  }
+  template <class Command>
+  void SortByTexture(std::vector<Command*>& queue) {
+    if (queue.size() < 2) return;
+    const SortTimer sortTimer(queue.size());
+    // Null slots (cleared commands) sort as the opaque queues' comparator would see them: never dereferenced here.
+    const auto before = [](const Command* left, const Command* right) {
+      if (!left || !right) return !left && right;
+      return TextureBefore(left, right);
+    };
+    if (!std::is_sorted(queue.begin(), queue.end(), before)) std::sort(queue.begin(), queue.end(), before);
+  }
+
+  // One merged draw of a QueueBatch run.
+  template <class Vertex>
+  void DrawBatch(RenderDevice& device, const QueueBatch::Batch<Vertex>& batch, unsigned commands, bool lightmapped) {
+    device.Draw(D3DPT_TRIANGLELIST, batch.IndexCount() / 3, batch.Vertices(), batch.VertexCount(), sizeof(Vertex), batch.Indices(),
+                batch.IndexCount(), lightmapped);
+    CountQueueBatch(1, commands);
   }
 }
 
@@ -275,6 +312,49 @@ void PluginRenderer::SetTextureMode(int mode) {
   }
 }
 
+// Texture, then lightmap, runs of the same pair drawn as one list each.
+template <class Command>
+static void DrawLightmappedRuns(PluginRenderer& renderer, const std::vector<Command*>& queue) {
+  RenderDevice& device = *renderer.device;
+  QueueBatch::DrawRuns<LightmappedVertex>(
+    queue.size(), [&](std::size_t k) { return queue[k]; },
+    [&](std::size_t first, std::size_t k) {
+      return queue[first]->texture == queue[k]->texture && queue[first]->lightmap == queue[k]->lightmap;
+    },
+    [&](std::size_t k) {
+      Command* command = queue[k];
+      if (command->vertexCount <= 0) return;
+      device.state.SetTexture(0, renderer.Texture(command->texture));
+      device.state.SetTexture(1, renderer.Texture(command->lightmap));
+      renderer.DrawAuxiliaryPrimitive(static_cast<LightmappedCommand*>(command));
+    },
+    [&](std::size_t first, const QueueBatch::Batch<LightmappedVertex>& batch, unsigned commands) {
+      device.state.SetTexture(0, renderer.Texture(queue[first]->texture));
+      device.state.SetTexture(1, renderer.Texture(queue[first]->lightmap));
+      DrawBatch(device, batch, commands, true);
+    });
+}
+
+// Commands whose state is the queue's but for the texture: runs of one texture drawn as one list each.
+static void DrawTextureRuns(PluginRenderer& renderer, const std::vector<RenderCommand*>& queue) {
+  RenderDevice& device = *renderer.device;
+  auto* ext = device.extensions;
+  const bool drawCallbacks = ext && ext->HasDrawCallbacks();
+  QueueBatch::DrawRuns<RenderVertex>(
+    queue.size(), [&](std::size_t k) { return queue[k]; },
+    [&](std::size_t first, std::size_t k) {
+      return queue[first]->texture == queue[k]->texture && !(drawCallbacks && ext->DrawWanted(queue[k]));
+    },
+    [&](std::size_t k) {
+      device.state.SetTexture(0, renderer.Texture(queue[k]->texture));
+      renderer.DrawPrimitive(queue[k]);
+    },
+    [&](std::size_t first, const QueueBatch::Batch<RenderVertex>& batch, unsigned commands) {
+      device.state.SetTexture(0, renderer.Texture(queue[first]->texture));
+      DrawBatch(device, batch, commands, false);
+    });
+}
+
 void PluginRenderer::DrawAuxiliaryQueue() {
   auto& queue = this->m_queues->auxiliary;
 
@@ -283,16 +363,7 @@ void PluginRenderer::DrawAuxiliaryQueue() {
   }
 
   ScopedDeviceStateDX12 restore(this->device->state);
-  std::sort(queue.begin(), queue.end(), [](const LightmappedCommand* left, const LightmappedCommand* right) {
-    const auto first = reinterpret_cast<std::uintptr_t>(left->texture);
-    const auto second = reinterpret_cast<std::uintptr_t>(right->texture);
-
-    if (first != second) {
-      return first < second;
-    }
-
-    return reinterpret_cast<std::uintptr_t>(left->lightmap) < reinterpret_cast<std::uintptr_t>(right->lightmap);
-  });
+  SortByTexture(queue);
   this->device->state.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
   this->device->state.SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
   this->device->state.SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
@@ -308,17 +379,12 @@ void PluginRenderer::DrawAuxiliaryQueue() {
   this->device->state.SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
   this->device->state.SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
 
-  for (LightmappedCommand*& command : queue) {
-    if (command->vertexCount > 0) {
-      this->device->state.SetTexture(0, this->Texture(command->texture));
-      this->device->state.SetTexture(1, this->Texture(command->lightmap));
-      this->DrawLightmapped(command);
-    }
-  }
+  DrawLightmappedRuns(*this, queue);
 }
 
 void PluginRenderer::DrawQueues(PluginFrameQueues& queues) {
   this->m_queues = &queues;
+  QueueTimer timing;
   // One lock for the whole pass: each of its thousands of draws then only nests in it instead of taking it.
   const RenderDevice::Lock pass = this->device->HoldLock();
   NativeDevice::QueueContext previous;
@@ -339,121 +405,109 @@ void PluginRenderer::DrawQueues(PluginFrameQueues& queues) {
   this->device->state.SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
   this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 1);
 
-  this->DrawOpaqueQueues();
+  g_stages.groundMeshes += static_cast<unsigned>(queues.world.ground.size());
+  g_stages.modelMeshes += static_cast<unsigned>(queues.world.opaque.size() + queues.world.wrap.size());
+  timing.Restart();
+  {
+    const StageScope stage(RendererStageOpaque);
+    this->DrawOpaqueQueues();
+  }
+  timing.Sample(g_stages.opaque);
   this->device->Mark("opaque");
-  this->DrawGroundQueues();
+  {
+    const StageScope stage(RendererStageGround);
+    this->DrawGroundQueues();
+    timing.Sample(g_stages.ground);
+    queues.world.Finish(*device);
+  }
   this->device->Mark("ground");
 
   this->device->state.SetRenderState(D3DRS_ALPHAREF, 1);
   this->device->state.SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
-  this->DrawAuxiliaryQueue();
+  {
+    const StageScope stage(RendererStageAuxiliary);
+    this->DrawAuxiliaryQueue();
+  }
   this->device->Mark("auxiliary");
   // The opaque world is drawn, nothing translucent yet (CRendererDX9::DrawQueues has the same order).
   if (ext) ext->RunStageCallbacks(0);
   this->device->Mark("opaque callbacks (shadows)");
 
-  const auto drawCommand = [&](RenderCommand& command) {
-    this->device->state.SetTexture(0, this->Texture(command.texture));
-    this->SetTextureMode(command.textureMode);
-    this->device->state.SetRenderState(D3DRS_SRCBLEND, command.sourceBlend);
-    this->device->state.SetRenderState(D3DRS_DESTBLEND, command.destinationBlend);
-    this->DrawPrimitive(&command);
-  };
-
-  // At most one 16-bit index range's worth of vertices per merged draw, like the game's own buffers.
-  constexpr std::size_t kMergedVertices = 65535 / 3 * 3;
   const bool drawCallbacks = ext && ext->HasDrawCallbacks();
-  // A skill's casting circle and similar effects queue thousands of single triangles here (CRenderer::SubmitTriangle),
-  // one after another with the same texture, texture mode and blend. A run of those is drawn as one triangle list, in
-  // the same order: the GPU blends the triangles of a draw in order, so the picture is the one separate draws give.
-  // A command a draw callback wants still goes alone, through DrawPrimitive.
-  const auto mergeable = [&](const RenderCommand& command) {
-    return command.primitiveType == D3DPT_TRIANGLELIST && !command.indices && command.vertexCount > 0 &&
-           command.vertexCount % 3 == 0 && !(drawCallbacks && ext->DrawWanted(&command));
-  };
-  const auto sameState = [](const RenderCommand& a, const RenderCommand& b) {
-    return a.texture == b.texture && a.textureMode == b.textureMode && a.sourceBlend == b.sourceBlend &&
-           a.destinationBlend == b.destinationBlend;
-  };
+  const auto wanted = [&](const RenderCommand& command) { return drawCallbacks && ext->DrawWanted(&command); };
+  // Custom-blend queues carry their own texture, texture mode and blend per command. A skill's casting circle and
+  // similar effects queue thousands of triangles, strips and fans here one after another with the same state: a run
+  // of those is one indexed list, in the same order (the GPU blends the triangles of a draw in order, so the picture
+  // is the one separate draws give). A command a draw callback wants still goes alone, through DrawPrimitive.
   const auto drawCommands = [&](std::vector<RenderCommand*>& queue) {
-    const std::size_t size = queue.size();
-    std::size_t i = 0;
-    while (i < size) {
-      RenderCommand* first = queue[i];
-      if (!first) {
-        ++i;
-        continue;
-      }
-      if (!mergeable(*first)) {
-        drawCommand(*first);
-        ++i;
-        continue;
-      }
-      std::size_t end = i + 1;
-      std::size_t vertexCount = first->vertexCount;
-      while (end < size && queue[end] && mergeable(*queue[end]) && sameState(*first, *queue[end]) &&
-             vertexCount + queue[end]->vertexCount <= kMergedVertices) {
-        vertexCount += queue[end]->vertexCount;
-        ++end;
-      }
-      if (end == i + 1) {
-        drawCommand(*first);
-        ++i;
-        continue;
-      }
-      m_merged.resize(vertexCount);
-      RenderVertex* out = m_merged.data();
-      for (std::size_t k = i; k < end; ++k) {
-        std::memcpy(out, queue[k]->vertices, sizeof(RenderVertex) * queue[k]->vertexCount);
-        out += queue[k]->vertexCount;
-      }
-      this->device->state.SetTexture(0, this->Texture(first->texture));
-      this->SetTextureMode(first->textureMode);
-      this->device->state.SetRenderState(D3DRS_SRCBLEND, first->sourceBlend);
-      this->device->state.SetRenderState(D3DRS_DESTBLEND, first->destinationBlend);
-      this->Draw(D3DPT_TRIANGLELIST, m_merged.data(), UINT(vertexCount), sizeof(RenderVertex), nullptr, 0, false);
-      i = end;
-    }
+    const auto apply = [&](const RenderCommand& command) {
+      this->device->state.SetTexture(0, this->Texture(command.texture));
+      this->SetTextureMode(command.textureMode);
+      this->device->state.SetRenderState(D3DRS_SRCBLEND, command.sourceBlend);
+      this->device->state.SetRenderState(D3DRS_DESTBLEND, command.destinationBlend);
+    };
+    QueueBatch::DrawRuns<RenderVertex>(
+      queue.size(), [&](std::size_t k) { return queue[k]; },
+      [&](std::size_t first, std::size_t k) {
+        const RenderCommand& a = *queue[first];
+        const RenderCommand& b = *queue[k];
+        return a.texture == b.texture && a.textureMode == b.textureMode && a.sourceBlend == b.sourceBlend &&
+               a.destinationBlend == b.destinationBlend && !wanted(b);
+      },
+      [&](std::size_t k) {
+        apply(*queue[k]);
+        this->DrawPrimitive(queue[k]);
+      },
+      [&](std::size_t first, const QueueBatch::Batch<RenderVertex>& batch, unsigned commands) {
+        apply(*queue[first]);
+        DrawBatch(*this->device, batch, commands, false);
+      });
   };
 
   {
-    ScopedDeviceStateDX12 restore(this->device->state);
-    this->device->state.SetRenderState(D3DRS_FOGENABLE, 0);
-    this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
+    const StageScope stage(RendererStageSorted);
+    {
+      ScopedDeviceStateDX12 restore(this->device->state);
+      this->device->state.SetRenderState(D3DRS_FOGENABLE, 0);
+      this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
 
-    drawCommands(this->m_queues->topmostCustomBlend);
-  }
+      drawCommands(this->m_queues->topmostCustomBlend);
+    }
 
-  {
-    ScopedDeviceStateDX12 restore(this->device->state);
-    this->device->state.SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
-    this->DrawDepthQueue(true, this->m_queues->topmostAlpha);
-  }
+    {
+      ScopedDeviceStateDX12 restore(this->device->state);
+      this->device->state.SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+      this->DrawDepthQueue(true, this->m_queues->topmostAlpha);
+    }
 
-  {
-    ScopedDeviceStateDX12 restore(this->device->state);
-    SortByDepth(*this->m_queues, this->m_queues->depthSortedAlpha, *this->device);
-    this->device->state.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
-    this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 1);
-    this->device->state.SetRenderState(D3DRS_ALPHAREF, 159);
-    this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
-    this->DrawDepthQueue(false, this->m_queues->depthSortedAlpha);
-    this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
-    this->device->state.SetRenderState(D3DRS_ALPHAREF, 159);
-    this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_LESS);
-    this->DrawDepthQueue(false, this->m_queues->depthSortedAlpha);
-  }
+    {
+      ScopedDeviceStateDX12 restore(this->device->state);
+      SortByDepth(*this->m_queues, this->m_queues->depthSortedAlpha, *this->device);
+      this->device->state.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
+      this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 1);
+      this->device->state.SetRenderState(D3DRS_ALPHAREF, 159);
+      this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
+      this->DrawDepthQueue(false, this->m_queues->depthSortedAlpha);
+      this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
+      this->device->state.SetRenderState(D3DRS_ALPHAREF, 159);
+      this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_LESS);
+      this->DrawDepthQueue(false, this->m_queues->depthSortedAlpha);
+    }
 
-  {
-    ScopedDeviceStateDX12 restore(this->device->state);
-    this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
-    this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
-    this->DrawDepthQueue(true, this->m_queues->depthSortedAdditive);
+    {
+      ScopedDeviceStateDX12 restore(this->device->state);
+      this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+      this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+      this->DrawDepthQueue(true, this->m_queues->depthSortedAdditive);
+    }
   }
 
   this->device->Mark("sorted alpha");
   this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
+  const StageScope stage(RendererStageAlpha);
+  timing.Restart();
   this->DrawAlphaQueues();
+  timing.Sample(g_stages.alpha);
   this->device->Mark("alpha (sprites)");
   if (ext) ext->RunStageCallbacks(1);
   this->device->Mark("alpha callbacks");
@@ -506,58 +560,64 @@ void PluginRenderer::DrawQueues(PluginFrameQueues& queues) {
 
   {
     ScopedDeviceStateDX12 restore(this->device->state);
-
-    for (const DepthPrimitive& entry : this->m_queues->noDepthCustomBlend) {
-      RenderCommand& command = *entry.primitive;
+    // Entries at depth >= 0.99 draw with plain alpha blending instead of their own (CRendererDX9::DrawQueues).
+    const auto& entries = this->m_queues->noDepthCustomBlend;
+    const auto source = [&](std::size_t k) {
+      return entries[k].depth >= 0.99f ? DWORD(D3DBLEND_SRCALPHA) : DWORD(entries[k].primitive->sourceBlend);
+    };
+    const auto destination = [&](std::size_t k) {
+      return entries[k].depth >= 0.99f ? DWORD(D3DBLEND_INVSRCALPHA) : DWORD(entries[k].primitive->destinationBlend);
+    };
+    const auto apply = [&](std::size_t k) {
+      const RenderCommand& command = *entries[k].primitive;
       this->device->state.SetTexture(0, this->Texture(command.texture));
       this->SetTextureMode(command.textureMode);
-
-      const bool selected = !(entry.depth >= 0.99f);
-      this->device->state.SetRenderState(D3DRS_SRCBLEND, selected ? command.sourceBlend : D3DBLEND_SRCALPHA);
-      this->device->state.SetRenderState(D3DRS_DESTBLEND, selected ? command.destinationBlend : D3DBLEND_INVSRCALPHA);
-      this->DrawPrimitive(&command);
-    }
+      this->device->state.SetRenderState(D3DRS_SRCBLEND, source(k));
+      this->device->state.SetRenderState(D3DRS_DESTBLEND, destination(k));
+    };
+    QueueBatch::DrawRuns<RenderVertex>(
+      entries.size(), [&](std::size_t k) { return entries[k].primitive; },
+      [&](std::size_t first, std::size_t k) {
+        const RenderCommand& a = *entries[first].primitive;
+        const RenderCommand& b = *entries[k].primitive;
+        return a.texture == b.texture && a.textureMode == b.textureMode && source(first) == source(k) &&
+               destination(first) == destination(k) && !wanted(b);
+      },
+      [&](std::size_t k) {
+        apply(k);
+        this->DrawPrimitive(entries[k].primitive);
+      },
+      [&](std::size_t first, const QueueBatch::Batch<RenderVertex>& batch, unsigned commands) {
+        apply(first);
+        DrawBatch(*this->device, batch, commands, false);
+      });
   }
+}
+
+void PluginRenderer::DrawDepthQueue(bool sort, std::vector<DepthPrimitive>& queue) {
+  if (sort) SortByDepth(*this->m_queues, queue, *this->device);
+  DrawSpriteRuns(queue, false, true);
 }
 
 void PluginRenderer::DrawOpaqueQueues() {
   ScopedDeviceStateDX12 restore(this->device->state);
   this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
   this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-  const auto before = [](const RenderCommand* left, const RenderCommand* right) {
-    return reinterpret_cast<std::uintptr_t>(left->texture) < reinterpret_cast<std::uintptr_t>(right->texture);
-  };
-  std::sort(this->m_queues->opaque.begin(), this->m_queues->opaque.end(), before);
-
-  for (RenderCommand* command : this->m_queues->opaque) {
-    if (command) {
-      this->device->state.SetTexture(0, this->Texture(command->texture));
-      this->DrawPrimitive(command);
-    }
-  }
+  DrawMeshes(m_queues->world.opaque);
+  SortByTexture(this->m_queues->opaque);
+  DrawTextureRuns(*this, this->m_queues->opaque);
 
   this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
   this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-  std::sort(this->m_queues->secondaryOpaque.begin(), this->m_queues->secondaryOpaque.end(), before);
-
-  for (RenderCommand* command : this->m_queues->secondaryOpaque) {
-    if (command) {
-      this->device->state.SetTexture(0, this->Texture(command->texture));
-      this->DrawPrimitive(command);
-    }
-  }
+  DrawMeshes(m_queues->world.wrap);
+  SortByTexture(this->m_queues->secondaryOpaque);
+  DrawTextureRuns(*this, this->m_queues->secondaryOpaque);
 }
 
 void PluginRenderer::DrawBaseQueue() {
   ScopedDeviceStateDX12 restore(this->device->state);
-  std::sort(this->m_queues->preOpaque.begin(), this->m_queues->preOpaque.end(), [](const RenderCommand* left, const RenderCommand* right) {
-    return reinterpret_cast<std::uintptr_t>(left->texture) < reinterpret_cast<std::uintptr_t>(right->texture);
-  });
-
-  for (RenderCommand* command : this->m_queues->preOpaque) {
-    this->device->state.SetTexture(0, this->Texture(command->texture));
-    this->DrawPrimitive(command);
-  }
+  SortByTexture(this->m_queues->preOpaque);
+  DrawTextureRuns(*this, this->m_queues->preOpaque);
 }
 
 void PluginRenderer::DrawGroundQueues() {
@@ -569,25 +629,10 @@ void PluginRenderer::DrawGroundQueues() {
     if (this->m_queues->multitexture == 1) {
       ScopedDeviceStateDX12 restoreDual(this->device->state);
       this->device->state.SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_MODULATEALPHA_ADDCOLOR);
+      DrawMeshes(m_queues->world.ground);
       auto& queue = this->m_queues->lightmapped;
-      std::sort(queue.begin(), queue.end(), [](const LightmappedCommand* left, const LightmappedCommand* right) {
-        const auto first = reinterpret_cast<std::uintptr_t>(left->texture);
-        const auto second = reinterpret_cast<std::uintptr_t>(right->texture);
-
-        if (first != second) {
-          return first < second;
-        }
-
-        return reinterpret_cast<std::uintptr_t>(left->lightmap) < reinterpret_cast<std::uintptr_t>(right->lightmap);
-      });
-
-      for (LightmappedCommand* command : queue) {
-        if (command->vertexCount > 0) {
-          this->device->state.SetTexture(0, this->Texture(command->texture));
-          this->device->state.SetTexture(1, this->Texture(command->lightmap));
-          this->DrawLightmapped(command);
-        }
-      }
+      SortByTexture(queue);
+      DrawLightmappedRuns(*this, queue);
 
       this->device->state.SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
     } else {
@@ -599,14 +644,8 @@ void PluginRenderer::DrawGroundQueues() {
       this->device->state.SetRenderState(D3DRS_ALPHAREF, 1);
       this->device->state.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
       this->device->state.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCALPHA);
-      std::sort(this->m_queues->postOpaque.begin(), this->m_queues->postOpaque.end(), [](const RenderCommand* left, const RenderCommand* right) {
-        return reinterpret_cast<std::uintptr_t>(left->texture) < reinterpret_cast<std::uintptr_t>(right->texture);
-      });
-
-      for (RenderCommand* command : this->m_queues->postOpaque) {
-        this->device->state.SetTexture(0, this->Texture(command->texture));
-        this->DrawPrimitive(command);
-      }
+      SortByTexture(this->m_queues->postOpaque);
+      DrawTextureRuns(*this, this->m_queues->postOpaque);
     }
   } else {
     this->DrawBaseQueue();
@@ -614,6 +653,61 @@ void PluginRenderer::DrawGroundQueues() {
 
   this->device->state.SetRenderState(D3DRS_AMBIENT, 0);
   this->device->state.SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+}
+
+// Depth-ordered entries whose state is the queue's but for the texture and (unless `fixed`) a depth policy: adjacent
+// entries with the same texture and policy are one draw, never reordered. Quads go to the device's sprite path when
+// it batches sprites; everything else (and quads it declines) through QueueBatch.
+void PluginRenderer::DrawSpriteRuns(const std::vector<DepthPrimitive>& entries, bool alphaRef, bool fixed) {
+  auto* ext = device->extensions;
+  const bool drawCallbacks = ext && ext->HasDrawCallbacks();
+  const auto policy = [&](const RenderCommand& cmd) -> DWORD {
+    if (fixed) return 0;
+    return alphaRef ? (WritesDepth(cmd) ? 1 : 240) : WritesDepth(cmd);
+  };
+  const std::size_t size = entries.size();
+  for (std::size_t first = 0; first < size;) {
+    const DWORD value = policy(*entries[first].primitive);
+    if (!fixed) device->state.SetRenderState(alphaRef ? D3DRS_ALPHAREF : D3DRS_ZWRITEENABLE, value);
+    if (m_queues->batchSprites) {
+      UINT n = 0;
+      while (first + n < size && n < 128) {
+        const auto& cmd = *entries[first + n].primitive;
+        if (cmd.vertexCount != 4 || cmd.indices || cmd.primitiveType != D3DPT_TRIANGLESTRIP || policy(cmd) != value) break;
+        // Filters inspect the published frame on the drawing thread. Leave the selected command
+        // at the head of the next run so DrawPrimitive invokes the original callback chain.
+        if (drawCallbacks && ext->DrawWanted(&cmd)) break;
+        auto& quad = m_sprites[n];
+        quad.texture = Texture(cmd.texture);
+        if (!quad.texture) break;
+        static_assert(sizeof(quad.vertices) == 4 * sizeof(RenderVertex));
+        std::memcpy(quad.vertices, cmd.vertices, sizeof(quad.vertices));
+        ++n;
+      }
+      if (n >= 2 && device->DrawSprites(m_sprites, n)) {
+        ++g_stages.spriteBatches;
+        g_stages.sprites += n;
+        device->state.SetTexture(0, m_sprites[n - 1].texture);
+        first += n;
+        continue;
+      }
+    }
+    first = QueueBatch::DrawRun<RenderVertex>(
+      first, size, [&](std::size_t k) { return entries[k].primitive; },
+      [&](std::size_t head, std::size_t k) {
+        const RenderCommand& b = *entries[k].primitive;
+        return entries[head].primitive->texture == b.texture && policy(b) == value && !(drawCallbacks && ext->DrawWanted(&b));
+      },
+      [&](std::size_t k) {
+        RenderCommand* cmd = entries[k].primitive;
+        device->state.SetTexture(0, Texture(cmd->texture));
+        DrawPrimitive(cmd);
+      },
+      [&](std::size_t head, const QueueBatch::Batch<RenderVertex>& batch, unsigned commands) {
+        device->state.SetTexture(0, Texture(entries[head].primitive->texture));
+        DrawBatch(*device, batch, commands, false);
+      });
+  }
 }
 
 void PluginRenderer::DrawAlphaQueues() {
@@ -628,47 +722,33 @@ void PluginRenderer::DrawAlphaQueues() {
   this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
 
   if (this->m_queues->twoPass == 1) {
-    const auto drawAlphaTested = [this](const DepthPrimitive& entry) {
-      RenderCommand* command = entry.primitive;
-      this->device->state.SetRenderState(D3DRS_ALPHAREF, WritesDepth(*command) ? 1 : 240);
-      this->device->state.SetTexture(0, this->Texture(command->texture));
-      this->DrawPrimitive(command);
-    };
-
     this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 1);
     this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    std::for_each(this->m_queues->alphaTested.begin(), this->m_queues->alphaTested.end(), drawAlphaTested);
+    DrawSpriteRuns(m_queues->alphaTested, true);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-    std::for_each(this->m_queues->secondaryAlpha.begin(), this->m_queues->secondaryAlpha.end(), drawAlphaTested);
+    DrawSpriteRuns(m_queues->secondaryAlpha, true);
 
     this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
     this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_LESS);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    std::for_each(this->m_queues->alphaTested.begin(), this->m_queues->alphaTested.end(), drawAlphaTested);
+    DrawSpriteRuns(m_queues->alphaTested, true);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-    std::for_each(this->m_queues->secondaryAlpha.begin(), this->m_queues->secondaryAlpha.end(), drawAlphaTested);
+    DrawSpriteRuns(m_queues->secondaryAlpha, true);
 
     this->device->state.SetRenderState(D3DRS_ALPHAREF, 1);
     this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
     this->DrawDepthQueue(true, this->m_queues->alpha);
   } else {
-    const auto drawDepthWriting = [this](const DepthPrimitive& entry) {
-      RenderCommand* command = entry.primitive;
-      this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, WritesDepth(*command));
-      this->device->state.SetTexture(0, this->Texture(command->texture));
-      this->DrawPrimitive(command);
-    };
-
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    std::for_each(this->m_queues->alphaTested.begin(), this->m_queues->alphaTested.end(), drawDepthWriting);
+    DrawSpriteRuns(m_queues->alphaTested, false);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
     this->device->state.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-    std::for_each(this->m_queues->secondaryAlpha.begin(), this->m_queues->secondaryAlpha.end(), drawDepthWriting);
+    DrawSpriteRuns(m_queues->secondaryAlpha, false);
   }
 }

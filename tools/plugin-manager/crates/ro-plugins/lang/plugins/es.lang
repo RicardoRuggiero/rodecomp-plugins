@@ -708,17 +708,33 @@ RenderDocCapture.Frames.description=Fotogramas consecutivos por pulsación. Cada
 
 # RendererCore
 RendererCore.description=Añade los motores de renderizado activados a Ajustes > Gráficos > API gráfica. Si el motor seleccionado no puede iniciarse, el juego usa DirectX 9.
+RendererCore.FastGeometry.label=Acelerar el renderizado del mundo y los sprites
+RendererCore.FastGeometry.description=Guarda la geometría estática en la tarjeta gráfica y dibuja los sprites en grupos. Desactiva esta opción si los objetos o efectos se ven mal.
 
 # RendererDX12
 RendererDX12.description=Añade DirectX 12 a Ajustes > Gráficos > API gráfica. Si DirectX 12 no puede iniciarse, el juego usa DirectX 9.
+RendererDX12.PresentationRate.label=Frecuencia máxima de presentación
+RendererDX12.PresentationRate.description=0 presenta cada fotograma como siempre. Sin sincronización vertical, un valor positivo limita solo la presentación en pantalla, no el renderizado ni la entrada. Prueba la frecuencia de tu monitor. Los fotogramas adicionales consumen más energía.
 RendererDX12.RenderThread.label=Dibujar en un hilo aparte
 RendererDX12.RenderThread.description=Con DirectX 12, dibuja cada fotograma en un hilo aparte mientras el juego prepara el siguiente. Puede mejorar la fluidez en mapas concurridos, pero añade un fotograma de retraso. Desactivado por defecto.
 
 # RendererOpenGL
 RendererOpenGL.description=Añade OpenGL a Ajustes > Gráficos > API gráfica. Si OpenGL no puede iniciarse, el juego usa DirectX 9.
+RendererOpenGL.PresentationRate.label=Frecuencia máxima de presentación
+RendererOpenGL.PresentationRate.description=0 presenta cada fotograma como siempre. Sin sincronización vertical, un valor positivo limita solo la presentación en pantalla, no el renderizado ni la entrada. Prueba la frecuencia de tu monitor. Los fotogramas adicionales consumen más energía.
+RendererOpenGL.DirectPresent.label=Dibujar directamente en la ventana
+RendererOpenGL.DirectPresent.description=Si el fotograma empieza borrando la pantalla, evita una copia. Desactívalo si hay parpadeos o imágenes antiguas.
 
 # RendererVulkan
 RendererVulkan.description=Añade Vulkan a Ajustes > Gráficos > API gráfica. Si Vulkan no puede iniciarse, el juego usa DirectX 9.
+RendererVulkan.PresentationRate.label=Frecuencia máxima de presentación
+RendererVulkan.PresentationRate.description=0 presenta cada fotograma como siempre. Sin sincronización vertical, un valor positivo limita solo la presentación en pantalla, no el renderizado ni la entrada. Prueba la frecuencia de tu monitor. Los fotogramas adicionales consumen más energía.
+RendererVulkan.DirectPresent.label=Dibujar directamente en la ventana
+RendererVulkan.DirectPresent.description=Si el fotograma empieza borrando la pantalla, evita una copia. Desactívalo si hay parpadeos o imágenes antiguas.
+RendererVulkan.GpuCulling.label=Descartar objetos fuera de la vista en la GPU
+RendererVulkan.GpuCulling.description=La tarjeta gráfica comprueba la visibilidad de grupos grandes. Requiere la aceleración del mundo y los sprites. Desactívalo si desaparecen objetos.
+RendererVulkan.PipelineCache.label=Conservar sombreadores compilados
+RendererVulkan.PipelineCache.description=Guarda los estados de renderizado en RendererVulkan.pipelines para reducir las pausas en sesiones posteriores.
 
 # RenderLayer
 RenderLayer.description=Plugin base: permite que los plugins de efectos gráficos funcionen igual en todos los renderizadores. No dibuja nada por sí mismo.
@@ -1353,6 +1369,9 @@ WebServices.MerchantStoreLoadPath.description=Ruta en el servicio web desde dond
 WebServices.DefaultBrowser.label=Abrir páginas en tu navegador
 WebServices.DefaultBrowser.description=Las páginas web que abre el juego (/web, tienda de cash y enlaces de NPC) se abren en tu navegador predeterminado en lugar de en la ventana de navegador propia del juego.
 
+# ActorInstances
+ActorInstances.description=Recuerda el aspecto y el orden de las prendas en zonas concurridas. Reutiliza las capas de cada personaje y solo actualiza lo que cambia.
+
 # ActorLookup
 ActorLookup.description=Mantiene el juego rápido en multitudes: encontrar un personaje o monstruo por su id ya no recorre a todos los que te rodean, y averiguar qué sprite muestra un personaje (montura, disfraz) requiere una sola comprobación en lugar de muchas. El juego hace ambas cosas para todos los que te rodean en cada fotograma. Nada cambia en pantalla.
 ActorLookup.Verify.label=Comprobar contra el juego (diagnóstico)
@@ -1364,10 +1383,13 @@ ActorPickPool.Verify.label=Comprobar contra el juego (diagnóstico)
 ActorPickPool.Verify.description=También ejecuta el código propio del juego para cada zona en la que se puede hacer clic y escribe en RoPluginHost.log, cada segundo, cuántas se compararon y cuántas difirieron. Solo para pruebas: hace el juego más lento.
 
 # BatchedCastingCircles
-BatchedCastingCircles.description=Mantiene el juego fluido cuando muchos monstruos o jugadores lanzan habilidades a la vez: los círculos de lanzamiento y los anillos de teletransporte se dibujan de una vez cada uno en lugar de triángulo por triángulo. Se ven exactamente igual.
+BatchedCastingCircles.description=Dibuja los círculos de habilidades y teletransporte juntos en lugar de triángulo a triángulo. Omite las partes que no se ven y reutiliza los círculos sin cambios.
+
+# BenchmarkScene
+BenchmarkScene.description=Mantiene la cámara y la interfaz constantes en las pruebas automáticas. No afecta al juego normal.
 
 # EffectParticlePool
-EffectParticlePool.description=Mantiene el juego fluido cuando muchas habilidades empiezan a la vez (una multitud de monstruos lanzando a la vez): la memoria de las partículas de efectos de habilidad se conserva y se reutiliza en lugar de devolverla a Windows y pedirla de nuevo para cada una. Nada cambia en pantalla.
+EffectParticlePool.description=Reutiliza la memoria de efectos y partículas para evitar pausas al lanzar muchas habilidades a la vez. No cambia la imagen.
 
 # FastObsoleteCheck
 FastObsoleteCheck.description=Inicia el juego varios segundos más rápido: la comprobación de imágenes de minimapa obsoletas en data.grf, hecha antes de que aparezca la ventana, solo revisa las imágenes de minimapa del archivo en lugar de todos los archivos. Se eliminan los mismos archivos.
@@ -1395,6 +1417,15 @@ OptimizeSwitch.description=Escribe /optimize en el chat para activar o desactiva
 # PacketPacing
 PacketPacing.description=Mantiene el juego fluido cuando aparece una multitud de golpe: una ráfaga de mensajes del servidor se procesa a lo largo de unos pocos fotogramas en lugar de congelar el juego durante un fotograma largo. No se omite ni se reordena nada, y los cambios de mapa cargan como antes.
 
+# ParticleRenderer
+ParticleRenderer.description=Reduce el coste de los efectos omitiendo partículas invisibles y permite agrupar destellos. Mantiene la duración de las habilidades.
+ParticleRenderer.CullOffscreen.label=Omitir efectos fuera de pantalla
+ParticleRenderer.CullOffscreen.description=Omite las partículas que no cubren ningún píxel. Activado de forma predeterminada.
+ParticleRenderer.GroupAdditive.label=Agrupar destellos por imagen
+ParticleRenderer.GroupAdditive.description=Agrupa los destellos en lugar de ordenarlos por distancia. Puede haber pequeñas diferencias de brillo por redondeo. Desactivado de forma predeterminada.
+ParticleRenderer.ParticleDensity.label=Densidad de partículas (%)
+ParticleRenderer.ParticleDensity.description=Reduce la cantidad de chispas, humo y pétalos sin cambiar la duración. 100 dibuja todas las partículas.
+
 # PerfMonitor
 PerfMonitor.description=Mide el rendimiento del juego mientras juegas: fotogramas por segundo, en qué gasta el tiempo cada fotograma, un gráfico de llamas del código del juego, sus hilos y la latencia de la conexión. Abre la página que ofrece en un navegador de este equipo, o conecta una herramienta de IA. No se envía nada a ningún otro sitio.
 PerfMonitor.Port.label=Puerto local
@@ -1415,6 +1446,46 @@ ProcessPriority.InactivePriority.Idle.label=Inactiva
 ProcessPriority.InactivePriority.Idle.description=El juego se ralentiza mucho mientras otra ventana está delante, como hace siempre.
 ProcessPriority.InactivePriority.Normal.label=Normal
 ProcessPriority.InactivePriority.Normal.description=El juego sigue funcionando con normalidad detrás de otras ventanas (útil con varios clientes abiertos).
+ProcessPriority.PerformanceCores.label=Núcleos de rendimiento (experimental)
+ProcessPriority.PerformanceCores.description=En procesadores híbridos, pide a Windows que prefiera los núcleos de rendimiento sin excluir los demás. Requiere Windows 10 o posterior.
+ProcessPriority.PerformanceCores.Off.label=Desactivado
+ProcessPriority.PerformanceCores.Off.description=Windows elige los núcleos como de costumbre.
+ProcessPriority.PerformanceCores.Game.label=Todo el juego
+ProcessPriority.PerformanceCores.Game.description=Todos los hilos prefieren los núcleos de rendimiento.
+ProcessPriority.PerformanceCores.MainThread.label=Hilo principal
+ProcessPriority.PerformanceCores.MainThread.description=Solo el hilo principal prefiere los núcleos de rendimiento.
+ProcessPriority.PowerThrottling.label=Ahorro de energía (experimental)
+ProcessPriority.PowerThrottling.description=Permite que Windows ralentice el juego para ahorrar energía. Requiere Windows 10 1709 o posterior.
+ProcessPriority.PowerThrottling.Default.label=Windows decide
+ProcessPriority.PowerThrottling.Default.description=Comportamiento habitual.
+ProcessPriority.PowerThrottling.Never.label=Nunca
+ProcessPriority.PowerThrottling.Never.description=Windows mantiene el rendimiento del juego incluso en segundo plano.
+ProcessPriority.TimerResolution.label=Resolución del temporizador (experimental)
+ProcessPriority.TimerResolution.description=Una mayor precisión mejora la respuesta al limitar los fotogramas, pero consume algo más de energía.
+ProcessPriority.TimerResolution.Default.label=Predeterminada
+ProcessPriority.TimerResolution.Default.description=Usa los ajustes del juego y de Windows.
+ProcessPriority.TimerResolution.1ms.label=1 ms
+ProcessPriority.TimerResolution.1ms.description=Solicita una resolución de 1 ms mientras se ejecuta el juego.
+
+# ResourcePrefetch
+ResourcePrefetch.description=Lee y descomprime el siguiente mapa y sus recursos recientes en segundo plano. Si un archivo no está listo a tiempo, el juego lo lee normalmente.
+ResourcePrefetch.MemoryMB.label=Memoria para lectura anticipada (MB)
+ResourcePrefetch.MemoryMB.description=Límite de memoria para archivos precargados sin usar. El juego lee los demás cuando los necesita.
+ResourcePrefetch.Threads.label=Lectores en segundo plano
+ResourcePrefetch.Threads.description=Número de archivos que se leen y descomprimen a la vez.
+ResourcePrefetch.KeepSeconds.label=Conservar archivos sin usar (segundos)
+ResourcePrefetch.KeepSeconds.description=Libera la memoria de archivos precargados que no se hayan solicitado en este plazo.
+ResourcePrefetch.MapFiles.label=Precargar el siguiente mapa
+ResourcePrefetch.MapFiles.description=Lee el suelo, el terreno, los modelos y sus texturas en segundo plano al cambiar de mapa.
+ResourcePrefetch.Remember.label=Recordar monstruos y habilidades por mapa
+ResourcePrefetch.Remember.description=Guarda en ResourcePrefetch.journal una lista de imágenes, paletas, efectos y sonidos de cada mapa para precargarlos al volver.
+
+# SimulationClock
+SimulationClock.description=Reduce las actualizaciones adicionales del mundo entre ciclos del juego sin ralentizar la cámara, la entrada ni el renderizado. Desactivado de forma predeterminada.
+SimulationClock.WorldRate.label=Frecuencia de actualización de personajes entre ciclos (por segundo)
+SimulationClock.WorldRate.description=0 actualiza el mundo en cada fotograma como de costumbre. Prueba primero la frecuencia de tu monitor. Los valores bajos pueden restar fluidez a los movimientos y fundidos. El juego sigue procesando todos los ciclos de simulación.
+SimulationClock.ReuseWorldFrames.label=Reutilizar geometría sin cambios
+SimulationClock.ReuseWorldFrames.description=Con una frecuencia superior a 0, dibuja escenas sin cambios usando la geometría guardada entre actualizaciones. Las ventanas y el cursor se actualizan en cada fotograma. Algunos efectos impiden la reutilización. Desactivado de forma predeterminada.
 
 # SleepDelays
 SleepDelays.description=Cambia los retrasos Sleep(0) y Sleep(1) del cliente: la cesión en sus rutas de carga/entrada y la pausa por fotograma del bucle del juego.
@@ -1430,6 +1501,19 @@ TerrainPickCache.description=Busca la celda del mapa bajo el ratón una sola vez
 TextWidthCache.description=Recuerda el ancho y el alto de cada texto de la interfaz, en lugar de volver a pedírselo a Windows cada vez que se mide. El nombre sobre el personaje bajo el ratón se mide en cada fotograma, y una multitud de monstruos hablando a la vez mide cientos de líneas en un fotograma; el texto se ve exactamente igual.
 TextWidthCache.Verify.label=Comprobar contra el juego (diagnóstico)
 TextWidthCache.Verify.description=También vuelve a medir cada texto recordado a la manera del juego y escribe en RoPluginHost.log, cada segundo, cuántos tamaños se compararon y cuántos difirieron. Solo para pruebas: hace el juego más lento.
+TextWidthCache.LayoutCache.label=Recordar tamaños de texto en ventanas
+TextWidthCache.LayoutCache.description=Guarda las medidas de textos centrados, alineados a la derecha, de colores o multilingües para no volver a pedirlas a Windows.
+TextWidthCache.TextRaster.label=Recordar texto dibujado
+TextWidthCache.TextRaster.description=Guarda letras y las reutiliza en texto, contornos y sombras si el resultado coincide exactamente con Windows. Windows sigue dibujando el texto suavizado o complejo. Desactivado de forma predeterminada.
+TextWidthCache.RasterMemoryMB.label=Memoria para el texto dibujado (MB)
+TextWidthCache.RasterMemoryMB.description=Memoria para textos guardados. Se eliminan primero los menos recientes. Solo se usa al recordar texto dibujado.
+
+# UiDrawCache
+UiDrawCache.description=Solo envía a la tarjeta gráfica las ventanas que cambian. En ventanas grandes, solo envía las partes modificadas. El aspecto del texto y de las ventanas no cambia.
+UiDrawCache.UploadMemoryMB.label=Memoria para copias de ventanas (MB)
+UiDrawCache.UploadMemoryMB.description=Memoria para guardar la última imagen de cada ventana. Las que no quepan se envían como antes.
+UiDrawCache.Verify.label=Comparar con el juego (diagnóstico)
+UiDrawCache.Verify.description=Envía todas las ventanas y anota cada segundo en RoPluginHost.log cuántos envíos se habrían evitado. Solo para pruebas.
 
 # VSync
 VSync.description=Activa o desactiva la sincronización vertical con DirectX 7, DirectX 9, DirectX 12, OpenGL y Vulkan si el controlador lo permite.
@@ -1452,7 +1536,7 @@ DebugTools.ResourceLog.description=Cada archivo que carga el juego se anota en r
 DebugTools.PacketErrors.label=Avisar de paquetes desconocidos
 DebugTools.PacketErrors.description=Una línea de chat indica cada número de paquete que envía el servidor y que el cliente no conoce, una vez por número.
 DebugTools.Fps.label=Contador de FPS
-DebugTools.Fps.description=Una vez por segundo, la ventana de chat muestra cuántos fotogramas ha dibujado el juego.
+DebugTools.Fps.description=Muestra en la esquina inferior derecha los fotogramas que la GPU completa por segundo, incluso con la interfaz oculta. Requiere DirectX 12, Vulkan u OpenGL.
 
 # ExtraDlls
 ExtraDlls.description=Carga en el juego las DLL adicionales que elijas cuando arranca.

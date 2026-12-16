@@ -56,7 +56,7 @@ _lua_setfield f74d3712916e63d4
 _lua_toboolean c4109eccbafb6c84
 _lua_tolstring f73b14ff9a8775aa
 _uncompress 2dd6ef54b2d11eeb
-# source b94757ef121200b0
+# source a271ffb270eb60fd
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0V?$allocator@D@std@@$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_One_then_variadic_args_t@1@$$QAV?$allocator@D@1@@Z 489ac091883789ae
 @ ??$?HDU?$char_traits@D@std@@V?$allocator@D@1@@std@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@0@$$QAV10@QBD@Z 5f803b84bfeb94a0
@@ -278,7 +278,7 @@ _uncompress 2dd6ef54b2d11eeb
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init 5cb8e21db53c98a6
+@ _RoPlugin_Init c88ef96bb5794efb
 @ ___local_stdio_printf_options a431d737766799e3
 @ _snprintf bd99a23f286c7c7d
 @ _vsnprintf 20570089cdf569ff
@@ -292,6 +292,7 @@ _uncompress 2dd6ef54b2d11eeb
 @ static:??$Hook@P8EffectLists@@AEX_N@ZP8EffectListsHook@?A@@AEX0@Z@ro@@YA_NPBURoHostApi@@P8EffectLists@@AEX_N@ZP8EffectListsHook@?A@@AEX1@ZAAP82@AEX1@ZPBD@Z bf1e15ab2fb76d08
 @ static:??$Hook@P8UICaptchaPreviewWnd@@AEXPBXH@ZP8CaptchaPreviewHook@?A@@AEX0H@Z@ro@@YA_NPBURoHostApi@@P8UICaptchaPreviewWnd@@AEXPBXH@ZP8CaptchaPreviewHook@?A@@AEX1H@ZAAP82@AEX1H@ZPBD@Z bf1e15ab2fb76d08
 @ static:??$Hook@P8UIMacroDetectorWnd@@AEXPBXH@ZP8MacroDetectorHook@?A@@AEX0H@Z@ro@@YA_NPBURoHostApi@@P8UIMacroDetectorWnd@@AEXPBXH@ZP8MacroDetectorHook@?A@@AEX1H@ZAAP82@AEX1H@ZPBD@Z bf1e15ab2fb76d08
+@ static:??R<lambda_1>@?1??UncompressDetour@?A@@YAHPAEPAKPBEK@Z@QBE@XZ 7ab99128d62edd3f
 @ static:??__Eg_bound@?A@@YAXXZ ec61d4c9c9663221
 @ static:?AddImageDataDetour@CaptchaPreviewHook@?A@@QAEXPBXH@Z eb4fd5c7de89bcc5
 @ static:?AddImageDataDetour@MacroDetectorHook@?A@@QAEXPBXH@Z 890bb3998d5c1070
@@ -308,7 +309,7 @@ _uncompress 2dd6ef54b2d11eeb
 @ static:?PlayAnimationDetour@GrannyHook@?A@@QAEPAUgranny_control@@IPAUgranny_model_instance@@PAU3@H@Z 82601bb3ac55f814
 @ static:?SetItemInfoDetour@ItemInfoHook@?A@@QBEXAAV?$map@HVITEM_DESC@@U?$less@H@std@@V?$allocator@U?$pair@$$CBHVITEM_DESC@@@std@@@3@@std@@@Z 1a030c6c4e3f6077
 @ static:?ShowErrorDialogDetour@?A@@YAHPBDI@Z cffdce8531e8c048
-@ static:?UncompressDetour@?A@@YAHPAEPAKPBEK@Z b11ca18f4e7e571b
+@ static:?UncompressDetour@?A@@YAHPAEPAKPBEK@Z 2e21c662b8297741
 @ static:?UsableState@?A@@YA_NPBVCGameActor@@@Z 00b09ded2c31d9fd
 @ static:__catch$??$_Resize_reallocate@PBD@?$vector@PBDV?$allocator@PBD@std@@@std@@AAEXIABQBD@Z$0 01f6162c6aab3579
 @ static:__ehhandler$??$?HDU?$char_traits@D@std@@V?$allocator@D@1@@std@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@0@$$QAV10@QBD@Z 32bae3fe61cd8606
@@ -332,6 +333,7 @@ _uncompress 2dd6ef54b2d11eeb
 @ static:__ehhandler$?LoadItemInfo@?A@@YA_NABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z d540fd2351652702
 @ static:__ehhandler$?LoadLocalDetour@CheckAttendanceHook@?A@@QAE_NV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 2c9ee42fc1f96f07
 @ static:__ehhandler$?LoadMapEffectScriptDetour@EffectListsHook@?A@@QAEX_N@Z 7f24a356a8bf1f4f
+@ static:__ehhandler$?UncompressDetour@?A@@YAHPAEPAKPBEK@Z 57078082b42fac92
 @ static:__ehhandler$?_Take_contents@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AAEXAAV12@@Z 181c3af07ec6dfac
 @ static:__ehhandler$?_Tidy_deallocate@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AAEXXZ 2a69b55f23d4da86
 @ static:__ehhandler$?_Tidy_init@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AAEXXZ 181c3af07ec6dfac
@@ -369,6 +371,7 @@ _uncompress 2dd6ef54b2d11eeb
 @ static:__unwindfunclet$?LoadMapEffectScriptDetour@EffectListsHook@?A@@QAEX_N@Z$7 7f24a356a8bf1f4f
 @ static:__unwindfunclet$?LoadMapEffectScriptDetour@EffectListsHook@?A@@QAEX_N@Z$8 7f24a356a8bf1f4f
 @ static:__unwindfunclet$?LoadMapEffectScriptDetour@EffectListsHook@?A@@QAEX_N@Z$9 7f24a356a8bf1f4f
+@ static:__unwindfunclet$?UncompressDetour@?A@@YAHPAEPAKPBEK@Z$0 57078082b42fac92
 @ static:__unwindfunclet$?conv_error_category@jsoncons@@YAABVerror_category@std@@XZ$0 7c89924b3103d654
 @ static:__unwindfunclet$?message@conv_error_category_impl@detail@jsoncons@@UBE?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@H@Z$0 32bae3fe61cd8606
 @ static:_memcpy_s 7a1102e236a716ef

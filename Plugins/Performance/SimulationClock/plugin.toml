@@ -1,0 +1,22 @@
+name = "SimulationClock"
+category = "Performance"
+version = "1.1.1"
+description = "Reduce extra world updates between game ticks while keeping the camera, input and rendering at full speed. Off by default."
+
+[dependencies]
+ActorLookup = "^1.5.1"
+OptimizeSwitch = "^2.0.0"
+
+[settings.WorldRate]
+type = "int"
+label = "Character refresh rate between updates (per second)"
+description = "0 updates the world every frame as usual. Try your monitor's refresh rate first. Lower rates can make movement and fades less smooth. The game still processes every simulation tick."
+default = 0
+min = 0
+max = 1000
+
+[settings.ReuseWorldFrames]
+type = "bool"
+label = "Reuse unchanged world geometry"
+description = "With a refresh rate above 0, redraws an unchanged scene from saved geometry between updates. Windows and the cursor still update every frame. Some visual effects prevent reuse. Off by default."
+default = false

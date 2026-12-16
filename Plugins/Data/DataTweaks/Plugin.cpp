@@ -361,19 +361,17 @@ namespace {
 namespace {
   using Uncompress = int(__cdecl*)(unsigned char*, unsigned long*, const unsigned char*, unsigned long);
   Uncompress g_uncompress;
-  Uncompress g_cpsUncompress;
   const RoHostApi* g_host;
-  bool g_cpsTried;
 
   int __cdecl UncompressDetour(unsigned char* destination, unsigned long* length, const unsigned char* source, unsigned long sourceLength) {
-    if (!g_cpsTried) {
-      g_cpsTried = true;
+    // Concurrent archive readers must agree on the decoder, even on the first load.
+    static const Uncompress decoder = [] {
       const HMODULE cps = LoadLibraryA("cps.dll");
-      g_cpsUncompress = cps != nullptr ? reinterpret_cast<Uncompress>(GetProcAddress(cps, "uncompress")) : nullptr;
-      g_host->Log(g_cpsUncompress != nullptr ? "%s: using cps.dll uncompress" : "%s: cps.dll or its uncompress missing, keeping zlib",
-                  kName);
-    }
-    return (g_cpsUncompress != nullptr ? g_cpsUncompress : g_uncompress)(destination, length, source, sourceLength);
+      const auto fn = cps ? reinterpret_cast<Uncompress>(GetProcAddress(cps, "uncompress")) : nullptr;
+      g_host->Log(fn ? "%s: using cps.dll uncompress" : "%s: cps.dll or its uncompress missing, keeping zlib", kName);
+      return fn ? fn : g_uncompress;
+    }();
+    return decoder(destination, length, source, sourceLength);
   }
 }
 

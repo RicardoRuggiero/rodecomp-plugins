@@ -1,4 +1,6 @@
 #include "Texture.h"
+#include "RendererCoreApi.h"
+#include "FrameStats.h"
 
 #include "Render/Renderer.h"
 #include "Render/Primitives/TextureQuad.h"
@@ -191,6 +193,8 @@ PluginTexture::~PluginTexture() {
 
 void PluginTexture::Release() {
   if (this->m_gpu) {
+    InvalidateWorldResources();
+    if (!m_device->native) TextureRetired(m_textureWidth, m_textureHeight);
     this->m_device->RetireTexture(this, this->m_gpu);
     this->m_gpu = nullptr;
   }
@@ -245,6 +249,7 @@ bool PluginTexture::Create(int width, int height, int format) {
   this->m_pixels.assign(static_cast<std::size_t>(this->m_pitch) * this->m_textureHeight, 0);
 
   this->m_gpu = this->m_device->AllocateTexture(this->m_textureWidth, this->m_textureHeight, this->m_renderTarget);
+  if (m_gpu && !m_device->native) TextureCreated(m_textureWidth, m_textureHeight);
   if (!this->m_gpu) {
     this->Release();
     return false;
@@ -267,6 +272,7 @@ bool PluginTexture::CreateRenderTarget(int width, int height) {
   this->m_textureWidth = this->m_width = width;
   this->m_textureHeight = this->m_height = height;
   this->m_gpu = this->m_device->AllocateTexture(width, height, true);
+  if (m_gpu && !m_device->native) TextureCreated(width, height);
   if (!this->m_gpu) {
     this->Release();
     return false;

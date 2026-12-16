@@ -38,6 +38,8 @@ extern "C" RENDERERDX12_API bool RendererDX12_AddDrawCallback(RendererDX12DrawCa
 // filter accepts costs nothing.
 extern "C" RENDERERDX12_API bool RendererDX12_AddFilteredDrawCallback(RendererDX12DrawCallback callback, RendererDX12DrawFilter filter, void* user);
 extern "C" RENDERERDX12_API void RendererDX12_RemoveDrawCallback(RendererDX12DrawCallback callback, void* user);
+extern "C" RENDERERDX12_API bool RendererDX12_SetWorldFilter(RendererDX12DrawCallback callback, void* user, RendererDX12WorldFilter filter);
+extern "C" RENDERERDX12_API bool RendererDX12_CanCacheWorld(bool ground, CTexture* const* textures, unsigned count);
 extern "C" RENDERERDX12_API bool RendererDX12_AddStageCallback(RendererDX12StageCallback callback, void* user);
 extern "C" RENDERERDX12_API void RendererDX12_RemoveStageCallback(RendererDX12StageCallback callback, void* user);
 extern "C" RENDERERDX12_API bool RendererDX12_TextureSrv(const void* texture, D3D12_CPU_DESCRIPTOR_HANDLE* srv);
@@ -60,7 +62,7 @@ extern "C" RENDERERDX12_API bool RendererDX12_RenderThread();
 // environment; false without (nothing is counted then). Also logged every 5 seconds.
 struct RendererDX12Stats {
   float frames;           // frames in the window (per second)
-  float draws;            // DrawInstanced + DrawIndexedInstanced
+  float draws;            // DrawInstanced + DrawIndexedInstanced + ExecuteIndirect submissions
   float pipelines;        // SetPipelineState
   float rootBinds;        // SetDescriptorHeaps + SetGraphicsRootSignature
   float tables;           // SetGraphicsRootDescriptorTable
@@ -78,6 +80,37 @@ struct RendererDX12Stats {
   float sortMs;           // (2.1.1) time sorting them
 };
 extern "C" RENDERERDX12_API bool RendererDX12_GetStats(RendererDX12Stats* out);
+// (4.2.0) Frame pacing as the queue saw it over the last full second, always counted (no environment needed).
+// Versioned: set `size` to sizeof the struct you compiled; RendererDX12 writes at most that many bytes, then sets
+// `size` to the bytes it wrote and `version` to its layout (fields are only ever appended). False before the first
+// full second or without a device.
+enum : unsigned {
+  RendererDX12TelemetryOffscreen = 1,     // RENDERERDX12_OFFSCREEN=1: frames are rendered and fenced, never presented
+  RendererDX12TelemetryUncapped = 2,      // Present with sync interval 0
+  RendererDX12TelemetryTearing = 4,       // ... and DXGI_PRESENT_ALLOW_TEARING
+  RendererDX12TelemetryEarlySubmit = 8,   // each closed list executed at once
+  RendererDX12TelemetryRenderThread = 16, // callbacks run on the render thread
+};
+struct RendererDX12Telemetry {
+  unsigned size;            // in: the caller's sizeof; out: bytes written
+  unsigned version;         // 1
+  unsigned flags;           // RendererDX12Telemetry*
+  float seconds;            // the window's length
+  float submittedFps;       // frames handed to the queue (Present)
+  float completedFps;       // of those, frames whose signalled fence the GPU reached in the window
+  float presentedFps;       // successful swap chain Presents (0 offscreen)
+  float displayedFps;       // reserved: scanout is not observable from accepted Presents, zero when unavailable
+  float presentCpuMs;       // CPU time inside each swap chain Present
+  float fenceWaitMs;        // per frame: the recording thread blocked on the GPU fence
+  float signalsPerFrame;    // fence signals (queue submissions)
+  float executesPerFrame;   // ExecuteCommandLists calls
+  float barrierCallsPerFrame;  // ResourceBarrier calls replaying the game's lists (consecutive transitions batched)
+  float transitionsPerFrame;   // transitions in those calls
+  unsigned long long submittedFence;  // the last fence value signalled on the queue
+  unsigned long long completedFence;  // the GPU's completed value (never past submittedFence)
+  unsigned framesInFlight;  // frames submitted the GPU has not finished
+};
+extern "C" RENDERERDX12_API bool RendererDX12_GetTelemetry(RendererDX12Telemetry* out);
 // (1.7.0) A GPU timestamp named `point` in the frame being recorded (RENDERERDX12_GPUTIME=1); nothing otherwise.
 extern "C" RENDERERDX12_API void RendererDX12_MarkGpu(const char* point);
 
@@ -100,6 +133,7 @@ void RunWorldCallbacksDX12(const RendererDX12WorldContext& context);
 bool HasStageCallbacksDX12();
 void RunStageCallbacksDX12(const RendererDX12WorldContext& context, unsigned stage);
 bool HasDrawCallbacksDX12();
+bool PassNeededDX12(unsigned sequence, unsigned stage);
 // False when every draw callback has a filter and none wants this command: the callbacks are then not run.
 bool DrawWantedDX12(const void* command);
 bool RunDrawCallbacksDX12(const RendererDX12WorldContext& context, const RendererDX12Draw& draw);

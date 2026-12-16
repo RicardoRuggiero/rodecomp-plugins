@@ -32,6 +32,27 @@ DirectX 9. Check `RoPluginHost.log` for the API that actually started.
 `LiveResolution` and `VSync` work with all three plugin renderers. The separate render thread and
 DirectX 12 command-list effects require DirectX 12. For the effects below, select DirectX 9 or 12.
 
+### Comparing rendering performance
+
+Enable **Accelerate world and sprite rendering** in `RendererCore` to try GPU geometry caching and sprite
+batching. Restart the client. The optimization is off by default. Some visual plugins need individual draw
+commands, and some scenes have no eligible geometry. Check the **Renderer** card on `PerfMonitor`'s page
+(default `http://127.0.0.1:27190/`) for how many meshes and sprites actually take the accelerated path.
+For DirectX 12 GPU timings, set `RENDERERDX12_GPUTIME=1` before launching.
+
+To compare, keep the same map, camera, resolution, HUD and effects. Set `VSync` off and `SleepDelays`' game
+loop delay to zero in **both** runs, let the map settle, and record a sample with the setting off and on:
+
+```sh
+python scripts/renderer_benchmark.py quiet-town --windows 5 > quiet-town.jsonl
+```
+
+The label describes the scene you set up; it doesn't move your character. Repeat with a rotating camera,
+crowds, spell effects and an open inventory. Each JSON line includes the game update rate and the renderer's
+latest one-second sample. Renderer windows and update windows are independent. Present requests can be queued
+by a driver; they do not measure displayed frames. The 1% and 0.1% low update rates are reciprocals of the
+99th and 99.9th percentile update durations. For 15,000 updates per second the average budget is 66.7 µs.
+
 ## Graphics effects
 
 On DirectX 9 and 12, `GraphicsCore` shares the rendering hooks and the `/graphics` panel. It does not

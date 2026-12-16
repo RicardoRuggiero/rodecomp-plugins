@@ -1,4 +1,5 @@
 #include "RenderDevice.h"
+#include "FrameStats.h"
 
 #include <algorithm>
 #include <cstring>
@@ -196,6 +197,31 @@ void RenderDevice::Draw(D3DPRIMITIVETYPE type, UINT primitiveCount, const void* 
     count = std::min(count, indexCount);
   }
 
+  const DerivedState& derived = Pipeline(lightmapped);
+  const auto key = derived.key | (topologyType << keyTopologyShift);
+  CountDraw(vertexCount, topologyType ? 0 : (topology == D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP ? count - 2 : count / 3));
+  SubmitDraw(topology, count, vertices, vertexCount, stride, indices, key, derived.constants);
+}
+
+// DrawQueues holds the device lock for these scene-only fast paths.
+void RenderDevice::DrawWorld(const WorldDraw& draw, GpuResource* texture, GpuResource* lightmap) {
+  if (m_lost) return;
+  const auto& derived = Pipeline(draw.lightmapped);
+  auto key = derived.key;
+  if (draw.cull) key = (key & ~(3u << keyCullShift)) | (std::uint32_t(draw.cull) << keyCullShift);
+  CountDraw(draw.mesh.count, draw.mesh.count / 3);
+  fast->World(draw, key, derived.constants, texture, lightmap);
+}
+
+bool RenderDevice::DrawSprites(const SpriteQuad* quads, UINT count) {
+  if (m_lost || Target() || state.textureStage[1][D3DTSS_COLOROP] != D3DTOP_DISABLE) return false;
+  const auto& derived = Pipeline(false);
+  if (!fast->Sprites(quads, count, derived.key, derived.constants)) return false;
+  CountDraw(count * 4, count * 2);
+  return true;
+}
+
+const RenderDevice::DerivedState& RenderDevice::Pipeline(bool lightmapped) {
   GpuResource* output = Target();
   const bool textureTarget = output != nullptr;
   const GpuResource scene{width, height};
@@ -210,8 +236,7 @@ void RenderDevice::Draw(D3DPRIMITIVETYPE type, UINT primitiveCount, const void* 
     derived.lightmapped = lightmapped;
     DeriveState(derived, target, textureTarget, lightmapped);
   }
-  const auto key = derived.key | (topologyType << keyTopologyShift);
-  SubmitDraw(topology, count, vertices, vertexCount, stride, indices, key, derived.constants);
+  return derived;
 }
 
 void RenderDevice::DeriveState(DerivedState& derived, const GpuResource& target, bool textureTarget, bool lightmapped) {
@@ -263,7 +288,10 @@ namespace {
       width = w;
       height = h;
       m_uncapped = uncapped;
-      return native->Initialize(handle, w, h, display, uncapped);
+      native->fastEnabled = fastEnabled;
+      const HRESULT result = native->Initialize(handle, w, h, display, uncapped);
+      if (SUCCEEDED(result)) fast = native->fast;
+      return result;
     }
     HRESULT Resize(UINT w, UINT h) override {
       auto lock = HoldLock();
@@ -301,18 +329,24 @@ namespace {
       auto texture = std::make_unique<GpuResource>();
       texture->width = w;
       texture->height = h;
-      return native->CreateTexture(*texture, target) ? texture.release() : nullptr;
+      if (!native->CreateTexture(*texture, target)) return nullptr;
+      TextureCreated(w, h);
+      return texture.release();
     }
     void RetireTexture(const void*, GpuResource* texture) override {
       auto lock = HoldLock();
       if (texture == m_target) m_target = nullptr;
       for (auto& bound : state.textures) if (bound == texture) bound = nullptr;
+      TextureRetired(texture->width, texture->height);
       native->ReleaseTexture(*texture);
       delete texture;
     }
     void UploadTexture(GpuResource& texture, const std::uint32_t* pixels, UINT pitch, UINT x, UINT y, UINT w, UINT h) override {
       auto lock = HoldLock();
-      if (w && h) native->UploadTexture(texture, pixels, pitch, x, y, w, h);
+      if (w && h) {
+        CountUpload(w, h);
+        native->UploadTexture(texture, pixels, pitch, x, y, w, h);
+      }
     }
     std::vector<std::uint32_t> ReadScene() override {
       auto lock = HoldLock();

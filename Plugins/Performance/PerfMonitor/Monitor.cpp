@@ -1,5 +1,6 @@
 #include "Monitor.h"
 
+#include "Renderer.h"
 #include "Trigger.h"
 #include "WindowStats.h"
 
@@ -473,6 +474,15 @@ namespace perf {
         second.p50 = times[times.size() / 2];
         second.p99 = times[std::min(times.size() - 1, times.size() * 99 / 100)];
         second.worst = times.back();
+        second.low1 = second.p99 > 0 ? 1000.0f / second.p99 : 0.0f;
+      }
+      const RendererSecond renderer = Renderer();
+      second.submitted = second.presented = second.queueMs = second.presentMs = -1.0f;
+      if (renderer.core) {
+        second.submitted = static_cast<float>(renderer.frame.frames / renderer.frame.seconds);
+        second.presented = static_cast<float>(renderer.frame.presents / renderer.frame.seconds);
+        second.queueMs = static_cast<float>(renderer.frame.queueUs / 1000.0);
+        second.presentMs = static_cast<float>(renderer.frame.presentUs / 1000.0);
       }
       second.cpu = g_process.cpu;
       second.privateMb = g_process.privateMb;
@@ -528,6 +538,7 @@ namespace perf {
           Calibrate();
           RefreshCode();
           PollProcess(PollThreads(now - lastSecond));
+          PollRenderer();
           CloseSecond(now, now - lastSecond);
           SnapshotWindows(now);
           g_achieved.store(static_cast<int>(samplesThisSecond / (Microseconds(now - lastSecond) / 1e6) + 0.5), std::memory_order_relaxed);

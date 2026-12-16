@@ -18,6 +18,7 @@
 #include "RendererCoreApi.h"
 
 #include "OptimizeSwitchApi.h"
+#include "FrameStats.h"
 
 #include <algorithm>
 #include <bit>
@@ -41,7 +42,14 @@ namespace {
   };
 
   UINT PrimitiveCount(D3DPRIMITIVETYPE type, UINT count) {
-    return count / (type == D3DPT_TRIANGLELIST ? 3 : 2);
+    switch (type) {
+      case D3DPT_POINTLIST: return count;
+      case D3DPT_LINELIST: return count / 2;
+      case D3DPT_LINESTRIP: return count ? count - 1 : 0;
+      case D3DPT_TRIANGLESTRIP:
+      case D3DPT_TRIANGLEFAN: return count > 2 ? count - 2 : 0;
+      default: return count / 3;
+    }
   }
 
   // 24-bit bottom-up BMP of rows x rectangle, as D3DXSaveSurfaceToFile(D3DXIFF_BMP).
@@ -132,12 +140,32 @@ namespace {
   }
 }
 
+namespace {
+  volatile LONG gpuFps = -1;
+}
+
+void RendererCore_PublishGpuFps(float fps) {
+  InterlockedExchange(&gpuFps, static_cast<LONG>(fps + 0.5f));
+}
+
+int RendererCore_GpuFps() {
+  return InterlockedCompareExchange(&gpuFps, 0, 0);
+}
+
 PluginRenderer::PluginRenderer(RenderDevice& owner) : device(&owner) {
+  g_worldRenderer = this;
 }
 
 // The render thread may still draw a copied frame.
 PluginRenderer::~PluginRenderer() {
   if (device->Deferring()) device->extensions->SyncCall([] {});
+  if (g_worldRenderer == this) {
+    InterlockedExchange(&gpuFps, -1);
+    RendererCore_DropWorldSnapshot();
+    ResetGroundCache();
+    ResetModelCache();
+    g_worldRenderer = nullptr;
+  }
 }
 
 void PluginRenderer::SetCamera(const float*, const float*, const float*) {
@@ -217,24 +245,6 @@ void PluginRenderer::DrawAuxiliaryPrimitive(LightmappedCommand* primitive) {
   this->DrawLightmapped(primitive);
 }
 
-void PluginRenderer::DrawDepthQueue(bool sort, std::vector<DepthPrimitive>& queue) {
-  if (sort) {
-    const PluginFrameQueues& frame = *this->m_queues;
-    std::sort(queue.begin(), queue.end(), [&](const DepthPrimitive& left, const DepthPrimitive& right) {
-      if (left.depth < right.depth) return true;
-      if (right.depth < left.depth) return false;
-      return left.depth == right.depth &&
-             std::less<const RenderCommand*>{}(frame.OrderKey(left.primitive), frame.OrderKey(right.primitive));
-    });
-  }
-
-  for (const DepthPrimitive& entry : queue) {
-    RenderCommand* command = entry.primitive;
-    this->device->state.SetTexture(0, this->Texture(command->texture));
-    this->DrawPrimitive(command);
-  }
-}
-
 void PluginRenderer::SetFog(int enabled) {
   // Fog is computed per vertex from the specular alpha in the shader, which D3DPRASTERCAPS_FOGVERTEX reports.
   this->fog.dirty = 1;
@@ -262,6 +272,7 @@ void PluginRenderer::ApplyFog() {
 }
 
 void PluginRenderer::CaptureState(PluginFrameQueues& q) {
+  BuildTimer timer(RendererBuildCapture);
   q.fogDirty = this->fog.dirty == 1;
   if (q.fogDirty) {
     q.fogStart = g_depthStart * 1490.0f + 10.0f;
@@ -277,6 +288,10 @@ void PluginRenderer::CaptureState(PluginFrameQueues& q) {
   q.lightmapOn = g_serviceOptions.Get(TT_LIGHTMAP_ON_OFF) != 0;
   q.multitexture = g_multitexture;
   q.sequence = this->m_sequence++;
+  if (g_fastGeometry) {
+    world.Capture(q.world);
+    q.batchSprites = device->fast && OptimizeSwitch_Enabled();
+  }
 }
 
 namespace {
@@ -308,6 +323,7 @@ PluginFrameQueues::~PluginFrameQueues() {
 }
 
 void PluginRenderer::Snapshot(PluginFrameQueues& q) {
+  BuildTimer timer(RendererBuildSnapshot);
   SwapQueues(*this, q);
   this->lightmappedFirst.swap(q.lightmapped);
 
@@ -380,11 +396,16 @@ void PluginRenderer::Snapshot(PluginFrameQueues& q) {
   }
 
   // Pass 2: sized once, then filled (pointers into the arrays stay valid).
-  q.commands.resize(q.originals.size());
-  q.vertices.resize(vertexCount);
-  q.indices.resize(indexCount);
-  q.lightmappedCommands.resize(q.auxiliary.size());
-  q.lightmappedVertices.resize(lightmappedVertexCount);
+  const auto resize = [](auto& v, std::size_t count) {
+    const auto old = v.capacity();
+    v.resize(count);
+    if (v.capacity() != old) CountBuildAllocation((v.capacity() - old) * sizeof(v[0]));
+  };
+  resize(q.commands, q.originals.size());
+  resize(q.vertices, vertexCount);
+  resize(q.indices, indexCount);
+  resize(q.lightmappedCommands, q.auxiliary.size());
+  resize(q.lightmappedVertices, lightmappedVertexCount);
   RenderCommand* whole = q.commands.data();
   RenderVertex* vertices = q.vertices.data();
   std::uint16_t* indices = q.indices.data();
@@ -455,9 +476,9 @@ void PluginRenderer::Tuner::Frame(bool threadAllowed, int& out) {
   // median ms per frame. A slice's first frames are not counted (the render thread's pipeline fills or drains). A
   // choice replaces the one in use only after winning two rounds in a row by kMargin; rounds repeat every kPeriodMs.
   constexpr double kSliceMs = 100, kSettleMs = 20, kPeriodMs = 10000, kMargin = 0.03;
-  LARGE_INTEGER counter, frequency;
+  static const auto frequency = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f; }();
+  LARGE_INTEGER counter;
   QueryPerformanceCounter(&counter);
-  QueryPerformanceFrequency(&frequency);
   const auto ms = [&](LONGLONG from) { return double(counter.QuadPart - from) * 1000.0 / double(frequency.QuadPart); };
   if (!threadAllowed) this->choice &= ~1;
   int choices[kChoices];
@@ -563,40 +584,51 @@ bool PluginRenderer::Draw() {
     return true;
   }
 
-  AcquireSRWLockExclusive(&this->m_freeLock);
-  std::unique_ptr<PluginFrameQueues> taken;
-  if (!this->m_free.empty()) {
-    taken = std::move(this->m_free.back());
-    this->m_free.pop_back();
-  }
-  ReleaseSRWLockExclusive(&this->m_freeLock);
-  if (!taken) taken = std::make_unique<PluginFrameQueues>();
-  PluginFrameQueues& q = *taken;
+  // UINT_MAX and zero both select slot zero. Drain before the counter wraps so
+  // frame parity and the driver's completion counter restart together.
+  if (m_sequence == 0 && m_slots[0]) ext->SyncCall([] {});
+  auto& slot = m_slots[m_sequence % 3];
+  if (!slot) slot = std::make_unique<PluginFrameQueues>();
+  PluginFrameQueues& q = *slot;
   this->CaptureState(q);
   this->Snapshot(q);
   this->ClearFrame();
   // Publishers keep two copies picked by index parity: the frame two back used the copy this publish overwrites, so
   // it must be drawn first.
-  if (q.sequence >= 2) ext->WaitDrawn(q.sequence - 1);
+  if (q.sequence >= 2) {
+    FenceWaitTimer wait;
+    ext->WaitDrawn(q.sequence - 1);
+  }
   ext->Publish(q.sequence);
-  PluginFrameQueues* const frame = taken.release();
-  ext->Defer([this, device, ext, frame] {
-    device->state.Begin();
+  ext->Defer([this, frame = slot.get()] {
+    auto* ext = this->device->extensions;
+    this->device->state.Begin();
     const RenderCommand* const begin = frame->commands.data();
     ext->drawing = {true, frame->sequence, begin, begin + frame->commands.size(), frame->originals.data()};
     this->DrawQueues(*frame);
     ext->drawing.active = false;
-    ext->FrameDrawn(frame->sequence);
     this->m_queues = nullptr;
-    device->state.End();
-    AcquireSRWLockExclusive(&this->m_freeLock);
-    this->m_free.emplace_back(frame);
-    ReleaseSRWLockExclusive(&this->m_freeLock);
+    this->device->state.End();
+    ext->FrameDrawn(frame->sequence);
   });
   return true;
 }
 
+bool RendererCore_RequestReadback() {
+  if (!g_worldRenderer || g_worldRenderer != g_renderer) return false;
+  const auto request = [](const char* driver, const char* symbol) {
+    const HMODULE module = GetModuleHandleA(driver);
+    auto fn = module ? reinterpret_cast<bool (*)()>(GetProcAddress(module, symbol)) : nullptr;
+    return fn && fn();
+  };
+  return request("RendererDX12.dll", "RendererDX12_RequestReadback") ||
+         request("RendererVulkan.dll", "RendererVulkan_RequestReadback") ||
+         request("RendererOpenGL.dll", "RendererOpenGL_RequestReadback");
+}
+
 void PluginRenderer::Present(bool) {
+  BuildFrameEnd();
+  if (g_modeMgr.currentMode && g_modeMgr.currentMode->screenshotRequested) RendererCore_RequestReadback();
   ++this->frame;
   ++this->frames;
   const unsigned now = timeGetTime();
@@ -615,10 +647,10 @@ void PluginRenderer::Present(bool) {
   if (auto* ext = device->extensions; ext && ext->Threaded()) {
     // The frame is presented on the render thread; this one waits only while two frames are in flight.
     RenderDevice* const device = this->device;
-    ext->Defer([device] { device->Present(); });
+    ext->Defer([device] { PresentMeasured(*device); });
     ext->SubmitPacket();
   } else {
-    this->device->Present();
+    PresentMeasured(*device);
   }
   g_renderDiagnosticLine = __LINE__;
   g_renderDiagnosticFile = source;

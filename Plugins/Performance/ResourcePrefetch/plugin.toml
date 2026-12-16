@@ -1,0 +1,43 @@
+name = "ResourcePrefetch"
+category = "Performance"
+version = "1.0.0"
+description = "Reads and unpacks the files of the next map, and the monster, character and skill files last seen on it, from the game's archives in the background while the map changes, so the game finds them already in memory instead of waiting on the disk. Files are the same bytes the game would read; anything not ready in time is read the game's own way."
+
+[dependencies]
+OptimizeSwitch = "^2.0.0"
+
+[settings.MemoryMB]
+type = "int"
+label = "Memory for files read ahead (MB)"
+description = "How much memory files read ahead and not yet used by the game may take. Files that do not fit are left for the game to read itself."
+default = 192
+min = 16
+max = 1024
+
+[settings.Threads]
+type = "int"
+label = "Background readers"
+description = "How many files are read and unpacked at the same time in the background."
+default = 2
+min = 1
+max = 4
+
+[settings.KeepSeconds]
+type = "int"
+label = "Keep unused files (seconds)"
+description = "A file read ahead that the game has not asked for after this long is forgotten, freeing its memory."
+default = 60
+min = 5
+max = 600
+
+[settings.MapFiles]
+type = "bool"
+label = "Read the next map ahead"
+description = "When the map changes, read its ground, terrain, models and their textures in the background."
+default = true
+
+[settings.Remember]
+type = "bool"
+label = "Remember monster and skill files per map"
+description = "Remember the sprites, palettes, effects and sounds the game reads on each map (kept in ResourcePrefetch.journal next to the plugin) and read them ahead the next time you enter that map."
+default = true

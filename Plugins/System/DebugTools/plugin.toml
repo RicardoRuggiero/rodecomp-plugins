@@ -1,8 +1,7 @@
 name = "DebugTools"
 category = "System"
-version = "1.0.2"
+version = "1.1.0"
 description = "Tools for server developers: a /crash command, opening any window by number, ping and resource logs, a chat line for packets the client does not know, and an FPS counter. All off by default."
-libs = ["winmm.lib"]
 
 [settings.CrashCommand]
 type = "bool"
@@ -37,5 +36,5 @@ default = false
 [settings.Fps]
 type = "bool"
 label = "FPS counter"
-description = "Once a second the chat window shows how many frames the game drew."
+description = "Shows frames completed by the GPU per second in the lower right, even with the interface hidden. Requires DirectX 12, Vulkan or OpenGL."
 default = false

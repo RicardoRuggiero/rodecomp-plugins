@@ -104,6 +104,7 @@
       <div>
         <div class="card"><h2>Scene</h2><table id="scene"><tbody></tbody></table></div>
         <div class="card"><h2>Process</h2><table id="process"><tbody></tbody></table></div>
+        <div class="card"><h2>Renderer</h2><table id="renderer"><tbody></tbody></table></div>
       </div>
     </div>
     <div class="card">
@@ -297,6 +298,38 @@ function showSummary(s) {
   rows("process", [pair("Memory in use", s.process.private_mb + " MB"), pair("Address space left", s.process.free_address_mb + " MB"),
                    pair("GDI objects", s.process.gdi_objects), pair("Flame graph samples", s.sample_rate_hz ? s.sample_rate_hz + " per second" : "off"),
                    pair("PerfMonitor itself", fmt(s.process.monitor_cpu_pct, 1) + " % of one core")]);
+  const low = s.updates_low_s, r = s.renderer;
+  rows("renderer", [pair("1% / 0.1% low updates", fmt(low.low_1pct, 0) + " / " + fmt(low.low_0_1pct, 0) + " per second")].concat(r ? [
+    pair("Frames submitted to renderer", fmt(r.submitted_frames_s, 0) + " per second (not displayed frames)"),
+    pair("Accepted present requests", fmt(r.presents_s, 0) + " per second"),
+    pair("GPU ground / model meshes per frame", fmt(r.accelerated_per_frame.ground_meshes, 1) + " / " + fmt(r.accelerated_per_frame.model_meshes, 1)),
+    pair("Instanced sprites / batches per frame", fmt(r.accelerated_per_frame.sprites, 1) + " / " + fmt(r.accelerated_per_frame.sprite_batches, 1)),
+    pair("CPU opaque / ground / alpha", fmt(r.cpu_ms_per_call.opaque_ms, 3) + " / " + fmt(r.cpu_ms_per_call.ground_ms, 3) + " / " + fmt(r.cpu_ms_per_call.alpha_ms, 3) + " ms"),
+    pair("CPU queue / present", fmt(r.cpu_ms_per_call.queue_ms, 3) + " / " + fmt(r.cpu_ms_per_call.present_ms, 3) + " ms")].concat(r.dx12_per_frame ? [
+    pair("DX12 draws / pipelines per frame", r.dx12_per_frame.draws + " / " + r.dx12_per_frame.pipelines),
+    pair("DX12 barriers / executes per frame", r.dx12_per_frame.barriers + " / " + r.dx12_per_frame.executes),
+    pair("DX12 render-thread wait", fmt(r.dx12_per_frame.render_thread_wait_ms, 3) + " ms"),
+    pair("DX12 GPU time", r.dx12_per_frame.gpu_ms == null ? "off (RENDERERDX12_GPUTIME=1)" : fmt(r.dx12_per_frame.gpu_ms, 3) + " ms")] : []).concat(r.v2 ? [
+    pair("Draws / vertices / triangles per frame", fmt(r.v2.total.draws, 0) + " / " + fmt(r.v2.total.vertices, 0) + " / " + fmt(r.v2.total.triangles, 0))].concat(
+    Object.keys(r.v2.stages).map(k => { const st = r.v2.stages[k];
+      return pair("Stage " + k, fmt(st.draws, 0) + " draws, " + fmt(st.triangles, 0) + " tris, " + fmt(st.cpu_ms, 3) + " ms"); })).concat(
+    Object.keys(r.v2.construction_per_game_frame).map(k => { const b = r.v2.construction_per_game_frame[k];
+      return pair("Build " + k, fmt(b.items, 0) + " items, " + fmt(b.cpu_ms, 3) + " ms"); })).concat([
+    pair("Sort entries / time", fmt(r.v2.sorted_entries, 0) + " / " + fmt(r.v2.sort_ms, 3) + " ms"),
+    pair("Tracked queue buffer growths per frame", fmt(r.v2.allocations, 1) + " (" + fmt(r.v2.allocation_bytes / 1024, 1) + " KiB)"),
+    pair("Queue batch draws / commands", fmt(r.v2.queue_draws, 0) + " / " + fmt(r.v2.queue_commands, 0)),
+    pair("Render-thread waits", fmt(r.v2.fence_waits, 2) + " (" + fmt(r.v2.fence_wait_ms, 3) + " ms), depth max " + r.v2.queue_depth_max),
+    pair("Uploads per frame", fmt(r.v2.uploads, 2) + " (" + fmt(r.v2.upload_bytes / 1024, 1) + " KiB)"),
+    pair("Live textures", r.v2.textures_live + " (" + fmt(r.v2.texture_mb, 1) + " MiB)")]).concat(r.v2.driver ? [
+    pair("Driver GPU / fence wait", (r.v2.driver.gpu_ms == null ? "n/a" : fmt(r.v2.driver.gpu_ms, 3) + " ms") + " / " + fmt(r.v2.driver.fence_wait_ms, 3) + " ms"),
+    pair("Driver uploads", fmt(r.v2.driver.uploads, 2) + " (" + fmt(r.v2.driver.upload_bytes / 1024, 1) + " KiB)"),
+    pair("VRAM / budget, queue depth", (r.v2.driver.memory_mb == null ? "n/a" : fmt(r.v2.driver.memory_mb, 0)) + " / " + (r.v2.driver.budget_mb == null ? "n/a" : fmt(r.v2.driver.budget_mb, 0)) + " MiB, " + r.v2.driver.queue_depth)] : []) : [])
+    .concat(r.dx12_telemetry ? [
+    pair("DX12 submitted / completed / presented / displayed", fmt(r.dx12_telemetry.submitted_fps, 0) + " / " + fmt(r.dx12_telemetry.completed_fps, 0) + " / " + fmt(r.dx12_telemetry.presented_fps, 0) + " / " + (r.dx12_telemetry.displayed_fps == null ? "n/a" : fmt(r.dx12_telemetry.displayed_fps, 0)) + " fps"),
+    pair("DX12 present CPU / fence wait", fmt(r.dx12_telemetry.present_cpu_ms, 3) + " / " + fmt(r.dx12_telemetry.fence_wait_ms, 3) + " ms, " + r.dx12_telemetry.frames_in_flight + " in flight"),
+    pair("DX12 signals / executes / barrier calls / transitions", fmt(r.dx12_telemetry.signals_per_frame, 1) + " / " + fmt(r.dx12_telemetry.executes_per_frame, 1) + " / " + fmt(r.dx12_telemetry.barrier_calls_per_frame, 1) + " / " + fmt(r.dx12_telemetry.transitions_per_frame, 1)),
+    pair("DX12 mode", ["offscreen", "uncapped", "tearing", "early_submit", "render_thread"].filter(k => r.dx12_telemetry[k]).join(", ") || "default")] : [])
+    : [pair("Plugin renderer", "no sample")]));
 }
 
 function nodeColor(name) {

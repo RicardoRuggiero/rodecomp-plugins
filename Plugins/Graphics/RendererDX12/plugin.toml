@@ -1,11 +1,19 @@
 name = "RendererDX12"
 category = "Graphics"
-version = "3.0.0"
+version = "4.2.2"
 description = "Adds DirectX 12 to Settings > Graphics > Graphics API. If DirectX 12 cannot start, the game uses DirectX 9."
 libs = ["d3d12.lib", "dxgi.lib", "d3dcompiler.lib", "user32.lib", "winmm.lib"]
 
 [dependencies]
-RendererCore = "^1.0.0"
+RendererCore = "^2.3.0"
+
+[settings.PresentationRate]
+type = "int"
+label = "Maximum presentation rate"
+description = "0 sends every frame to the display as usual. With VSync off, a positive rate limits only screen updates, not rendering or input. Try your monitor's refresh rate. Rendering extra frames uses more power."
+default = 0
+min = 0
+max = 5000
 
 [settings.RenderThread]
 type = "bool"

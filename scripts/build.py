@@ -59,9 +59,33 @@ when that translation table is out of step with the plugin.toml files; it never 
     python scripts/build.py --install DIR --exe-name Ragexe.plugins.exe   # install the exe under another name
     python scripts/build.py --plugin NAME         # only NAME and its dependencies (plus exe and host)
     python scripts/build.py --strict              # fail when an exe function a plugin uses changed (CI)
+
+Optimized renderer builds (opt-in; without --optimize nothing changes). --optimize compiles the selected plugins
+(--optimize-plugin NAME, repeatable; default every plugin named Renderer*) a second time with /GL into
+build/obj-opt/<Name> and links their DLL with /LTCG. The normal objects still feed the symbol checks and relsig.lock,
+so the lock and the plugin's exports and ABI are those of the default build. Flags are added, never removed: the exe's
+compile shape (CRT, struct layout, calling conventions) is unchanged, and so is every other plugin.
+    --optimize ltcg            /GL + /LTCG
+    --optimize pgo-instrument  /GL + /LTCG /GENPROFILE:PGD=build/pgo/<Name>.pgd; --install also copies the
+                               toolchain's pgort140.dll next to the exe. Each run writes <Name>!N.pgc next to the .pgd
+                               when the DLL unloads (quit the client normally).
+    --optimize pgo-use         /GL + /LTCG /USEPROFILE:PGD=build/pgo/<Name>.pgd; the linker merges the .pgc files.
+                               Fails when a selected plugin has no .pgd. Relinks when the .pgd or a .pgc changes.
+                               After changing a renderer's sources, delete build/pgo/<Name>!*.pgc and train again:
+                               the linker drops profiles that no longer match the .pgd.
+Reproducible PGO cycle and benchmark, scoped to the renderer plugins, with Plugins/Performance/BenchmarkScene fixing
+the camera and hiding the HUD (same map, position and window size, 1440x900, on every run):
+    python scripts/build.py --no-exe --optimize pgo-instrument --install DIR
+    set RO_BENCH_HIDE_HUD=1 & set RO_BENCH_ROTATION=45 & set RO_BENCH_ZOOM=400 & set RO_BENCH_PITCH=-50
+    (start DIR\\Ragexe.exe, log in to the benchmark map, play ~2 minutes, quit; repeat for other scenes)
+    python scripts/build.py --no-exe --optimize pgo-use --install DIR
+    (start DIR\\Ragexe.exe with the same variables; compare the renderer's "per frame at N FPS" lines in
+     RoPluginHost.log against a default build installed the same way: python scripts/build.py --no-exe --install DIR)
+An instrumented DLL is slower: never benchmark --optimize pgo-instrument.
 """
 
 import argparse
+import copy
 import hashlib
 import io
 import json
@@ -94,6 +118,16 @@ HOST_DIR = PLUGINS / "Host"
 SDK_DIR = PLUGINS / "SDK"
 IMAGE_SYM_ABSOLUTE = 0xFFFF
 IMAGE_SYM_CLASS_EXTERNAL = 2
+OPTIMIZE_MODES = ("ltcg", "pgo-instrument", "pgo-use")
+
+
+def optimize_link_flags(tc, mode: str, pgd: Path) -> list:
+    """Linker flags of an --optimize mode for a DLL whose PGO database is `pgd`."""
+    if mode == "pgo-instrument":
+        return ["/LTCG", f"/GENPROFILE:PGD={tc.path(pgd)}"]
+    if mode == "pgo-use":
+        return ["/LTCG", f"/USEPROFILE:PGD={tc.path(pgd)}"]
+    return ["/LTCG"]
 
 
 def object_symbols(tc, objects):
@@ -276,17 +310,22 @@ def compile_sources(tc, env, flags, sources, obj_dir):
     return objects
 
 
-def link_dll(tc, objects, libs, out: Path):
+def link_dll(tc, objects, libs, out: Path, inputs=()):
     """/DEBUG:FASTLINK: link.exe's /DEBUG:FULL PDB writer hangs on the absolute symbols of RagexeGlobals.obj. A
     fastlink PDB references the debug info in the plugin's objects (build/obj), which debuggers read from there.
     /PDBALTPATH: the DLL records only its PDB's file name, not the build machine's path to it (the debugger finds it
     next to the DLL). Skipped when the arguments and every input (objects, .lib files given by path) are unchanged
-    since the last link."""
+    since the last link. `inputs`: further files whose content decides the output (PGO profiles)."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    args = ["/nologo", "/DLL", "/MACHINE:X86", "/DEBUG:FASTLINK", f"/PDB:{tc.path(out.with_suffix('.pdb'))}",
-            "/PDBALTPATH:%_PDB%", "/INCREMENTAL:NO", "/OPT:REF", f"/OUT:{tc.path(out)}", *map(tc.path, objects), *libs]
+    # LTCG upgrades FASTLINK to FULL, which hangs on the absolute exe globals. Optimized
+    # variants therefore ship without symbols; don't accidentally install a stale PDB.
+    pdb = out.with_suffix('.pdb')
+    debug = [] if '/LTCG' in libs else ['/DEBUG:FASTLINK', f'/PDB:{tc.path(pdb)}', '/PDBALTPATH:%_PDB%']
+    args = ["/nologo", "/DLL", "/MACHINE:X86", *debug, "/INCREMENTAL:NO", "/OPT:REF", f"/OUT:{tc.path(out)}", *map(tc.path, objects), *libs]
+    if not debug:
+        pdb.unlink(missing_ok=True)
     stamp = out.with_suffix(".link")
-    key = inputs_key(args, objects)
+    key = inputs_key(args, [*objects, *inputs])
     if up_to_date(stamp, out, key):
         print(f"up to date {out}")
         return
@@ -294,7 +333,7 @@ def link_dll(tc, objects, libs, out: Path):
     result = tc.run("link.exe", args)
     if result.stdout.strip():
         print(result.stdout.strip())
-    if result.returncode != 0:
+    if result.returncode != 0 or 'LNK4256' in result.stdout:
         sys.exit(f"link failed: {out.name}")
     if key is not None:
         stamp.write_text(key, encoding="utf-8")
@@ -578,7 +617,14 @@ def main():
                         help="file name of the installed exe (default Ragexe.exe); plugins bind to any name")
     parser.add_argument("--strict", action="store_true",
                         help="exit non-zero when an exe function a plugin's relsig.lock records changed or is gone")
+    parser.add_argument("--optimize", choices=OPTIMIZE_MODES,
+                        help="opt-in /GL + /LTCG (and PGO) build of the --optimize-plugin plugins; default: none")
+    parser.add_argument('--pgo-tools', type=Path, help='Full MSVC toolset directory with x86 PGO support (VC/Tools/MSVC/<version>); optimized codegen only')
+    parser.add_argument("--optimize-plugin", action="append", metavar="NAME",
+                        help="plugin --optimize applies to (repeatable); default: every plugin named Renderer*")
     args = parser.parse_args()
+    if args.optimize_plugin and not args.optimize:
+        sys.exit("--optimize-plugin needs --optimize")
 
     plugins = {}
     for category in sorted(d for d in PLUGINS.iterdir() if d.is_dir() and d not in (HOST_DIR, SDK_DIR)):
@@ -595,7 +641,22 @@ def main():
     order = resolve(plugins, [args.plugin] if args.plugin else list(plugins))
     print("plugins: " + ", ".join(f"{p.name} {p.version}" for p in order), flush=True)
 
-    out = Path(args.out)
+    out = Path(args.out).resolve()
+    optimized = set()
+    if args.optimize:
+        for name in args.optimize_plugin or []:
+            if name not in plugins:
+                sys.exit(f"--optimize-plugin {name}: no such plugin")
+        wanted = set(args.optimize_plugin or (p.name for p in order if p.name.startswith("Renderer")))
+        optimized = {p.name for p in order if p.name in wanted}
+        if not optimized:
+            sys.exit(f"--optimize {args.optimize}: none of the selected plugins is being built")
+        if args.optimize == "pgo-use":
+            missing = [name for name in sorted(optimized) if not (out / "pgo" / f"{name}.pgd").exists()]
+            if missing:
+                sys.exit(f"--optimize pgo-use: no profile for {', '.join(missing)}: build with --optimize "
+                         f"pgo-instrument, install, run the client, quit it, then build again")
+        print(f"optimize {args.optimize}: {', '.join(sorted(optimized))}", flush=True)
     if not args.no_exe:
         command = [sys.executable, str(RODECOMP / "scripts" / "exe" / "build_exe.py")]
         if args.toolchain:
@@ -606,11 +667,31 @@ def main():
         tc = build_exe.find_toolchain(args.toolchain)
     except build_exe.ToolchainNotFound as error:
         sys.exit(str(error))
+    codegen = tc
+    if args.pgo_tools:
+        if not args.optimize or tc.kind != 'native':
+            sys.exit('--pgo-tools requires --optimize and a native Windows build')
+        codegen = copy.copy(tc)
+        codegen.msvc = args.pgo_tools.resolve()
+        codegen.bin = codegen.msvc / 'bin' / 'Hostx64' / 'x86'
+        codegen.env = dict(tc.env)
+        if not (codegen.bin / 'cl.exe').exists():
+            sys.exit(f'Missing x86 compiler in {codegen.bin}')
+    if args.optimize in ('pgo-instrument', 'pgo-use'):
+        pgort = codegen.msvc / 'bin' / 'Hostx86' / 'x86' / 'pgort140.dll'
+        if not pgort.exists():
+            pgort = codegen.bin / 'pgort140.dll'
+        if not pgort.exists() or not (codegen.bin / 'pgodb140.dll').exists():
+            sys.exit('This toolchain lacks x86 profiling support. Pass --pgo-tools <full MSVC toolset folder>.')
     config = json.loads((RODECOMP / "data" / "compile.json").read_text(encoding="utf-8"))
     env = dict(tc.env)
     for key, value in config["env"].items():
         env[key] = tc.expand(value)
     tc.env["LIB"] = tc.lib_env()
+    opt_env = env
+    if codegen is not tc:
+        codegen.env['LIB'] = str(codegen.msvc / 'lib' / 'x86') + ';' + tc.env['LIB']
+        opt_env = {**env, 'INCLUDE': str(codegen.msvc / 'include') + ';' + env['INCLUDE']}
     flags = compile_flags(tc, config)
 
     # The entry point runs before the CRT has set up the /GS security cookie.
@@ -658,6 +739,21 @@ def main():
                                    out / "obj" / plugin.name / "vendor")
         rust = [] if plugin.rust is None else [build_rust(plugin, out / "cargo")]
         dll = out / "plugins" / f"{plugin.name}.dll"
+        # --optimize: /GL objects (link-time IL, which neither dumpbin /symbols nor relsig reads) for the link only.
+        link_objects, link_flags, link_inputs = [*objects, *vendored], [], []
+        if plugin.name in optimized:
+            opt_dir = out / "obj-opt" / codegen.msvc.name / plugin.name
+            # The client ships the older MSVCP140 runtime. Newer headers must call its
+            # mutex constructor rather than assuming a constexpr-initialized mutex ABI.
+            opt_flags = ['/GL', '/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR']
+            link_objects = [*compile_sources(codegen, opt_env, [*plugin_flags, *opt_flags], sources, opt_dir),
+                            *compile_sources(codegen, opt_env, [*vendor_flags, *opt_flags], [ROOT / s for s in vendor.get("sources", [])],
+                                             opt_dir / "vendor")]
+            pgd = out / "pgo" / f"{plugin.name}.pgd"
+            pgd.parent.mkdir(parents=True, exist_ok=True)
+            link_flags = optimize_link_flags(tc, args.optimize, pgd)
+            if args.optimize == "pgo-use":
+                link_inputs = [pgd, *sorted(pgd.parent.glob(f"{plugin.name}!*.pgc"))]
         undefined, thunks = object_symbols(tc, objects)
         # A detour named after the virtual it hooks overrides it: its address is a vcall thunk, which jumps back
         # through the vtable to the head of the hook chain, recursing until the stack overflows.
@@ -689,8 +785,8 @@ def main():
         resources = compile_resources(tc, sorted(directory.glob("*.rc")), out / "obj" / plugin.name)
         # Ragexe.exe is delay-loaded and bound by RoPluginDelayLoad.cpp to the running exe, whatever its file name
         # (LNK4199: a plugin may import nothing from the exe).
-        link_dll(tc, [*objects, *vendored, *resources, *rust, sdk / "Ragexe.lib", globals_obj, *import_libs],
-                 [*plugin.libs, "delayimp.lib", "/DELAYLOAD:Ragexe.exe", "/IGNORE:4199"], dll)
+        link_dll(codegen if plugin.name in optimized else tc, [*link_objects, *resources, *rust, sdk / "Ragexe.lib", globals_obj, *import_libs],
+                 [*plugin.libs, "delayimp.lib", "/DELAYLOAD:Ragexe.exe", "/IGNORE:4199", *link_flags], dll, link_inputs)
         manifest_text = plugin_toml.dumps(installed_manifest(plugin))
         dll.with_suffix(".toml").write_text(manifest_text, encoding="utf-8", newline="\n")
         return warns
@@ -741,9 +837,16 @@ def main():
         for name in (exe_name.name, exe_name.with_suffix(".pdb").name):
             shutil.copy2(exe_dir / ("Ragexe" + Path(name).suffix), target / name)
         shutil.copy2(out / "RoPluginHost.dll", target / "RoPluginHost.dll")
+        if args.optimize == "pgo-instrument":
+            # The instrumented DLLs import the PGO runtime; it must be loadable from the exe's directory.
+            shutil.copy2(pgort, target / pgort.name)
         for dll in built:
-            for path in (dll, dll.with_suffix(".pdb")):
-                shutil.copy2(path, target / "plugins" / path.name)
+            shutil.copy2(dll, target / "plugins" / dll.name)
+            pdb = dll.with_suffix('.pdb')
+            if dll.stem in optimized:
+                (target / 'plugins' / pdb.name).unlink(missing_ok=True)
+            else:
+                shutil.copy2(pdb, target / 'plugins' / pdb.name)
             installed = target / "plugins" / f"{dll.stem}.toml"
             merged = merge_installed(dll.with_suffix(".toml"), installed)
             installed.write_text(merged, encoding="utf-8", newline="\n")

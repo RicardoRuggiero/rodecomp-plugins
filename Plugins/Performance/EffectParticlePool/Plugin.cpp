@@ -29,6 +29,12 @@
 //   beyond kKeptChunks (16 MB), spares included, so the pool shrinks with the burst, as the heap would.
 // - Chunks are only ever prepared (VirtualAlloc, fill, ResetWriteWatch) by the sweeper, kStock blocks ahead of
 //   demand. When the game outruns it, malloc hands that particle to the heap, as without the pool.
+// - Effects: every skill effect is a `new CRagEffect` (0x11CA8 bytes, 71 KB) and is freed when it ends, so a crowd
+//   casting takes and returns hundreds of 71 KB heap blocks a second. malloc serves a request of exactly
+//   sizeof(CRagEffect) from the exe from persistent 2 MB slabs (kEffectsPerSlab effects each, at most kEffectSlabs
+//   slabs, never released): a freed effect's block goes on a free list and the next effect takes it. Their 64 KB units
+//   are marked kEffectOwner in the same unit table, so free/realloc/_msize recognise them. The constructor initialises
+//   everything it reads, as it does on heap memory, so the block's old contents do not matter.
 #include "RoPlugin.h"
 #include "OptimizeSwitchApi.h"
 
@@ -56,6 +62,14 @@ namespace {
   constexpr std::uint32_t kKeptChunks = 4;    // idle chunks kept for the next burst (16 MB); more are released at once
   constexpr std::uint32_t kUnitShift = 16;
   constexpr std::size_t kPage = 0x1000;
+
+  constexpr std::size_t kEffectSize = sizeof(CRagEffect);
+  constexpr std::size_t kEffectStride = (kEffectSize + kPage - 1) & ~(kPage - 1);
+  constexpr std::size_t kEffectSlabBytes = 2u << 20;
+  constexpr std::uint32_t kEffectsPerSlab = static_cast<std::uint32_t>(kEffectSlabBytes / kEffectStride);
+  constexpr std::uint32_t kEffectSlabs = 8;  // 16 MB: the effects of a large crowd at once; beyond that, the heap
+  constexpr std::uint16_t kEffectOwner = 0xFFFF;  // unit table mark of an effect slab (chunks use 1..kMaxChunks)
+  static_assert(kEffectSize != sizeof(CEffectPrim) && kEffectsPerSlab >= 16);
 
   constexpr std::size_t kTriangles = offsetof(CEffectPrim, state) + offsetof(EffectPrimitiveState, triangles);
   constexpr std::size_t kTriangleCount = 512;
@@ -102,6 +116,43 @@ namespace {
   bool g_shrinkLogged = true;  // logs once when the pool is back to its kept chunks after a burst
 
   std::uint32_t OwnerOf(const void* p) { return g_owner[reinterpret_cast<std::uintptr_t>(p) >> kUnitShift]; }
+
+  // Effect slabs: a free list of effect blocks, under its own lock (the game's thread takes and frees effects).
+  SRWLOCK g_effectLock = SRWLOCK_INIT;
+  void* g_effectFree;
+  std::uint32_t g_effectSlabs;
+
+  void* TakeEffect() {
+    AcquireSRWLockExclusive(&g_effectLock);
+    if (!g_effectFree && g_effectSlabs < kEffectSlabs) {
+      auto* base = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, kEffectSlabBytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+      if (base) {
+        for (std::uint32_t i = kEffectsPerSlab; i-- > 0;) {
+          std::uint8_t* block = base + i * kEffectStride;
+          *reinterpret_cast<void**>(block) = g_effectFree;
+          g_effectFree = block;
+        }
+        const auto first = reinterpret_cast<std::uintptr_t>(base) >> kUnitShift;
+        for (std::uintptr_t unit = 0; unit < (kEffectSlabBytes >> kUnitShift); ++unit) g_owner[first + unit] = kEffectOwner;
+        if (++g_effectSlabs == kEffectSlabs) {
+          g_host->Log("%s: %u effects in use at once, effect memory at its %u MB limit", kName,
+                      kEffectSlabs * kEffectsPerSlab, static_cast<unsigned>(kEffectSlabs * (kEffectSlabBytes >> 20)));
+        }
+      }
+    }
+    void* block = g_effectFree;
+    if (block) g_effectFree = *static_cast<void**>(block);
+    ReleaseSRWLockExclusive(&g_effectLock);
+    return block;
+  }
+
+  void GiveEffect(void* p) {
+    // `p` is the block's start: only TakeEffect's blocks are handed out (an interior pointer is never freed).
+    AcquireSRWLockExclusive(&g_effectLock);
+    *static_cast<void**>(p) = g_effectFree;
+    g_effectFree = p;
+    ReleaseSRWLockExclusive(&g_effectLock);
+  }
 
   // Restores the vertices of every triangle overlapping [from, to) within `block`.
   void FillVertices(std::uint8_t* block, std::size_t from, std::size_t to) {
@@ -320,18 +371,27 @@ namespace {
   }
 
   void* __cdecl MallocDetour(std::size_t size) {
-    if (size == kSize) {
+    if (size == kSize || size == kEffectSize) {
       const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
       if (caller >= g_exeStart && caller < g_exeEnd && OptimizeSwitch_Enabled()) {
-        if (void* block = Take()) return block;
+        if (void* block = size == kSize ? Take() : TakeEffect()) return block;
       }
     }
     return g_malloc(size);
   }
 
+  // Returns a pooled block (particle or effect) to its pool.
+  void Return(void* p, std::uint32_t owner) {
+    if (owner == kEffectOwner) {
+      GiveEffect(p);
+    } else {
+      Give(p, owner);
+    }
+  }
+
   void __cdecl FreeDetour(void* p) {
     if (const std::uint32_t owner = OwnerOf(p)) {
-      Give(p, owner);
+      Return(p, owner);
       return;
     }
     g_free(p);
@@ -341,17 +401,21 @@ namespace {
     const std::uint32_t owner = OwnerOf(p);
     if (!owner) return g_realloc(p, size);
     if (size == 0) {
-      Give(p, owner);
+      Return(p, owner);
       return nullptr;
     }
     void* moved = g_malloc(size);
     if (!moved) return nullptr;  // like realloc: the old block stays valid
-    std::memcpy(moved, p, size < kSize ? size : kSize);
-    Give(p, owner);
+    const std::size_t held = owner == kEffectOwner ? kEffectSize : kSize;
+    std::memcpy(moved, p, size < held ? size : held);
+    Return(p, owner);
     return moved;
   }
 
-  std::size_t __cdecl MsizeDetour(void* p) { return OwnerOf(p) ? kSize : g_msize(p); }
+  std::size_t __cdecl MsizeDetour(void* p) {
+    const std::uint32_t owner = OwnerOf(p);
+    return owner == kEffectOwner ? kEffectSize : owner ? kSize : g_msize(p);
+  }
 
   void* g_faceVertexConstructor;  // the exe's RagEffectFaceVertex::RagEffectFaceVertex
   bool g_verify;                   // EFFECTPOOL_VERIFY=1: check every new CRagEffect's scene.vertices
@@ -398,8 +462,8 @@ namespace {
       // those 0xD800 bytes to zero right after: what the constructors write never survives.
       return;
     }
-    if (constructor == g_vertexConstructor && count == 3 && size == sizeof(RenderVertex) && OwnerOf(p) &&
-        OptimizeSwitch_Enabled()) {
+    const std::uint32_t owner = constructor == g_vertexConstructor ? OwnerOf(p) : 0;
+    if (owner && owner != kEffectOwner && count == 3 && size == sizeof(RenderVertex) && OptimizeSwitch_Enabled()) {
       const std::size_t offset = reinterpret_cast<std::uintptr_t>(p) & (kBlock - 1);
       if (offset >= kTriangles && (offset - kTriangles) % kTriangleStride == 0 &&
           (offset - kTriangles) / kTriangleStride < kTriangleCount) {
@@ -456,6 +520,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
         ro::HookNamed(host, "??_H@YGXPAXIIP6EPAX0@Z@Z", &VectorConstructDetour, g_vectorConstruct, kName))) {
     return false;
   }
-  host->Log("%s: effect particles kept in chunks of %u, constructed once", kName, kPerChunk);
+  host->Log("%s: effect particles kept in chunks of %u, constructed once; effects kept in slabs of %u", kName, kPerChunk,
+            kEffectsPerSlab);
   return true;
 }

@@ -37,6 +37,7 @@ namespace {
     {Tool::CloseDialogs, "game_close_dialogs", "Dismiss a modal dialog using the negative answer, the death menu, or Game Options.", {}},
     {Tool::Respawn, "game_respawn", "When dead, send the game's request to return to the save point.", {}},
     {Tool::Logout, "game_logout", "Leave the world and return to character selection without closing the client.", {}},
+    {Tool::Quit, "game_exit", "Close this client normally, saving settings and releasing renderer resources.", {}},
     {Tool::SwitchCharacter, "game_switch_character", "Return to character selection and enter the world with another character.",
      {{"character_slot", "integer", "Character slot, starting at 0."}}},
     {Tool::RenameCharacter, "game_rename_character", "Start a rename for an eligible character. Review the native confirmation before answering.",

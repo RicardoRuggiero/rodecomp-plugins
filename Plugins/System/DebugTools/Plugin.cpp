@@ -8,12 +8,16 @@
 // - ResourceLog: ResourceMgr::Load(const char*) appends every requested name to resources.log in the client folder.
 // - PacketErrors: PacketLengths::Lookup answers {-1, 4} for an id it does not know; the first time each such id
 //   arrives a chat line names it (the game then reads its first 4 bytes as a variable-length header, as before).
-// - Fps: CGameMode::Update counts frames and once a second writes the rate to the chat window.
+// - Fps: after CMode::DrawFadeIn, queue the GPU fence rate above the HUD, even when windows are hidden.
 // NEMO SkipEncryptedFiles targets the old encrypted-GRF check; this client decrypts those archives itself.
 #include "RoPlugin.h"
 
 #include "Client/Mode/CGameMode.h"
 #include "Client/Mode/CLoginMode.h"
+#include "Client/Mode/ModeMgr.h"
+#include "Render/Primitives/RenderQueues.h"
+#include "Render/Renderer.h"
+#include "Render/Textures/TextureCache.h"
 #include "Client/Session/Session.h"
 #include "Network/Packets/PacketLengths.h"
 #include "Resource/ResourceMgr.h"
@@ -21,7 +25,6 @@
 #include "UI/Window/UIWindowMgr.h"
 
 #include <windows.h>
-#include <timeapi.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -43,8 +46,88 @@ namespace {
   bool g_fps;
   FILE* g_resourceLog;
   std::set<int> g_reportedPackets;
-  DWORD g_fpsStart;
-  int g_fpsFrames;
+  const RoHostApi* g_host;
+
+  // One indexed draw. Rebuild only when the sample or viewport changes. The render
+  // thread snapshots both arrays before returning control to the game.
+  struct Counter {
+    int width = 0, height = 0, rate = -1;
+    int rectangles = 0;
+    // At most 3 horizontal runs per 5-pixel row, 10 digits and the FPS suffix.
+    static constexpr int capacity = 1 + 13 * 7 * 3;
+    RenderVertex vertices[capacity * 4];
+    std::uint16_t indices[capacity * 6];
+
+    void Rect(int x, int y, int w, int h, std::uint32_t color) {
+      const int base = rectangles * 4;
+      for (int i = 0; i < 4; ++i) {
+        vertices[base + i] = {float(x + (i & 1 ? w : 0)), float(y + (i & 2 ? h : 0)),
+                              0.000001f, 0.999999f, {color}, 0xFF000000u, 0, 0};
+      }
+      constexpr int order[] = {0, 1, 2, 2, 1, 3};
+      for (int i = 0; i < 6; ++i) indices[rectangles * 6 + i] = static_cast<std::uint16_t>(base + order[i]);
+      ++rectangles;
+    }
+
+    void Build(int fps, int w, int h) {
+      static constexpr unsigned char glyphs[][7] = {
+        {14,17,19,21,25,17,14}, {4,12,4,4,4,4,14}, {14,17,1,2,4,8,31}, {30,1,1,14,1,1,30},
+        {2,6,10,18,31,2,2}, {31,16,16,30,1,1,30}, {14,16,16,30,17,17,14}, {31,1,2,4,8,8,8},
+        {14,17,17,14,17,17,14}, {14,17,17,15,1,1,14},
+        {31,16,16,30,16,16,16}, {30,17,17,30,16,16,16}, {15,16,16,14,1,1,30} // F P S
+      };
+      width = w;
+      height = h;
+      rate = fps;
+      rectangles = 0;
+      char digits[12];
+      const int count = std::snprintf(digits, sizeof(digits), "%d", rate);
+      int x = width - 18 - (count + 3) * 12 - 6;
+      const int y = height - 31;
+      Rect(x - 8, y - 5, width - x - 2, 24, 0xCF101820u);
+      for (int i = 0; i < count + 3; ++i, x += 12) {
+        if (i == count) x += 6;
+        const auto& glyph = glyphs[i < count ? digits[i] - '0' : 10 + i - count];
+        for (int row = 0; row < 7; ++row) {
+          for (int col = 0; col < 5;) {
+            if (!(glyph[row] & (16 >> col))) { ++col; continue; }
+            const int start = col++;
+            while (col < 5 && (glyph[row] & (16 >> col))) ++col;
+            Rect(x + start * 2, y + row * 2, (col - start) * 2, 2, i < count ? 0xFFFFFFFFu : 0xFF70E8A6u);
+          }
+        }
+      }
+    }
+  } counter;
+
+  void (CMode::*g_fade)();
+  struct ModeHook : CMode {
+    void FadeDetour() {
+      (this->*g_fade)();
+      if (g_modeMgr.GetGameMode() != static_cast<CMode*>(this)) return;
+      // DebugTools also works without a plugin renderer. Resolve after plugin loading, not at Init.
+      static const auto readFps = [] {
+        const auto core = GetModuleHandleA("RendererCore.dll");
+        const auto fn = core ? reinterpret_cast<int (*)()>(GetProcAddress(core, "RendererCore_GpuFps")) : nullptr;
+        if (!fn) g_host->Log("%s: GPU FPS needs RendererCore 2.3 or later", kName);
+        return fn;
+      }();
+      if (!readFps) return;
+      const int fps = readFps();
+      if (fps < 0) return;
+      const auto& viewport = g_renderer->viewport;
+      if (counter.rate != fps || counter.width != viewport.width || counter.height != viewport.height)
+        counter.Build(fps, viewport.width, viewport.height);
+      auto* cmd = g_renderer->AcquireCommand();
+      cmd->vertices = counter.vertices;
+      cmd->vertexCount = counter.rectangles * 4;
+      cmd->indices = counter.indices;
+      cmd->indexCount = counter.rectangles * 6;
+      cmd->texture = g_texMgr.Default();
+      // Last UI queue, depth >= 0.99 selects ordinary source-alpha blending.
+      g_renderer->noDepthCustomBlendQueue.push_back({1.0f, cmd});
+    }
+  };
 
   void Chat(const char* text) {
     g_windowMgr.SendNotice(UIM_PUSHINTOCHATHISTORY, reinterpret_cast<std::intptr_t>(text), kInfoColor, 0, 0, 0);
@@ -65,7 +148,6 @@ namespace {
 
   int (CSession::*g_getTalkType)(const char*, int*, std::string*);
   void (CGameMode::*g_executeTalkType)(int, std::string*);
-  void (CGameMode::*g_update)();
   void (CLoginMode::*g_loginInitialize)(const char*);
   CRes* (ResourceMgr::*g_load)(const char*);
   PacketLengthResult (PacketLengths::*g_lookup)(int) const;
@@ -99,21 +181,6 @@ namespace {
         return;
       }
       (this->*g_executeTalkType)(talkType, arguments);
-    }
-
-    void UpdateDetour() {
-      (this->*g_update)();
-      ++g_fpsFrames;
-      const DWORD now = timeGetTime();
-      if (g_fpsStart == 0) {
-        g_fpsStart = now;
-      } else if (now - g_fpsStart >= 1000) {
-        char text[32];
-        std::snprintf(text, sizeof(text), "FPS: %d", g_fpsFrames * 1000 / static_cast<int>(now - g_fpsStart));
-        Chat(text);
-        g_fpsStart = now;
-        g_fpsFrames = 0;
-      }
     }
   };
 
@@ -158,6 +225,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   const bool resourceLog = host->SettingBool(kName, "ResourceLog");
   g_packetErrors = host->SettingBool(kName, "PacketErrors");
   g_fps = host->SettingBool(kName, "Fps");
+  g_host = host;
   const bool commands = g_crashCommand || g_makeWindowCommand;
   if (!commands && !g_pingLog && !resourceLog && !g_packetErrors && !g_fps) {
     host->Log("%s: every tool is off, nothing to do", kName);
@@ -172,7 +240,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   return (!commands ||
           (ro::Hook(host, &CSession::GetTalkType, &SessionHook::GetTalkTypeDetour, g_getTalkType, kName) &&
            ro::Hook(host, &CGameMode::ExecuteTalkType, &GameModeHook::ExecuteTalkTypeDetour, g_executeTalkType, kName))) &&
-         (!g_fps || ro::HookVirtual<&CGameMode::Update>(host, &GameModeHook::UpdateDetour, g_update, kName)) &&
+         (!g_fps || ro::Hook(host, &CMode::DrawFadeIn, &ModeHook::FadeDetour, g_fade, kName)) &&
          (!g_pingLog || ro::HookVirtual<&CLoginMode::Initialize>(host, &LoginModeHook::InitializeDetour, g_loginInitialize, kName)) &&
          (g_resourceLog == nullptr ||
           ro::Hook(host, static_cast<CRes* (ResourceMgr::*)(const char*)>(&ResourceMgr::Load), &ResourceHook::LoadDetour, g_load, kName)) &&

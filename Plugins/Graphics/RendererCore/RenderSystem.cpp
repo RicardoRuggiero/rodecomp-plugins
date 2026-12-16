@@ -75,6 +75,7 @@ HRESULT PluginRenderSystem::Initialize(HWND window) {
 }
 
 HRESULT PluginRenderSystem::Resize(UINT width, UINT height, bool fullscreen) {
+  RendererCore_DropWorldSnapshot();
   const HRESULT result = this->m_device->Resize(width, height);
   if (FAILED(result)) {
     return result;

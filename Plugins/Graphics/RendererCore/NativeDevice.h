@@ -51,7 +51,10 @@ struct DrawConstants {
 static_assert(sizeof(DrawConstants) == 96);
 
 // One submission interface for the game's transformed vertices, two texture stages and BGRA surfaces.
+struct FastDraw;
 struct NativeDevice {
+  FastDraw* fast = nullptr;
+  bool fastEnabled = false;
   virtual ~NativeDevice() = default;
   // GL binds its thread-local context once for an entire queue pass under the device lock.
   struct QueueContext {
