@@ -17,6 +17,8 @@
 
 #include "RoPlugin.h"
 
+#include "Client/Mode/CGameMode.h"
+#include "Client/Mode/ModeMgr.h"
 #include "Contents/Ground/GroundGeometry.h"
 #include "Contents/World/WorldModelLoading.h"
 #include "Render/Primitives/RenderPrimitive.h"
@@ -28,8 +30,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 #include <windows.h>
 
 namespace enhanced {
@@ -54,7 +58,53 @@ namespace enhanced {
 
     struct Corners {
       float world[4][3];
+      float shore[4];
     };
+
+    // Geometry is immutable during a map visit. Two chamfer sweeps on cell centres give
+    // distance along the beach normal, independent of how steep the sand is. Average into
+    // shared vertices so wavefronts cross cell boundaries without a per-pixel terrain lookup.
+    std::vector<float> g_shore;
+    void ForgetShore() { g_shore.clear(); }
+
+    void BuildShore(const GroundGeometry& ground) {
+      const int w = ground.width, h = ground.height;
+      std::vector<float> distance(w * h);
+      for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+          const int i = y * w + x;
+          const auto& cell = ground.cells[i];
+          const auto& z = cell.heights;
+          const float d = (z[0] + z[1] + z[2] + z[3]) * 0.25f - ground.WaterLevel(x, y);
+          distance[i] = cell.top && d > 0 ? 8.0f : -8.0f;
+        }
+      }
+      for (int step : {1, -1}) {
+        for (int y = step > 0 ? 0 : h - 1; y >= 0 && y < h; y += step) {
+          for (int x = step > 0 ? 0 : w - 1; x >= 0 && x < w; x += step) {
+            float& d = distance[y * w + x];
+            const auto visit = [&](int a, int b, float cost) {
+              if (a < 0 || a >= w || b < 0 || b >= h) return;
+              const float n = distance[b * w + a];
+              const float next = n * d < 0 ? cost * 0.5f : std::abs(n) + cost;
+              if (next < std::abs(d)) d = std::copysign(next, d);
+            };
+            visit(x - step, y, 1);
+            visit(x, y - step, 1);
+            visit(x - 1, y - step, 1.414214f);
+            visit(x + 1, y - step, 1.414214f);
+          }
+        }
+      }
+      g_shore.resize((w + 1) * (h + 1));
+      for (int y = 0; y <= h; ++y) {
+        const int a = std::max(y - 1, 0) * w, b = std::min(y, h - 1) * w;
+        for (int x = 0; x <= w; ++x) {
+          const int l = std::max(x - 1, 0), r = std::min(x, w - 1);
+          g_shore[y * (w + 1) + x] = (distance[a+l] + distance[a+r] + distance[b+l] + distance[b+r]) * 0.25f;
+        }
+      }
+    }
     // The map's key is the original command's address, even when the draw uses a packet copy.
     using QuadMap = std::unordered_map<const RenderCommand*, Corners>;
 
@@ -95,6 +145,7 @@ namespace enhanced {
       int column, row;
       CTexture* texture;
       const GroundCell* cell;
+      int stride;
     };
     const CellScope* g_cell;
 
@@ -118,6 +169,7 @@ namespace enhanced {
           std::copy_n(matrix, 12, g_building.view);
           g_building.tile = 4.0f * this->cellSize;  // SetWaterTextureCoordinates: one repeat over 4 cells
           g_building.useRipples = g_unavailable.load(std::memory_order_relaxed);
+          if (!g_building.useRipples && g_shore.empty()) BuildShore(*this);
         }
         int partition = 0;
         if (waterPartitioned) {
@@ -131,7 +183,7 @@ namespace enhanced {
         // Sample between the last two native phases. Subtract the actual step instead of lerping
         // wrapped angles: +179 -> -179 must move two degrees, not spin backwards a full turn.
         surface.phase = phase - (1.0f - g_clock.fraction) * surface.parameters.speed * g_water;
-        const CellScope scope{column, row, surface.texture, &cell};
+        const CellScope scope{column, row, surface.texture, &cell, width + 1};
         const auto* previous = g_cell;
         g_cell = &scope;
         (this->*g_draw)(column, row, cell, matrix, ambient);
@@ -139,6 +191,49 @@ namespace enhanced {
         surface.phase = phase;
       }
     };
+
+    struct Palette {
+      float shallow[3], offshore[3];
+      float tint, sun;
+    };
+
+    // Opt in open water, not interiors, marshes or unknown custom maps. Comodo itself is a
+    // sheltered grotto; the beaches outside town are in full sun.
+    Palette WaterPalette(const char* map) {
+      const auto is = [map](const char* name) { return std::strcmp(map, name) == 0; };
+      const auto starts = [map](const char* prefix) { return std::strncmp(map, prefix, std::strlen(prefix)) == 0; };
+      constexpr Palette native{{}, {}, 0, 0};
+      if (starts("um_fild") || starts("bra_fild") || starts("dew_fild") || starts("ma_fild") || starts("nif")) return native;
+      if (is("comodo")) return {{0.17f, 0.72f, 0.72f}, {0.06f, 0.31f, 0.51f}, 0.63f, 0.88f};
+      if (is("jawaii") || is("brasilis") || is("dewata") || is("malangdo") || is("malaya") || is("alb2trea") ||
+          is("izlu2dun") || is("tur_dun01") || starts("cmd_fild") || starts("ayo_fild"))
+        return {{0.24f, 0.94f, 0.85f}, {0.04f, 0.40f, 0.63f}, 0.96f, 1.0f};
+      if (is("payon") || starts("pay_fild") || starts("hu_fild") || starts("gon_fild") || is("gonryun"))
+        return {{0.28f, 0.80f, 0.62f}, {0.08f, 0.39f, 0.36f}, 0.65f, 0.55f};
+      if (starts("mjolnir_") || starts("yuno_fild") || is("xmas") || is("ra_fild12"))
+        return {{0.45f, 0.82f, 0.91f}, {0.11f, 0.35f, 0.56f}, 0.58f, 0.52f};
+      if (is("alberta") || is("izlude") || is("prontera") || is("geffen") || is("aldebaran") || is("hugel") ||
+          is("amatsu") || is("ayothaya") || is("louyang") || is("moscovia") || is("lasagna") || is("harboro1") ||
+          std::strstr(map, "_fild"))
+        return {{0.30f, 0.88f, 0.85f}, {0.07f, 0.42f, 0.59f}, 0.72f, 0.78f};
+      return native;
+    }
+
+    Palette CurrentPalette() {
+      const CGameMode* mode = g_modeMgr.GetGameMode();
+      if (!mode) return {};
+      static char previous[sizeof(mode->mapName) + 1] = {};
+      static Palette palette{};
+      if (std::strncmp(previous, mode->mapName, sizeof(mode->mapName)) != 0) {
+        std::memcpy(previous, mode->mapName, sizeof(mode->mapName));
+        char name[sizeof(previous)];
+        std::memcpy(name, previous, sizeof(name));
+        if (char* extension = std::strchr(name, '.')) *extension = '\0';
+        _strlwr_s(name);
+        palette = WaterPalette(name);
+      }
+      return palette;
+    }
 
     // GraphicsCore supplies the map's default sky and clear weather when no providers are installed.
     void Reflections(WaterFrame& frame) {
@@ -177,6 +272,21 @@ namespace enhanced {
       }
       std::copy_n(sky, 3, frame.sky);
       std::copy_n(sun, 3, frame.sun);
+
+      // Sky green distinguishes moonlight from daylight even when the moon is bright. The
+      // red channel of the light falls under cloud cover, while a low sun stays warm.
+      const Palette water = CurrentPalette();
+      const float daylight = std::clamp((sky[1] - 0.22f) * 1.8f, 0.0f, 1.0f);
+      const float direct = daylight * std::clamp((sun[0] - 0.25f) * 1.34f, 0.0f, 1.0f);
+      frame.tint = frame.strength * water.tint * (0.62f + 0.38f * direct);
+      // Modulate around unit irradiance so the bright folds don't overpower the painted bed.
+      frame.caustics = 0.45f * frame.strength * water.sun * direct;
+      frame.glints = frame.strength * (0.12f + 0.88f * direct * water.sun);
+      for (int i = 0; i < 3; ++i) {
+        const float illumination = 0.14f + 0.55f * sky[i] + 0.46f * daylight;
+        frame.shallow[i] = water.shallow[i] * illumination;
+        frame.offshore[i] = water.offshore[i] * illumination;
+      }
     }
 
     WaterFrame CaptureFrame() {
@@ -189,6 +299,17 @@ namespace enhanced {
       // The sun or moon of the time of day, else the map's own light, kept above the horizon.
       GraphicsCore_SunTowards(frame.towardsLight, -0.34f);
       frame.numerator = g_projectionDepthNumerator;
+      // Project() multiplies view x,y by viewport scale * numerator / view z.
+      for (int i = 0; i < 3; ++i) {
+        frame.right[i] = m[3 * i] / (g_renderer->viewport.scaleX * frame.numerator);
+        frame.down[i] = m[3 * i + 1] / (g_renderer->viewport.scaleY * frame.numerator);
+      }
+      // Snell on the mean plane (positive Y down). The baked waves supply local focusing.
+      constexpr float eta = 1.0f / 1.333f;
+      const float tx = -eta * frame.towardsLight[0], tz = -eta * frame.towardsLight[2];
+      const float ty = std::sqrt(1.0f - tx * tx - tz * tz);
+      frame.sunShift[0] = tx / ty;
+      frame.sunShift[1] = tz / ty;
       frame.depthDecode[0] = g_projectionDepthOffset;
       frame.depthDecode[1] = 1.0067114f * g_projectionDepthNumerator;
       // Use the time sampled while queuing the water, not the time when it reaches the draw callback.
@@ -235,13 +356,14 @@ namespace enhanced {
       for (int i = 0; i < 4; ++i) {
         const RenderVertex& v = command->vertices[i];
         const float* p = corners.world[i];
-        quad[i] = {v.x, v.y, v.z, v.rhw, v.diffuse, v.specular, v.u, v.v, p[0], p[1], p[2]};
+        quad[i] = {v.x, v.y, v.z, v.rhw, v.diffuse, v.specular, v.u, v.v, p[0], p[1], p[2], corners.shore[i]};
       }
       if (DrawWaterQuad(draw, published.water, quad)) return true;
       published.refused = true;
       g_unavailable.store(WaterEffectFailed(), std::memory_order_relaxed);
       return false;
     }
+
 
     void Release(reshade::api::device* device, void*) {
       ReleaseWaterEffect(device);
@@ -254,7 +376,11 @@ namespace enhanced {
     if (!g_building.useRipples) {
       // BuildWaterPrimitive projected these corners (their heights are the cell's wave).
       Corners corners;
-      for (int i = 0; i < 4; ++i) std::copy_n(g_cell->cell->corners[i], 3, corners.world[i]);
+      const int start = g_cell->row * g_cell->stride + g_cell->column;
+      for (int i = 0; i < 4; ++i) {
+        std::copy_n(g_cell->cell->corners[i], 3, corners.world[i]);
+        corners.shore[i] = g_shore[start + (i & 1) + (i >> 1) * g_cell->stride];
+      }
       g_building.quads[command] = corners;
       RenderLayer_RequestDepth();
       return;
@@ -283,8 +409,10 @@ namespace enhanced {
     if (!QueryPerformanceFrequency(&frequency)) return false;
     g_secondsPerCount = 1.0 / frequency.QuadPart;
     PrepareWaterEffect();
-    return ro::HookVirtual<&GroundGeometry::UpdateWater>(host, &GroundHook::UpdateDetour, g_update, kName) &&
+    return GraphicsCore_RegisterCleanup(ForgetShore) &&
+           ro::HookVirtual<&GroundGeometry::UpdateWater>(host, &GroundHook::UpdateDetour, g_update, kName) &&
            ro::Hook(host, &GroundGeometry::DrawWaterCell, &GroundHook::DrawDetour, g_draw, kName) &&
+           // Both ground paths still call DrawWaterCell; no opaque geometry belongs to water.
            RenderLayer_AddPublishCallback(&Publish, nullptr) && RenderLayer_AddDrawCallback(&DrawQuad, nullptr, &IsQuad) &&
            RenderLayer_AddReleaseCallback(&Release, nullptr);
   }

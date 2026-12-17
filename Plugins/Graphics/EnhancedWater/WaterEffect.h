@@ -1,11 +1,8 @@
 // The water pass, on every renderer RenderLayer runs on (DirectX 9 and 12): each quad of the game's water surface is
-// drawn by a pixel shader instead of as a flat translucent texture. The game's water texture stays the surface's colour
-// and the source of its fine ripples. Per pixel:
-//   - how deep the water is there, from the world's depth buffer: clear in the shallows, the texture's colour in the
-//     deep, a soft edge at the shore;
-//   - the bottom seen through it, bent by the waves (a copy of the picture so far) and darkened as water absorbs light,
-//     with caustics in the shallows;
-//   - moving waves (four summed directional waves, and the texture's own relief drifting two ways) that reflect the
+// drawn by a pixel shader instead of as a flat translucent texture. Per pixel:
+//   - vertical depth controls the soft shore edge, light absorption and the map's shallow to offshore gradient;
+//   - refraction bends the picture of the bed, lit by caustics outside the beach wash;
+//   - two crossing swells and the map's own texture relief reflect the
 //     sky at grazing angles and glint in the sun;
 //   - foam lapping where the water meets the land.
 // One ReShade FX source; RenderLayer compiles it for the device and draws it. Independent of the game: it takes plain
@@ -23,10 +20,13 @@ namespace enhanced {
     unsigned long diffuse, specular;  // specular's alpha: the game's fog factor (255: no fog)
     float u, v;
     float worldX, worldY, worldZ;
+    float shore;  // smoothed signed distance to the beach, in ground cells
   };
 
   struct WaterFrame {
     float eye[3];            // the camera, world
+    float right[3], down[3]; // change of world ray per projected pixel at unit view depth
+    float sunShift[2];       // horizontal travel of transmitted sunlight per unit depth
     float towardsLight[3];   // unit, world
     float numerator;         // view depth = numerator / rhw (CRenderer::Project)
     float depthDecode[2];    // a depth buffer value z to a view depth: [0] / (1 - z / [1])
@@ -34,6 +34,8 @@ namespace enhanced {
     float strength;          // 0..1: waves, reflections, foam and caustics
     float tile;              // world units one repeat of the water texture covers
     float sky[3], sun[3];    // what the surface reflects
+    float shallow[3], offshore[3];
+    float tint, caustics, glints;  // weighted by place, weather and Water
     float fogColor[3];
     bool fog;
   };

@@ -595,7 +595,7 @@ DisableEffects.Hallucination.description=Hallucination no longer makes your scre
 # EnhancedWater
 EnhancedWater.description=Adds waves, reflections, depth and shore foam to water. On by default.
 EnhancedWater.Water.label=Water
-EnhancedWater.Water.description=Water that looks like water, using each map's own water texture: clear in the shallows and coloured in the deep, the bottom seen through it and bent by the waves, the sky and the sun reflected, foam lapping at the shore, and waves that move continuously instead of in steps. The value is how strong the waves, reflections and foam are; 0 is the game's water.
+EnhancedWater.Water.description=Gentle waves, reflections and shore foam. Sunlight dances on the bottom in clear shallows, and tropical waters turn from turquoise to deep blue. Adjust the strength of the effect, or set it to 0 for the game's water.
 
 # FixMissInitialScale
 FixMissInitialScale.description=The Miss sprite appears at its normal size from the first frame of a missed attack.

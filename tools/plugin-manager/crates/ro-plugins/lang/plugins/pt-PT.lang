@@ -595,7 +595,7 @@ DisableEffects.Hallucination.description=A alucinação deixa de fazer o ecrã o
 # EnhancedWater
 EnhancedWater.description=Adiciona ondas, reflexos, profundidade e espuma nas margens. Ativado por predefinição.
 EnhancedWater.Water.label=Água
-EnhancedWater.Water.description=Água que parece água, usando a textura de água própria de cada mapa: transparente junto à margem e colorida no fundo, o leito visto através dela e distorcido pelas ondas, o céu e o sol refletidos, espuma a bater na margem e ondas que se movem continuamente em vez de aos saltos. O valor é a força das ondas, dos reflexos e da espuma; 0 é a água do jogo.
+EnhancedWater.Water.description=Ondas suaves, reflexos e espuma na margem. A luz do sol dança no fundo das águas pouco profundas e as águas tropicais passam do turquesa ao azul profundo. Ajusta a intensidade do efeito ou escolhe 0 para usar a água original do jogo.
 
 # FixMissInitialScale
 FixMissInitialScale.description=O sprite «Miss» aparece no tamanho normal desde o primeiro fotograma de um ataque falhado.
