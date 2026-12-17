@@ -1,0 +1,231 @@
+name = "CustomUI"
+category = "Interface"
+version = "0.2.0"
+description = "Replaces the game's windows with a modern interface you can restyle and rearrange: drag windows anywhere (their positions are kept), choose a theme and size, and edit the look or layout of any window with the CustomUI folder's style and markup files. Windows not replaced yet show the game's own."
+conflicts = ["ExpBars"]
+libs = ["user32.lib", "gdi32.lib"]
+
+[settings.Windows]
+type = "list"
+of = "string"
+label = "Replaced windows"
+description = "The windows drawn by CustomUI; the others keep the game's look. Available: basicinfo, status, inventory, equipment, skills, tooltip, roundtooltip."
+default = ["basicinfo", "status", "inventory", "equipment", "skills", "tooltip", "roundtooltip"]
+
+[settings.Theme]
+type = "enum"
+values = ["Dark", "Light", "Classic"]
+default = "Dark"
+label = "Theme"
+
+[settings.Theme.choices]
+Dark = { label = "Dark", description = "Dark glass panels with bright text." }
+Light = { label = "Light", description = "Light panels with dark text." }
+Classic = { label = "Classic", description = "Blue-grey panels close to the game's own colours." }
+
+[settings.Scale]
+type = "float"
+label = "Size"
+description = "Size of every CustomUI window and text; 1 is the default."
+default = 1.0
+min = 0.75
+max = 2.0
+
+[settings.Opacity]
+type = "float"
+label = "Window opacity"
+description = "Opacity of window backgrounds, from 0.3 (see-through) to 1 (solid)."
+default = 0.92
+min = 0.3
+max = 1.0
+
+[vendor]
+sources = [
+  "ThirdParty/rmlui/Source/Core/BaseXMLParser.cpp",
+  "ThirdParty/rmlui/Source/Core/Box.cpp",
+  "ThirdParty/rmlui/Source/Core/BoxShadowCache.cpp",
+  "ThirdParty/rmlui/Source/Core/CallbackTexture.cpp",
+  "ThirdParty/rmlui/Source/Core/Clock.cpp",
+  "ThirdParty/rmlui/Source/Core/CompiledFilterShader.cpp",
+  "ThirdParty/rmlui/Source/Core/ComputeProperty.cpp",
+  "ThirdParty/rmlui/Source/Core/ComputedValues.cpp",
+  "ThirdParty/rmlui/Source/Core/Context.cpp",
+  "ThirdParty/rmlui/Source/Core/ContextInstancer.cpp",
+  "ThirdParty/rmlui/Source/Core/ContextInstancerDefault.cpp",
+  "ThirdParty/rmlui/Source/Core/ConvolutionFilter.cpp",
+  "ThirdParty/rmlui/Source/Core/Core.cpp",
+  "ThirdParty/rmlui/Source/Core/DataController.cpp",
+  "ThirdParty/rmlui/Source/Core/DataControllerDefault.cpp",
+  "ThirdParty/rmlui/Source/Core/DataExpression.cpp",
+  "ThirdParty/rmlui/Source/Core/DataModel.cpp",
+  "ThirdParty/rmlui/Source/Core/DataModelHandle.cpp",
+  "ThirdParty/rmlui/Source/Core/DataTypeRegister.cpp",
+  "ThirdParty/rmlui/Source/Core/DataVariable.cpp",
+  "ThirdParty/rmlui/Source/Core/DataView.cpp",
+  "ThirdParty/rmlui/Source/Core/DataViewDefault.cpp",
+  "ThirdParty/rmlui/Source/Core/Decorator.cpp",
+  "ThirdParty/rmlui/Source/Core/DecoratorGradient.cpp",
+  "ThirdParty/rmlui/Source/Core/DecoratorNinePatch.cpp",
+  "ThirdParty/rmlui/Source/Core/DecoratorShader.cpp",
+  "ThirdParty/rmlui/Source/Core/DecoratorText.cpp",
+  "ThirdParty/rmlui/Source/Core/DecoratorTiled.cpp",
+  "ThirdParty/rmlui/Source/Core/DecoratorTiledBox.cpp",
+  "ThirdParty/rmlui/Source/Core/DecoratorTiledHorizontal.cpp",
+  "ThirdParty/rmlui/Source/Core/DecoratorTiledImage.cpp",
+  "ThirdParty/rmlui/Source/Core/DecoratorTiledVertical.cpp",
+  "ThirdParty/rmlui/Source/Core/DecoratorUtilities.cpp",
+  "ThirdParty/rmlui/Source/Core/DocumentHeader.cpp",
+  "ThirdParty/rmlui/Source/Core/EffectSpecification.cpp",
+  "ThirdParty/rmlui/Source/Core/Element.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementAnimation.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementBackgroundBorder.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementDefinition.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementDocument.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementEffects.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementHandle.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementInstancer.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementMeta.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementScroll.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementStyle.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementText.cpp",
+  "ThirdParty/rmlui/Source/Core/ElementUtilities.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/ElementForm.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/ElementFormControl.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/ElementFormControlInput.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/ElementFormControlSelect.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/ElementFormControlTextArea.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/ElementImage.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/ElementLabel.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/ElementProgress.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/ElementTabSet.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/ElementTextSelection.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/InputType.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/InputTypeButton.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/InputTypeCheckbox.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/InputTypeRadio.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/InputTypeRange.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/InputTypeSubmit.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/InputTypeText.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/WidgetDropDown.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/WidgetSlider.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/WidgetTextInput.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/WidgetTextInputMultiLine.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/WidgetTextInputSingleLine.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/WidgetTextInputSingleLinePassword.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/XMLNodeHandlerSelect.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/XMLNodeHandlerTabSet.cpp",
+  "ThirdParty/rmlui/Source/Core/Elements/XMLNodeHandlerTextArea.cpp",
+  "ThirdParty/rmlui/Source/Core/Event.cpp",
+  "ThirdParty/rmlui/Source/Core/EventDispatcher.cpp",
+  "ThirdParty/rmlui/Source/Core/EventInstancer.cpp",
+  "ThirdParty/rmlui/Source/Core/EventInstancerDefault.cpp",
+  "ThirdParty/rmlui/Source/Core/EventListenerInstancer.cpp",
+  "ThirdParty/rmlui/Source/Core/EventSpecification.cpp",
+  "ThirdParty/rmlui/Source/Core/Factory.cpp",
+  "ThirdParty/rmlui/Source/Core/FileInterface.cpp",
+  "ThirdParty/rmlui/Source/Core/FileInterfaceDefault.cpp",
+  "ThirdParty/rmlui/Source/Core/Filter.cpp",
+  "ThirdParty/rmlui/Source/Core/FilterBasic.cpp",
+  "ThirdParty/rmlui/Source/Core/FilterBlur.cpp",
+  "ThirdParty/rmlui/Source/Core/FilterDropShadow.cpp",
+  "ThirdParty/rmlui/Source/Core/FontEffect.cpp",
+  "ThirdParty/rmlui/Source/Core/FontEffectBlur.cpp",
+  "ThirdParty/rmlui/Source/Core/FontEffectGlow.cpp",
+  "ThirdParty/rmlui/Source/Core/FontEffectInstancer.cpp",
+  "ThirdParty/rmlui/Source/Core/FontEffectOutline.cpp",
+  "ThirdParty/rmlui/Source/Core/FontEffectShadow.cpp",
+  "ThirdParty/rmlui/Source/Core/FontEngineInterface.cpp",
+  "ThirdParty/rmlui/Source/Core/Geometry.cpp",
+  "ThirdParty/rmlui/Source/Core/GeometryBackgroundBorder.cpp",
+  "ThirdParty/rmlui/Source/Core/GeometryBoxShadow.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/BlockContainer.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/BlockFormattingContext.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/ContainerBox.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/FlexFormattingContext.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/FloatedBoxSpace.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/FormattingContext.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/InlineBox.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/InlineContainer.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/InlineLevelBox.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/LayoutBox.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/LayoutDetails.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/LayoutEngine.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/LayoutPools.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/LineBox.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/ReplacedFormattingContext.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/TableFormattingContext.cpp",
+  "ThirdParty/rmlui/Source/Core/Layout/TableFormattingDetails.cpp",
+  "ThirdParty/rmlui/Source/Core/Log.cpp",
+  "ThirdParty/rmlui/Source/Core/LogDefault.cpp",
+  "ThirdParty/rmlui/Source/Core/Math.cpp",
+  "ThirdParty/rmlui/Source/Core/Memory.cpp",
+  "ThirdParty/rmlui/Source/Core/MeshUtilities.cpp",
+  "ThirdParty/rmlui/Source/Core/ObserverPtr.cpp",
+  "ThirdParty/rmlui/Source/Core/Plugin.cpp",
+  "ThirdParty/rmlui/Source/Core/PluginRegistry.cpp",
+  "ThirdParty/rmlui/Source/Core/Profiling.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertiesIteratorView.cpp",
+  "ThirdParty/rmlui/Source/Core/Property.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyDefinition.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyDictionary.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserAnimation.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserBoxShadow.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserColorStopList.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserColour.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserDecorator.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserFilter.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserFontEffect.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserKeyword.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserNumber.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserRatio.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserString.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertyParserTransform.cpp",
+  "ThirdParty/rmlui/Source/Core/PropertySpecification.cpp",
+  "ThirdParty/rmlui/Source/Core/RenderInterface.cpp",
+  "ThirdParty/rmlui/Source/Core/RenderInterfaceCompatibility.cpp",
+  "ThirdParty/rmlui/Source/Core/RenderManager.cpp",
+  "ThirdParty/rmlui/Source/Core/RenderManagerAccess.cpp",
+  "ThirdParty/rmlui/Source/Core/ScriptInterface.cpp",
+  "ThirdParty/rmlui/Source/Core/ScrollController.cpp",
+  "ThirdParty/rmlui/Source/Core/Spritesheet.cpp",
+  "ThirdParty/rmlui/Source/Core/Stream.cpp",
+  "ThirdParty/rmlui/Source/Core/StreamFile.cpp",
+  "ThirdParty/rmlui/Source/Core/StreamMemory.cpp",
+  "ThirdParty/rmlui/Source/Core/StringUtilities.cpp",
+  "ThirdParty/rmlui/Source/Core/StyleSheet.cpp",
+  "ThirdParty/rmlui/Source/Core/StyleSheetContainer.cpp",
+  "ThirdParty/rmlui/Source/Core/StyleSheetFactory.cpp",
+  "ThirdParty/rmlui/Source/Core/StyleSheetNode.cpp",
+  "ThirdParty/rmlui/Source/Core/StyleSheetParser.cpp",
+  "ThirdParty/rmlui/Source/Core/StyleSheetSelector.cpp",
+  "ThirdParty/rmlui/Source/Core/StyleSheetSpecification.cpp",
+  "ThirdParty/rmlui/Source/Core/SystemInterface.cpp",
+  "ThirdParty/rmlui/Source/Core/Template.cpp",
+  "ThirdParty/rmlui/Source/Core/TemplateCache.cpp",
+  "ThirdParty/rmlui/Source/Core/Texture.cpp",
+  "ThirdParty/rmlui/Source/Core/TextureDatabase.cpp",
+  "ThirdParty/rmlui/Source/Core/TextureLayout.cpp",
+  "ThirdParty/rmlui/Source/Core/TextureLayoutRectangle.cpp",
+  "ThirdParty/rmlui/Source/Core/TextureLayoutRow.cpp",
+  "ThirdParty/rmlui/Source/Core/TextureLayoutTexture.cpp",
+  "ThirdParty/rmlui/Source/Core/Traits.cpp",
+  "ThirdParty/rmlui/Source/Core/Transform.cpp",
+  "ThirdParty/rmlui/Source/Core/TransformPrimitive.cpp",
+  "ThirdParty/rmlui/Source/Core/TransformState.cpp",
+  "ThirdParty/rmlui/Source/Core/TransformUtilities.cpp",
+  "ThirdParty/rmlui/Source/Core/Tween.cpp",
+  "ThirdParty/rmlui/Source/Core/TypeConverter.cpp",
+  "ThirdParty/rmlui/Source/Core/URL.cpp",
+  "ThirdParty/rmlui/Source/Core/Variant.cpp",
+  "ThirdParty/rmlui/Source/Core/WidgetScroll.cpp",
+  "ThirdParty/rmlui/Source/Core/XMLNodeHandler.cpp",
+  "ThirdParty/rmlui/Source/Core/XMLNodeHandlerBody.cpp",
+  "ThirdParty/rmlui/Source/Core/XMLNodeHandlerDefault.cpp",
+  "ThirdParty/rmlui/Source/Core/XMLNodeHandlerHead.cpp",
+  "ThirdParty/rmlui/Source/Core/XMLNodeHandlerTemplate.cpp",
+  "ThirdParty/rmlui/Source/Core/XMLParseTools.cpp",
+  "ThirdParty/rmlui/Source/Core/XMLParser.cpp",
+]
+includes = ["ThirdParty/rmlui/Include"]
+defines = ["RMLUI_STATIC_LIB", "RMLUI_CUSTOM_CONFIGURATION_FILE=<RmlConfig.h>"]
+std = "c++17"

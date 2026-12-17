@@ -893,6 +893,22 @@ ClickArea.description=Reduce el rectángulo mínimo clicable que el cliente impo
 ClickArea.Shift.label=Factor de reducción
 ClickArea.Shift.description=Divide el mínimo entre 2^Shift: 0 = sin cambios, 1 = la mitad, 2 = un cuarto, 3 = un octavo, 4 = un dieciseisavo.
 
+# CustomUI
+CustomUI.description=Sustituye las ventanas del juego por una interfaz moderna que puedes reestilizar y reorganizar: arrastra las ventanas a cualquier lugar (sus posiciones se conservan), elige un tema y un tamaño, y edita el aspecto o la disposición de cualquier ventana con los archivos de estilo y de marcado de la carpeta CustomUI. Las ventanas aún no sustituidas muestran las del juego.
+CustomUI.Windows.label=Ventanas sustituidas
+CustomUI.Windows.description=Las ventanas que dibuja CustomUI; las demás conservan el aspecto del juego. Disponibles: basicinfo, status, inventory, equipment, skills, tooltip, roundtooltip.
+CustomUI.Theme.label=Tema
+CustomUI.Theme.Dark.label=Oscuro
+CustomUI.Theme.Dark.description=Paneles oscuros translúcidos con texto claro.
+CustomUI.Theme.Light.label=Claro
+CustomUI.Theme.Light.description=Paneles claros con texto oscuro.
+CustomUI.Theme.Classic.label=Clásico
+CustomUI.Theme.Classic.description=Paneles gris azulado parecidos a los colores del juego.
+CustomUI.Scale.label=Tamaño
+CustomUI.Scale.description=Tamaño de todas las ventanas y textos de CustomUI; 1 es el valor por defecto.
+CustomUI.Opacity.label=Opacidad de las ventanas
+CustomUI.Opacity.description=Opacidad del fondo de las ventanas, de 0.3 (translúcido) a 1 (opaco).
+
 # DisableDoram
 DisableDoram.description=Desactiva la raza Doram en la pantalla de creación de personaje, como si MakeableRace.Doram de ExternalSettings del servidor fuera false.
 
