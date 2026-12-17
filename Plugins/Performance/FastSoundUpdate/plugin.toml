@@ -1,0 +1,7 @@
+name = "FastSoundUpdate"
+category = "Performance"
+version = "1.0.0"
+description = "Saves a system call on every frame: once the background music has finished fading, the game stops asking Windows whether the fade has finished. Music and fades behave as before. Use /optimize off to compare."
+
+[dependencies]
+OptimizeSwitch = "^2.0.0"

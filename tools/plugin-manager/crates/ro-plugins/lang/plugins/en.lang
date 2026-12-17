@@ -1489,6 +1489,9 @@ EffectParticlePool.description=Keeps the game smooth when many skills start at o
 # FastObsoleteCheck
 FastObsoleteCheck.description=Starts the game several seconds faster: the check for obsolete minimap images in data.grf, done before the window appears, only looks at the archive's minimap images instead of every file. The same files are removed.
 
+# FastSoundUpdate
+FastSoundUpdate.description=Saves a system call on every frame: once the background music has finished fading, the game stops asking Windows whether the fade has finished. Music and fades behave as before. Use /optimize off to compare.
+
 # FixCameraShakeFps
 FixCameraShakeFps.description=Keeps camera shake at a consistent speed as your frame rate changes. Respects the game's screen shake setting. Use /optimize off to compare.
 FixCameraShakeFps.ReferenceFps.label=Shake reference rate (FPS)
