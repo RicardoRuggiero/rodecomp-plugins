@@ -237,7 +237,7 @@ ChatColors.PublicSelf.description=Cor RRGGBB do seu próprio chat público.
 # ChatFilters
 ChatFilters.description=Desliga o ruído de chat do lado do cliente: o filtro de palavrões do manner.txt e os avisos falsos de nome parecido nas mensagens privadas.
 ChatFilters.NoSwearFilter.label=Desligar o filtro de palavrões
-ChatFilters.NoSwearFilter.description=O manner.txt nunca Ã© carregado, entÃ£o nenhuma palavra Ã© censurada. Ligado por padrÃ£o.
+ChatFilters.NoSwearFilter.description=O manner.txt nunca é carregado, então nenhuma palavra é censurada. Ligado por padrão.
 ChatFilters.NoLookalikeWarning.label=Sem aviso de nome parecido
 ChatFilters.NoLookalikeWarning.description=As mensagens privadas recebidas não mostram mais os avisos "not your guildsman" / "not in your Friend List".
 
@@ -758,8 +758,8 @@ SmoothMapAnimations.SmoothAnimations.description=Objetos animados do mapa (moinh
 
 # SmoothSprites
 SmoothSprites.description=Suaviza as animações de personagens e monstros com quadros extras. Ativado por padrão.
-SmoothSprites.SmoothSprites.label=AnimaÃ§Ãµes de personagens suaves
-SmoothSprites.SmoothSprites.description=Monstros, NPCs e personagens dos jogadores se movem passando por imagens intermediÃ¡rias extras geradas a partir dos quadros da prÃ³pria animaÃ§Ã£o, de modo que suas animaÃ§Ãµes ficam vÃ¡rias vezes mais suaves; os quadros desenhados nÃ£o sÃ£o alterados e as imagens intermediÃ¡rias usam apenas as cores do prÃ³prio sprite. AnimaÃ§Ãµes cujos quadros sÃ£o diferentes demais para serem ligados mantÃªm a animaÃ§Ã£o do jogo. Ativado por padrÃ£o.
+SmoothSprites.SmoothSprites.label=Animações de personagens suaves
+SmoothSprites.SmoothSprites.description=Monstros, NPCs e personagens dos jogadores se movem passando por imagens intermediárias extras geradas a partir dos quadros da própria animação, de modo que suas animações ficam várias vezes mais suaves; os quadros desenhados não são alterados e as imagens intermediárias usam apenas as cores do próprio sprite. Animações cujos quadros são diferentes demais para serem ligados mantêm a animação do jogo. Ativado por padrão.
 
 # WeatherEffects
 WeatherEffects.description=Escolha o clima, incluindo chuva e neve que param nos telhados, nas árvores e na água. Desativado por padrão.
@@ -1233,7 +1233,7 @@ UiTweaks.HideZeroLastLogin.description=A lista de membros do clã deixa a data d
 UiTweaks.CloseCutinOnEsc.label=Esc fecha a ilustração do NPC
 UiTweaks.CloseCutinOnEsc.description=Esc primeiro fecha uma ilustração de NPC aberta antes de fechar janelas ou abrir o menu de opções.
 UiTweaks.ChatAltGr.label=Caracteres AltGr nas caixas de texto
-UiTweaks.ChatAltGr.description=Os caracteres digitados com AltGr (Ctrl+Alt), como o @ em muitos layouts de teclado, chegam Ã  caixa de texto em que vocÃª estÃ¡ digitando (chat, sussurros, as linhas de emoticons do Alt+M e qualquer outra caixa) em vez de acionar um atalho. Alt ou Ctrl sozinhos continuam funcionando como atalho. Ativado por padrÃ£o.
+UiTweaks.ChatAltGr.description=Os caracteres digitados com AltGr (Ctrl+Alt), como o @ em muitos layouts de teclado, chegam à caixa de texto em que você está digitando (chat, sussurros, as linhas de emoticons do Alt+M e qualquer outra caixa) em vez de acionar um atalho. Alt ou Ctrl sozinhos continuam funcionando como atalho. Ativado por padrão.
 UiTweaks.VendingLimit.label=Limite de preço de venda
 UiTweaks.VendingLimit.description=Maior preço que uma loja de venda aceita sem limitar (o jogo limita em 1.000.000.000). No máximo 2.147.483.647; o servidor também precisa permitir.
 UiTweaks.PlainNameBrackets.label=Colchetes simples nos nomes

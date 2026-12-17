@@ -373,6 +373,24 @@ mod tests {
         assert!(unused.is_empty(), "keys in en.lang that the code never uses: {unused:?}");
     }
 
+    /// UTF-8 decoded as Windows-1252 and saved again ("animaÃ§Ã£o"): `Ã` or `Â` followed by what was a continuation
+    /// byte. No real text in these languages has that pair.
+    #[test]
+    fn no_text_is_double_encoded() {
+        let continuation = |c: char| matches!(c, '\u{80}'..='\u{bf}' | '\u{152}'..='\u{2122}');
+        for lang in Lang::ALL {
+            for (file, source) in [("", lang.source()), ("plugins/", lang.plugin_source())] {
+                for (number, line) in source.lines().enumerate() {
+                    let mut chars = line.chars().peekable();
+                    while let Some(c) = chars.next() {
+                        let bad = matches!(c, 'Ã' | 'Â') && chars.peek().is_some_and(|&next| continuation(next));
+                        assert!(!bad, "{file}{}.lang:{}: double-encoded UTF-8: {line}", lang.code(), number + 1);
+                    }
+                }
+            }
+        }
+    }
+
     /// The plugin texts: every file parses, translations only name texts of the English snapshot, nothing is empty,
     /// and a translation applies only while its English is the plugin's current one.
     #[test]
