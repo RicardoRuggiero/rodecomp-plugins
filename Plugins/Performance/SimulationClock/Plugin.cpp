@@ -5,12 +5,12 @@
 // ReuseWorldFrames (needs WorldRate): on a frame of CGameMode::Update where nothing the world pass reads changed, the
 // renderer re-queues the world it captured from the last CView::Render instead of the game rebuilding it; the UI,
 // cursor and minimap are still drawn by the game that frame. A world snapshot is reused only when:
-// - no simulation tick elapsed this frame (GetSkipFrameCount 0) or on the previous one (whose tick frame may have
-//   cleared the sprite atlas), no packet arrived (CSession::m_lastReceiveTick), no surface restore is pending;
+// - no simulation tick elapsed this frame, the atlas hasn't expired pages since capture, no packet arrived
+//   (CSession::m_lastReceiveTick) and no surface restore is pending;
 // - the camera's view matrix and eye, the viewport, the mouse, the ground cursor and the homunculus target are
 //   bit-identical to the captured frame's;
-// - it is younger than 1 / WorldRate: sprites and effects animate by time, so the world is still rebuilt at least
-//   WorldRate times per second, as the world update itself is;
+// - the next refresh is not due. Expensive passes back off optional refreshes to the simulation cadence;
+//   input, camera changes, packets and real ticks still invalidate the picture immediately;
 // - the renderer accepted the capture (RendererCore_BeginWorldCapture), is still able to replay it, and the
 //   optimization switch is on and unchanged.
 // Hooks: GetSkipFrameCount (this frame's tick count), CGameMode::Update (scope, pending atlas clear / surface
@@ -34,6 +34,7 @@
 #include "Contents/World/World.h"
 #include "Contents/World/WorldModelView.h"
 #include "Render/Renderer.h"
+#include "Render/Textures/SpriteAtlas.h"
 
 #include <windows.h>
 
@@ -54,6 +55,8 @@ namespace {
 
   LONGLONG g_interval;  // QPC ticks between two extra passes
   LONGLONG g_due;       // QPC time of the next allowed extra pass
+  LONGLONG g_tickInterval, g_passStart;
+  bool g_busy;
   const CWorld* g_world;
   unsigned g_worldRevision;
 
@@ -72,7 +75,8 @@ namespace {
       }
       g_world = this;
       // Do not catch up extra passes after a pause or a slow frame.
-      g_due = now + g_interval;
+      g_passStart = now;
+      g_due = now + (g_busy ? g_tickInterval : g_interval);
       ++g_worldRevision;
       (this->*g_onProcess)();
     }
@@ -84,6 +88,7 @@ namespace {
 
   // RendererCore's snapshot API (game thread only).
   bool (*g_beginCapture)();
+  void (*g_finishGeometry)();
   void (*g_endCapture)();
   bool (*g_replay)();
   void (*g_drop)();
@@ -102,7 +107,7 @@ namespace {
 
   bool g_inUpdate;      // inside CGameMode::Update
   int g_frames = -1;    // GetSkipFrameCount of this Update, -1 before it
-  bool g_tickBefore;    // the previous Update ran simulation ticks
+  void (SpriteAtlas::*g_expire)();
   bool g_reuse;         // this frame's CView::Render replays the snapshot (decided at CActorPickNode::Clear)
   bool g_snapshot;      // the renderer holds a world captured by the last CView::Render
   const CView* g_snapshotView;
@@ -116,6 +121,13 @@ namespace {
     if (!core) {
       g_host->Log("%s: RendererCore is not loaded, world frames are always rebuilt", kName);
       return;
+    }
+    if (const auto circles = GetModuleHandleA("BatchedCastingCircles.dll")) {
+      g_finishGeometry = reinterpret_cast<void (*)()>(GetProcAddress(circles, "BatchedCastingCircles_FinishGeometry"));
+      if (!g_finishGeometry) {
+        g_host->Log("%s: world reuse needs BatchedCastingCircles 1.4 or newer when installed", kName);
+        return;
+      }
     }
     g_beginCapture = reinterpret_cast<bool (*)()>(GetProcAddress(core, "RendererCore_BeginWorldCapture"));
     g_endCapture = reinterpret_cast<void (*)()>(GetProcAddress(core, "RendererCore_EndWorldCapture"));
@@ -159,7 +171,7 @@ namespace {
   // Whether this frame's world pass would draw what the snapshot holds. Called from CActorPickNode::Clear in
   // CGameMode::Update, after the ticks, input and camera of this frame, right before CView::Render.
   bool CanReuse() {
-    if (!g_snapshot || g_frames != 0 || g_tickBefore || g_restoreSurfaces != 0) return false;
+    if (!g_snapshot || g_frames != 0 || g_restoreSurfaces != 0) return false;
     if (!OptimizeSwitch_Enabled() || OptimizeSwitch_Generation() != g_generation) return false;
     // A real pass can run earlier than the snapshot's age limit (input, a tick or a map change).
     if (g_snapshotRevision != g_worldRevision || Now() >= g_due) return false;
@@ -176,12 +188,20 @@ namespace {
     return frames;
   }
 
+  // Only an actual expiry pass can recycle atlas pages. It runs before the world draw,
+  // so the completed tick's new geometry is safe to retain for the next frame.
+  struct AtlasHook : SpriteAtlas {
+    void ExpireDetour() {
+      Drop();
+      (this->*g_expire)();
+    }
+  };
+
   struct ModeHook : CGameMode {
     void UpdateDetour() {
       if (!g_apiResolved) ResolveApi();
-      // g_updateTick > 0 here: this Update may clear the sprite atlas; a surface restore resets textures.
-      g_tickBefore = g_updateTick > 0;
-      if (g_tickBefore || g_restoreSurfaces != 0 || OptimizeSwitch_Generation() != g_generation) Drop();
+      if (g_restoreSurfaces != 0 || OptimizeSwitch_Generation() != g_generation) Drop();
+      g_passStart = 0;
       g_inUpdate = true;
       g_frames = -1;
       g_reuse = false;
@@ -193,6 +213,8 @@ namespace {
     void InitializeDetour(const char* name) {
       Drop();
       g_world = nullptr;
+      g_busy = false;
+      g_passStart = 0;
       (this->*g_initialize)(name);
     }
 
@@ -230,12 +252,28 @@ namespace {
         Drop();
         (g_actorPickNode.*g_clear)();
       }
-      const bool capturing = OptimizeSwitch_Enabled() && g_frames == 0 && !g_tickBefore && g_beginCapture();
+      const bool capturing = OptimizeSwitch_Enabled() && g_frames >= 0 && g_beginCapture();
       (this->*g_render)();
       if (!capturing) {
         Drop();
         return;
       }
+      const auto now = Now();
+      if (g_passStart && g_tickInterval > g_interval) {
+        // Measure only frames which actually processed the world, not the age of a
+        // retained picture invalidated by a mouse move. Hysteresis prevents flapping.
+        const auto cost = now - g_passStart;
+        g_busy = cost > g_interval / (g_busy ? 4 : 2);
+        g_due = g_passStart + (g_busy ? g_tickInterval : g_interval);
+      }
+      if (now >= g_due) {
+        g_drop();
+        g_snapshot = false;
+        return;
+      }
+      // Workers write command counts and geometry after CView::Render. The capture
+      // sizes its storage in a separate pass, so both passes must see identical data.
+      if (g_finishGeometry) g_finishGeometry();
       g_endCapture();
       g_snapshot = true;
       g_snapshotView = this;
@@ -247,6 +285,7 @@ namespace {
 
   bool InstallReuse(const RoHostApi* host) {
     return ro::Hook(host, &GetSkipFrameCount, &SkipFramesDetour, g_skipFrames, kName) &&
+           ro::Hook(host, &SpriteAtlas::ClearExpired, &AtlasHook::ExpireDetour, g_expire, kName) &&
            ro::HookVirtual<&CGameMode::Update>(host, &ModeHook::UpdateDetour, g_update, kName) &&
            ro::HookVirtual<&CGameMode::Initialize>(host, &ModeHook::InitializeDetour, g_initialize, kName) &&
            ro::HookVirtual<&CGameMode::End>(host, &ModeHook::EndDetour, g_end, kName) &&
@@ -272,6 +311,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   LARGE_INTEGER frequency;
   QueryPerformanceFrequency(&frequency);
   g_interval = frequency.QuadPart / rate;
+  g_tickInterval = frequency.QuadPart / 60;
   host->Log("%s: between the game's 60 Hz steps, the world refreshes at most %lld times per second", kName, rate);
   if (!ro::Hook(host, &CWorld::OnProcess, &WorldHook::OnProcessDetour, g_onProcess, kName)) return false;
   return !reuse || InstallReuse(host);

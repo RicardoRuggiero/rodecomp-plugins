@@ -14,14 +14,16 @@ namespace {
   struct Snapshot {
     unsigned generation = 0;
     bool capturing = false, valid = false;
-    PluginFrameQueues queues;
+    // At most two previous frames are drawing while the producer builds the next.
+    std::shared_ptr<PluginFrameQueues> slots[3];
+    std::shared_ptr<PluginFrameQueues>* current = nullptr;
     std::vector<LightmappedPrimitive> light;
     std::vector<RenderCommand*> sources;
   } saved;
 
   template<class Function>
   void VisitQueues(PluginRenderer& game, Function fn) {
-    auto& q = saved.queues;
+    auto& q = **saved.current;
     fn(game.opaqueQueue, q.opaque);
     fn(game.preOpaqueQueue, q.preOpaque);
     fn(game.postOpaqueQueue, q.postOpaque);
@@ -73,7 +75,21 @@ void RendererCore_DropWorldSnapshot() {
 
 bool RendererCore_BeginWorldCapture() {
   RendererCore_DropWorldSnapshot();
-  if (!Available()) return false;
+  // Select storage before VisitQueues binds its output references, even for the empty check.
+  // Never overwrite commands still in use by the render thread.
+  saved.current = nullptr;
+  for (auto& slot : saved.slots) {
+    if (!slot) slot = std::make_shared<PluginFrameQueues>();
+    if (slot.use_count() == 1) {
+      saved.current = &slot;
+      break;
+    }
+  }
+  if (!saved.current || !Available()) return false;
+  // Release pins for every completed frame before allocating this pass's blocks.
+  for (auto& slot : saved.slots) {
+    if (slot.use_count() == 1) slot->effects.blocks.clear();
+  }
   saved.generation = resources.load(std::memory_order_acquire);
   saved.capturing = true;
   return true;
@@ -94,16 +110,31 @@ void RendererCore_EndWorldCapture() {
     dst.vertices = dst.quad;
   }
   VisitQueues(r, [](auto& input, auto& output) { output = input; });
-  auto& q = saved.queues;
+  auto& q = **saved.current;
   auto& sources = saved.sources;
   sources.clear();
   VisitCommands(q, [&](RenderCommand* c) { sources.push_back(c); });
   // Preserve address tie-break order for equal-depth sprites and shared commands.
   std::sort(sources.begin(), sources.end(), std::less<RenderCommand*>{});
   sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
+  // Casting circles are already in frame-owned storage. Retain the active blocks
+  // instead of copying millions of vertex bytes for every world refresh.
+  q.effects.blocks.assign(r.effects.blocks.begin(), r.effects.blocks.begin() + r.effects.active);
+  auto& ranges = q.vertexRanges;
+  ranges.clear();
+  for (const auto& block : q.effects.blocks)
+    ranges.emplace_back(block.get(), block.get() + EffectVertices::blockSize);
+  std::sort(ranges.begin(), ranges.end());
+  const auto needsCopy = [&](const RenderCommand& cmd) {
+    if (cmd.vertexCount <= 0) return false;
+    if (ranges.empty()) return true;
+    auto it = std::upper_bound(ranges.begin(), ranges.end(), cmd.vertices,
+                               [](const RenderVertex* v, const auto& range) { return v < range.first; });
+    return it == ranges.begin() || cmd.vertices >= (--it)->second;
+  };
   std::size_t vertices = 0, indices = 0;
   for (const auto* c : sources) {
-    if (c->vertexCount > 0) vertices += c->vertexCount;
+    if (needsCopy(*c)) vertices += c->vertexCount;
     if (c->indices) indices += c->indexCount;
   }
   q.commands.resize(sources.size());
@@ -114,7 +145,7 @@ void RendererCore_EndWorldCapture() {
   for (std::size_t i = 0; i < sources.size(); ++i) {
     auto& dst = q.commands[i];
     dst = *sources[i];
-    if (dst.vertexCount > 0) {
+    if (needsCopy(dst)) {
       std::copy_n(dst.vertices, dst.vertexCount, v);
       dst.vertices = v;
       v += dst.vertexCount;
@@ -129,6 +160,15 @@ void RendererCore_EndWorldCapture() {
     c = &q.commands[std::lower_bound(sources.begin(), sources.end(), c, std::less<RenderCommand*>{}) - sources.begin()];
   });
   sources.clear();
+  // Replays normally have the same depth queue. Sort once, using the same bitwise
+  // depth key and address tie-breaker as DrawQueues. Appended UI still goes through
+  // the normal ordering check and full sort if necessary.
+  if (q.depthSortedAlpha.size() >= 128) {
+    std::sort(q.depthSortedAlpha.begin(), q.depthSortedAlpha.end(), [](const auto& a, const auto& b) {
+      const auto left = DepthOrder(a.depth), right = DepthOrder(b.depth);
+      return left != right ? left < right : std::less<RenderCommand*>{}(a.primitive, b.primitive);
+    });
+  }
   saved.valid = true;
 }
 
@@ -136,6 +176,7 @@ bool RendererCore_ReplayWorld() {
   if (!saved.valid || saved.generation != resources.load(std::memory_order_acquire) || !Available()) return false;
   auto& r = *g_worldRenderer;
   VisitQueues(r, [](auto& output, auto& input) { output = input; });
+  r.replayWorld = *saved.current;
   // Snapshot() transfers the game's lightmapped pool to the render thread; don't give
   // that thread pointers into a retained buffer the next capture can overwrite.
   for (const auto& src : saved.light) {

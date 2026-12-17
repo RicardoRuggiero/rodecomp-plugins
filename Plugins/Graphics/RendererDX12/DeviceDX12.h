@@ -172,6 +172,7 @@ public:
   void World(const WorldDraw& draw, std::uint32_t key, const DrawConstants& constants, GpuResource* first, GpuResource* second) override;
   void ReleaseWorld(std::uint64_t id) override;
   bool Sprites(const SpriteQuad* quads, UINT count, std::uint32_t key, const DrawConstants& constants) override;
+  bool SubmitSprites(const SpriteQuad* quads, UINT count, std::uint32_t key, const DrawConstants& constants, bool paired);
 
 private:
   // One ExecuteIndirect command (m_worldSignature): root constants b0, root constants b1, vertex buffer, draw.

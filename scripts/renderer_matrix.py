@@ -8,6 +8,10 @@ installed client before each configuration. Large read-only assets are hard-link
     python scripts/renderer_matrix.py --client "C:/RO" --map prontera --out build/matrix/run1.json
     python scripts/renderer_matrix.py --client "C:/RO" --map prontera --baseline build/matrix/run1.json --out run2.json
 
+For a render-only crowd, stand near the source monster and pass --scenarios crowd --fixed-actors 1000
+--actor-job 1159 --actor-frame 0. The copies stay on a fixed grid at the selected standing frame. They are
+not simulated actors. The live world keeps running; no monsters are spawned and no screenshots taken.
+
 Configurations (all DirectX 12, VSync off, game loop delay 0):
     A 1920x1080, installed enhancements, HUD      E D at 1440x900
     B A without Grass                              F E at 1280x720
@@ -44,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools' / 'mcp-rout
 from router import pid_alive  # noqa: E402
 
 BACKENDS = {'dx12': (3, 'RendererDX12'), 'gl': (4, 'RendererOpenGL'), 'vk': (5, 'RendererVulkan')}
-HARDLINK_SUFFIXES = {'.grf', '.kafra', '.gpf', '.thor', '.bik', '.avi', '.mp3', '.wav', '.ogg', '.pdb', '.tga',
+HARDLINK_SUFFIXES = {'.grf', '.kafra', '.gpf', '.thor', '.bik', '.avi', '.mp3', '.wav', '.ogg', '.tga',
                      '.spr', '.act', '.gat', '.gnd', '.rsw', '.rsm', '.rsm2', '.str', '.pal', '.imf', '.ezv'}
 ENHANCEMENT_ROOTS = {'GraphicsCore', 'RenderLayer'}
 ENHANCEMENT_EXTRA = {'Auras', 'MagicPowerGlow', 'TorchFire'}
@@ -77,7 +81,9 @@ def log(message):
 def link_or_copy(source: Path, target: Path, link: bool):
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
-        if target.stat().st_size == source.stat().st_size and target.stat().st_mtime >= source.stat().st_mtime:
+        # Older benchmark directories linked PDBs to the installed client. Break those
+        # links before a test build can overwrite the installed executable's symbols.
+        if (link or target.stat().st_nlink == 1) and target.stat().st_size == source.stat().st_size and target.stat().st_mtime >= source.stat().st_mtime:
             return
         target.unlink()
     if link:
@@ -221,6 +227,9 @@ def configure(source: Path, client: Path, name: str, args) -> dict:
                        ('RO_BENCH_PITCH', args.pitch)):
         if value is not None:
             env[key] = str(value)
+    if args.fixed_actors:
+        env.update(RO_BENCH_ACTORS=str(args.fixed_actors), RO_BENCH_JOB=str(args.actor_job),
+                   RO_BENCH_FRAME=str(args.actor_frame))
     if args.gpu_time:
         env['RENDERERDX12_GPUTIME'] = '1'
     env.update(extra_env)
@@ -409,6 +418,12 @@ def scenario(client: Client, name: str, config: dict, args) -> dict:
         finally:
             client.call('game_open_window', {'window': 'inventory', 'open': False})
     if name == 'crowd':
+        if args.fixed_actors:
+            result = measure(client, name, args)
+            result['rendered_actors'] = args.fixed_actors
+            result['actor_job'] = args.actor_job
+            result['actor_frame'] = args.actor_frame
+            return result
         if 'game_actors' not in tools:
             raise Skip('GameControl has no game_actors')
         actors = client.call('game_actors', {'range': 15})
@@ -478,15 +493,29 @@ def session(folder: Path, args, env: dict, credentials, config: dict, names, sho
         if state.get('mode') != 'game':
             raise RuntimeError('The client left the world during warm-up.')
         out['location'] = place(client, state, args)
-        out['screenshot'] = screenshot(client, shots, label)
+        # Keep the clock and renderer out of screenshot/readback mode during timing runs.
+        out['screenshot'] = None if args.fixed_actors or args.no_screenshots else screenshot(client, shots, label)
         # Do not let the first independent driver window include login, shader setup,
         # map loading or a synchronous screenshot readback. PerfMonitor polls once/s.
         time.sleep(3.1)
         if out['screenshot'] and any(out['screenshot'][k] != config[k] for k in ('width', 'height')):
             raise RuntimeError(f"Unexpected render size: {out['screenshot']['width']}x{out['screenshot']['height']}")
+        def crowd_status():
+            lines = (folder / 'RoPluginHost.log').read_text(encoding='utf-8', errors='replace').splitlines()
+            events = [line for line in lines if 'BenchmarkScene: deterministic crowd ' in line]
+            ready = f'BenchmarkScene: deterministic crowd ready: {args.fixed_actors} actors, job {args.actor_job}'
+            if not events or not events[-1].endswith(ready):
+                raise RuntimeError(f'No deterministic crowd for job {args.actor_job}; check BenchmarkScene and nearby monsters')
+            return len(events)
+
         for name in names:
             try:
-                out['scenarios'][name] = scenario(client, name, config, args)
+                if args.fixed_actors:
+                    generation = crowd_status()
+                sample = scenario(client, name, config, args)
+                if args.fixed_actors and generation != crowd_status():
+                    raise RuntimeError('Deterministic crowd changed during sampling; discarding the window')
+                out['scenarios'][name] = sample
                 log(f'  {label} {name}: {out["scenarios"][name]["median"].get("fps")} fps')
             except Skip as reason:
                 out['scenarios'][name] = {'skipped': str(reason)}
@@ -517,6 +546,12 @@ def compare_runs(baseline: dict, current: dict) -> dict:
     for name, result in current['configs'].items():
         before = baseline.get('configs', {}).get(name, {})
         entry = {}
+        def fixture(run):
+            env = run.get('config', {}).get('env', {})
+            return env.get('RO_BENCH_ACTORS'), env.get('RO_BENCH_JOB'), env.get('RO_BENCH_FRAME')
+        if fixture(before) != fixture(result):
+            out[name] = {'skipped': 'different actor count, job or animation frame'}
+            continue
         for scene, data in result.get('scenarios', {}).items():
             old = before.get('scenarios', {}).get(scene, {})
             if 'windows' in data and 'windows' in old:
@@ -555,6 +590,10 @@ def main():
     parser.add_argument('--pitch', type=float, help='RO_BENCH_PITCH degrees for BenchmarkScene')
     parser.add_argument('--pan-speed', type=float, default=30, help='camera scenario, degrees per second')
     parser.add_argument('--crowd-min', type=int, default=20, help='actors in sight for the crowd scenario')
+    parser.add_argument('--fixed-actors', type=int, default=0, help='render a repeatable crowd from a nearby monster (0: normal scene)')
+    parser.add_argument('--actor-job', type=int, default=1159, help='monster job to use for --fixed-actors (default: Phreeoni)')
+    parser.add_argument('--actor-frame', type=int, default=0, help='zero-based standing animation frame to hold')
+    parser.add_argument('--no-screenshots', action='store_true', help='skip screenshot readback and image comparisons')
     parser.add_argument('--allow-gameplay', action='store_true', help='permit walking to --cell and combat')
     parser.add_argument('--windows', type=int, default=10, help='one-second windows per scenario')
     parser.add_argument('--settle', type=float, default=10, help='seconds after login before measuring')
@@ -571,6 +610,10 @@ def main():
     parser.add_argument('--out', type=Path, required=True, help='results JSON')
     args = parser.parse_args()
 
+    if not 0 <= args.fixed_actors <= 1024 or not 1 <= args.actor_job <= 65535 or args.actor_frame < 0:
+        parser.error('expected --fixed-actors 0..1024, --actor-job 1..65535 and --actor-frame >= 0')
+    if args.fixed_actors and 'combat' in args.scenarios:
+        parser.error('combat requires real actors; omit --fixed-actors')
     if args.backend != 'dx12' and 'H' in args.configs:
         parser.error('H requires DX12; select --configs ABCDEFG for other drivers')
     unknown = set(args.configs) - set(CONFIGS) or set(args.scenarios) - set(SCENARIOS)

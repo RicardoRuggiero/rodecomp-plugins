@@ -1398,11 +1398,14 @@ ActorPickPool.description=Mantém o jogo rápido em multidões: a área clicáve
 ActorPickPool.Verify.label=Verificar com o jogo (diagnóstico)
 ActorPickPool.Verify.description=Também executa o código do próprio jogo para cada área clicável e escreve no RoPluginHost.log, a cada segundo, quantas foram comparadas e quantas diferiram. Apenas para testes: deixa o jogo mais lento.
 
+# AdaptiveCorpses
+AdaptiveCorpses.description=Quando aparecem 32 corpos ou mais em um segundo, eles desaparecem em meio segundo em vez de cerca de seis segundos. As animações de morte e os itens deixados no chão não mudam. Use /optimize off para restaurar a duração normal.
+
 # BatchedCastingCircles
 BatchedCastingCircles.description=Desenha os círculos de habilidades e teletransporte em conjunto em vez de um triângulo de cada vez. Ignora partes invisíveis e reutiliza círculos inalterados.
 
 # BenchmarkScene
-BenchmarkScene.description=Mantém a câmera e a interface estáveis durante os testes automáticos. Não interfere no jogo normal.
+BenchmarkScene.description=Mantém a câmera, a interface e um grupo opcional de monstros parados nas mesmas posições durante os testes automáticos. Não interfere no jogo normal.
 
 # EffectParticlePool
 EffectParticlePool.description=Reutiliza a memória de efeitos e partículas para evitar pausas quando são usadas várias habilidades ao mesmo tempo. A imagem não muda.
@@ -1501,7 +1504,7 @@ SimulationClock.description=Reduz as atualizações extras do mundo entre ciclos
 SimulationClock.WorldRate.label=Taxa de atualização dos personagens entre ciclos (por segundo)
 SimulationClock.WorldRate.description=0 atualiza o mundo a cada quadro, como de costume. Tente primeiro a taxa de atualização do monitor. Taxas baixas podem deixar movimentos e transições menos suaves. O jogo continua processando todos os ciclos de simulação.
 SimulationClock.ReuseWorldFrames.label=Reutilizar geometria inalterada
-SimulationClock.ReuseWorldFrames.description=Com uma taxa acima de 0, redesenha cenas inalteradas com a geometria armazenada entre atualizações. Janelas e cursor continuam sendo atualizados a cada quadro. Alguns efeitos impedem a reutilização. Desativado por padrão.
+SimulationClock.ReuseWorldFrames.description=Com uma taxa acima de 0, reutiliza cenários e sprites inalterados. Em cenas movimentadas, as atualizações extras podem cair para 60 por segundo. O jogo processa cada etapa da simulação e atualiza as janelas e o cursor a cada quadro. Desativado por padrão.
 
 # SleepDelays
 SleepDelays.description=Muda as esperas Sleep(0) e Sleep(1) do cliente: a pausa nos caminhos de carregamento/entrada e a espera do laço do jogo a cada quadro.

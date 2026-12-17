@@ -288,6 +288,7 @@ void PluginRenderer::CaptureState(PluginFrameQueues& q) {
   q.lightmapOn = g_serviceOptions.Get(TT_LIGHTMAP_ON_OFF) != 0;
   q.multitexture = g_multitexture;
   q.sequence = this->m_sequence++;
+  q.retainedWorld = std::move(replayWorld);
   if (g_fastGeometry) {
     world.Capture(q.world);
     q.batchSprites = device->fast && OptimizeSwitch_Enabled();
@@ -322,6 +323,25 @@ PluginFrameQueues::~PluginFrameQueues() {
   for (auto* block : this->vertexActive) delete block;
 }
 
+RenderVertex* RendererCore_EffectVertices(unsigned count) {
+  auto* r = g_worldRenderer;
+  if (!r || r != g_renderer || count > EffectVertices::blockSize) return nullptr;
+  auto& arena = r->effects;
+  if (!arena.active || arena.used + count > EffectVertices::blockSize) {
+    if (arena.active == arena.blocks.size()) arena.blocks.emplace_back();
+    auto& block = arena.blocks[arena.active];
+    if (block.use_count() != 1) {
+      block.reset(new RenderVertex[EffectVertices::blockSize]);
+      CountBuildAllocation(EffectVertices::blockSize * sizeof(RenderVertex));
+    }
+    ++arena.active;
+    arena.used = 0;
+  }
+  auto* vertices = arena.blocks[arena.active - 1].get() + arena.used;
+  arena.used += count;
+  return vertices;
+}
+
 void PluginRenderer::Snapshot(PluginFrameQueues& q) {
   BuildTimer timer(RendererBuildSnapshot);
   SwapQueues(*this, q);
@@ -331,6 +351,13 @@ void PluginRenderer::Snapshot(PluginFrameQueues& q) {
   this->m_commandIndex.Update(this->commands.m_commands);
   this->m_primitiveIndex.Update(this->primitives.m_commands);
   q.vertexRanges.clear();
+  // Transfer ownership rather than copying all projected effect vertices into q.vertices.
+  std::swap(effects, q.effects);
+  effects.Reset();
+  for (unsigned i = 0; i < q.effects.active; ++i) {
+    const auto* start = q.effects.blocks[i].get();
+    q.vertexRanges.emplace_back(start, start + EffectVertices::blockSize);
+  }
   for (const auto* block : this->vertices.m_active) q.vertexRanges.emplace_back(block->data(), block->data() + block->size());
   std::sort(q.vertexRanges.begin(), q.vertexRanges.end());
   const auto inVertexPool = [&](const RenderVertex* vertices) {
@@ -355,9 +382,12 @@ void PluginRenderer::Snapshot(PluginFrameQueues& q) {
   q.originals.clear();
   const std::uint16_t tag = static_cast<std::uint16_t>(0x8000u | (q.sequence & 0x7FFFu));
   std::size_t vertexCount = 0, indexCount = 0;
+  const auto* retained = q.retainedWorld.get();
+  const auto* firstSaved = retained ? retained->commands.data() : nullptr;
+  const auto* endSaved = firstSaved ? firstSaved + retained->commands.size() : nullptr;
   const auto visit = [&](RenderCommand*& slot) {
     RenderCommand* const command = slot;
-    if (!command) return;
+    if (!command || (firstSaved && command >= firstSaved && command < endSaved)) return;
     const bool primitive = this->m_primitiveIndex.Contains(command);
     const bool pooled = primitive || this->m_commandIndex.Contains(command);
     const bool ownVertices = command->vertexCount <= 0 || (primitive && command->vertices == static_cast<RenderPrimitive*>(command)->quad) ||
@@ -572,6 +602,8 @@ bool PluginRenderer::Draw() {
     device->state.Begin();
     if (ext) ext->drawing = {true, q.sequence, nullptr, nullptr, nullptr};
     this->DrawQueues(q);
+    effects.Reset();
+    replayWorld.reset();
     if (ext) {
       ext->drawing.active = false;
       ext->FrameDrawn(q.sequence);
@@ -606,6 +638,7 @@ bool PluginRenderer::Draw() {
     const RenderCommand* const begin = frame->commands.data();
     ext->drawing = {true, frame->sequence, begin, begin + frame->commands.size(), frame->originals.data()};
     this->DrawQueues(*frame);
+    frame->retainedWorld.reset();
     ext->drawing.active = false;
     this->m_queues = nullptr;
     this->device->state.End();

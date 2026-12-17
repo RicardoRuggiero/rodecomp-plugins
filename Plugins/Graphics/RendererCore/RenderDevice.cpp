@@ -213,6 +213,22 @@ void RenderDevice::DrawWorld(const WorldDraw& draw, GpuResource* texture, GpuRes
   fast->World(draw, key, derived.constants, texture, lightmap);
 }
 
+static AlphaSprites alphaSprites;
+
+void RendererCore_SetAlphaSprites(AlphaSprites draw) {
+  alphaSprites = draw;
+}
+
+bool RenderDevice::DrawAlphaSprites(const SpriteQuad* quads, UINT count) {
+  if (!extensions || !alphaSprites || m_lost || Target() || state.textureStage[1][D3DTSS_COLOROP] != D3DTOP_DISABLE)
+    return false;
+  const auto& derived = Pipeline(false);
+  if (!alphaSprites(fast, quads, count, derived.key, derived.constants)) return false;
+  CountDraw(count * 4, count * 2);
+  CountDraw(count * 4, count * 2);
+  return true;
+}
+
 bool RenderDevice::DrawSprites(const SpriteQuad* quads, UINT count) {
   if (m_lost || Target() || state.textureStage[1][D3DTSS_COLOROP] != D3DTOP_DISABLE) return false;
   const auto& derived = Pipeline(false);

@@ -4,10 +4,12 @@
 ??0RagEffectFaceVertex@@QAE@XZ 580340342cb81ab8
 ??0RenderTriangleVertex@@QAE@XZ 580340342cb81ab8
 ??_H@YGXPAXIIP6EPAX0@Z@Z d73ec0f7fa80cd8f
-# source e609e542985bffec
+?LaunchEffectPrim@CRagEffect@@QAEPAUCEffectPrim@@HUvector3d@@@Z 14ed3246da442a56
+# source ba5ab69f53babd2e
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$Address@P6GXPAXII0@Z@ro@@YAPAXP6GXPAXII0@Z@Z 93e56a5b52f24625
 @ ??$Address@P8CRagEffect@@AEPAU1@XZ@ro@@YAPAXP8CRagEffect@@AEPAU1@XZ@Z 93e56a5b52f24625
+@ ??$Address@P8CRagEffect@@AEPAUCEffectPrim@@HUvector3d@@@Z@ro@@YAPAXP8CRagEffect@@AEPAUCEffectPrim@@HUvector3d@@@Z@Z 93e56a5b52f24625
 @ ??$HookNamed@P6GXPAXII0@ZP6GX0II0@Z@ro@@YA_NPBURoHostApi@@PBDP6GXPAXII2@ZAAP6GX2II2@Z1@Z 8e91c3d762e32e15
 @ ??$HookSystem@P6AIPAX@Z@ro@@YA_NPBURoHostApi@@PBD1P6AIPAX@ZAAP6AI2@Z1@Z ed9e1f6c71a7d4e0
 @ ??$HookSystem@P6APAXI@Z@ro@@YA_NPBURoHostApi@@PBD1P6APAXI@ZAAP6APAXI@Z1@Z ed9e1f6c71a7d4e0
@@ -116,30 +118,35 @@
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init 72a3c2ee8fb771f2
+@ _RoPlugin_Init 14ba676a056b07e7
 @ _wmemcpy 5bcc5c06d718b520
+@ static:??$Hook@P8CRagEffect@@AEPAUCEffectPrim@@HUvector3d@@@ZP8LaunchHook@?A@@AEPAU2@H0@Z@ro@@YA_NPBURoHostApi@@P8CRagEffect@@AEPAUCEffectPrim@@HUvector3d@@@ZP8LaunchHook@?A@@AEPAU3@H1@ZAAP82@AEPAU3@H1@ZPBD@Z bf1e15ab2fb76d08
 @ static:??$HookNamed@P8CRagEffect@@AEPAU1@XZP8RagEffectHook@?A@@AEPAU1@XZ@ro@@YA_NPBURoHostApi@@PBDP8RagEffectHook@?A@@AEPAUCRagEffect@@XZAAP84@AEPAU4@XZ1@Z 8e91c3d762e32e15
 @ static:??0VertexTemplate@?A@@QAE@XZ c2d837c973127d37
 @ static:??R<lambda_1>@?1??CtorDetour@RagEffectHook@?A@@QAEPAUCRagEffect@@XZ@QBE@XZ dccb7fbfcff426af
 @ static:??__Eg_bound@?A@@YAXXZ ec61d4c9c9663221
 @ static:?CtorDetour@RagEffectHook@?A@@QAEPAUCRagEffect@@XZ 1fc52f75774f79b1
 @ static:?FillVertices@?A@@YAXPAEII@Z 2f26f37778cc80ce
-@ static:?FreeDetour@?A@@YAXPAX@Z 65fa931a7569781e
+@ static:?FreeDetour@?A@@YAXPAX@Z 557fc845c9714f51
 @ static:?Give@?A@@YAXPAXI@Z 5867cea3caadc89a
 @ static:?GiveEffect@?A@@YAXPAX@Z 11aa69e8c66b7e51
-@ static:?MallocDetour@?A@@YAPAXI@Z f34f3cebc71ace83
+@ static:?GiveFlash@?A@@YAXPAX@Z 878717810b49931a
+@ static:?LaunchDetour@LaunchHook@?A@@QAEPAUCEffectPrim@@HUvector3d@@@Z 88ece211afd8d969
+@ static:?MallocDetour@?A@@YAPAXI@Z 445f609c8a0070e9
 @ static:?MsizeDetour@?A@@YAIPAX@Z de95d11b27459b67
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?OwnerOf@?A@@YAIPBX@Z 7f68d656169d1fe3
 @ static:?PrepareChunk@?A@@YAPAEXZ 80e9b492c35b7a7a
+@ static:?PrepareFlash@?A@@YA_NAAUFlashSlab@1@@Z e31e9b6a87dc51d3
 @ static:?PublishChunk@?A@@YA_NPAE@Z b792bb540c699550
-@ static:?ReallocDetour@?A@@YAPAXPAXI@Z 2b74e44f61c56290
+@ static:?ReallocDetour@?A@@YAPAXPAXI@Z 34b7648281f9797f
 @ static:?ReleaseChunk@?A@@YAXI@Z ce8a2f5aec3bf150
-@ static:?Return@?A@@YAXPAXI@Z ac7c5c004e484fcc
+@ static:?Return@?A@@YAXPAXI@Z a1e38c8018f4d257
 @ static:?Sweeper@?A@@YGKPAX@Z 3705cb5112de4eb4
 @ static:?Take@?A@@YAPAXXZ 192c53600b595a84
 @ static:?TakeEffect@?A@@YAPAXXZ c2c83e4d0db6aa79
-@ static:?VectorConstructDetour@?A@@YGXPAXII0@Z 1ad02f4ad4cba630
+@ static:?TakeFlash@?A@@YAPAXXZ 3bd07f3c0450c5fc
+@ static:?VectorConstructDetour@?A@@YGXPAXII0@Z 21c056b0f831d438
 @ static:__ehhandler$??$_Deallocate@$07$0A@@std@@YAXPAXI@Z 181c3af07ec6dfac
 @ static:__ehhandler$??0bad_alloc@std@@AAE@QBD@Z c224bd148281feab
 @ static:__ehhandler$??0bad_alloc@std@@QAE@ABV01@@Z 1e676d94890876ae

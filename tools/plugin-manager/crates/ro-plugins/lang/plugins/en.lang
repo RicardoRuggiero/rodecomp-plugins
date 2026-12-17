@@ -1398,11 +1398,14 @@ ActorPickPool.description=Keeps the game fast in crowds: the clickable area of e
 ActorPickPool.Verify.label=Check against the game (diagnostics)
 ActorPickPool.Verify.description=Also runs the game's own code for every clickable area and writes to RoPluginHost.log, every second, how many were compared and how many differed. For testing only: it makes the game slower.
 
+# AdaptiveCorpses
+AdaptiveCorpses.description=When 32 or more bodies appear within one second, they fade away in half a second instead of about six seconds. Death animations and loot are unchanged. Use /optimize off to restore normal fades.
+
 # BatchedCastingCircles
 BatchedCastingCircles.description=Keeps the game smooth when many monsters or players cast at once: skill casting circles and teleport rings are drawn in one go each instead of triangle by triangle, parts outside the screen are skipped, and a circle that has not changed since the last frame is not rebuilt. They look exactly the same.
 
 # BenchmarkScene
-BenchmarkScene.description=Keeps the camera and interface consistent during automated benchmarks. Does nothing during normal play.
+BenchmarkScene.description=Keeps the camera, the interface and an optional crowd of standing monsters the same during automated benchmarks. Does nothing during normal play.
 
 # EffectParticlePool
 EffectParticlePool.description=Keeps the game smooth when many skills start at once (a crowd of monsters casting together): the memory of skill effects and their particles is kept and reused instead of being given back to Windows and requested again for each one. Nothing changes on screen.
@@ -1501,7 +1504,7 @@ SimulationClock.description=Reduce extra world updates between game ticks while 
 SimulationClock.WorldRate.label=Character refresh rate between updates (per second)
 SimulationClock.WorldRate.description=0 updates the world every frame as usual. Try your monitor's refresh rate first. Lower rates can make movement and fades less smooth. The game still processes every simulation tick.
 SimulationClock.ReuseWorldFrames.label=Reuse unchanged world geometry
-SimulationClock.ReuseWorldFrames.description=With a refresh rate above 0, redraws an unchanged scene from saved geometry between updates. Windows and the cursor still update every frame. Some visual effects prevent reuse. Off by default.
+SimulationClock.ReuseWorldFrames.description=With a refresh rate above 0, reuses unchanged scenery and sprites between updates. In busy scenes, extra refreshes can slow to 60 per second. Every game tick still runs. Windows and the cursor update every frame. Off by default.
 
 # SleepDelays
 SleepDelays.description=Changes the client's Sleep(0) and Sleep(1) delays: the yield in its loading/input paths and the per-frame game loop sleep.

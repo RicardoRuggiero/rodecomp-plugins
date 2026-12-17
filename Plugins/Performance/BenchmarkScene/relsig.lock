@@ -2,10 +2,14 @@
 # relsig-id v2-msvc14.29.30133-968a3e817ad4
 ?DrawCenteredBackground@UIWindowMgr@@QAEXXZ 152125c0b69d318d
 ?DrawMiniMap@CGameMode@@QAEXXZ f38e7bb9284f1506
+?DrawShadow@CRenderObject@@QAEXHM@Z 81064fdb831fed85
+?DrawSprite@CRenderObject@@QAEXH_NM@Z cd8259baed0e1c5a
 ?DrawWindows@UIWindowMgr@@QAEXXZ 3a05af51e1f98373
 ?GetGameMode@CModeMgr@@QAEPAVCGameMode@@XZ bc7a35d21756db8c
+?Height@C3dAttr@@QBEMMM@Z 1a5f8dcafd647238
+?Render@CView@@UAEXXZ 83fd8dfdf3e96827
 ?Update@CView@@UAEXXZ 37b3e3e9f3122455
-# source 1a4d6e62a30b0d9b
+# source e6e7a04fa65b2f55
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$Address@P8CGameMode@@AEXXZ@ro@@YAPAXP8CGameMode@@AEXXZ@Z 93e56a5b52f24625
 @ ??$Address@P8CView@@AEXXZ@ro@@YAPAXP8CView@@AEXXZ@Z 93e56a5b52f24625
@@ -33,6 +37,8 @@
 @ ??$isfinite@M@@YA_NM@Z da53de7d56b776cb
 @ ??$max@I@std@@YAABIABI0@Z 2142e41753cfc293
 @ ??$min@I@std@@YAABIABI0@Z 7f549c6b1d8a1903
+@ ??0?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@QAE@PAU?$_List_node@PAVCGameActor@@PAX@1@PBV?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@1@@Z c0d23861e141edd4
+@ ??0?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@QAE@PAU?$_List_node@PAVCGameActor@@PAX@1@PBV?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@1@@Z c0d23861e141edd4
 @ ??0?$_String_val@U?$_Simple_types@D@std@@@std@@QAE@XZ 1f04288bc2f6f591
 @ ??0?$allocator@D@std@@QAE@XZ 03ca90960a9ca28f
 @ ??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@QBD@Z 1c31e5629375f555
@@ -57,8 +63,16 @@
 @ ??1error_category@std@@UAE@XZ a1e928dac7d269cb
 @ ??1exception@std@@UAE@XZ e397ffeb5ce3ad89
 @ ??2@YAPAXIPAX@Z 6df3a864d1e4c451
+@ ??4RenderPlacement@@QAEAAU0@ABU0@@Z 0f9200b951017a3e
+@ ??4vector3d@@QAEAAU0@ABU0@@Z 0f9200b951017a3e
+@ ??8?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@QBE_NABV01@@Z 0a7cdf859787700b
 @ ??8error_category@std@@QBE_NABV01@@Z 086f96e3d09afec1
 @ ??8std@@YA_NABVerror_condition@0@0@Z 6787011dd4c1eb9c
+@ ??A?$vector@UActionFrame@@V?$allocator@UActionFrame@@@std@@@std@@QBEABUActionFrame@@I@Z 708d03e7857a8354
+@ ??D?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@QBEABQAVCGameActor@@XZ f68ec794ce07e65c
+@ ??D?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@QBEAAPAVCGameActor@@XZ f68ec794ce07e65c
+@ ??E?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@QAEAAV01@XZ 7b1eca0080587260
+@ ??E?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@QAEAAV01@XZ 7b1eca0080587260
 @ ??R<lambda_1>@?1??assign@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAEAAV23@QBDI@Z@QBE@QADI0@Z 7527b0a8c6925fce
 @ ??_Gbad_alloc@std@@UAEPAXI@Z 0f31b4cb32c9057c
 @ ??_Gbad_array_new_length@std@@UAEPAXI@Z 1ee445ef054cfccb
@@ -67,6 +81,7 @@
 @ ??_H@YGXPAXIIP6EPAX0@Z@Z d73ec0f7fa80cd8f
 @ ??__Finstance@?1??conv_error_category@jsoncons@@YAABVerror_category@std@@XZ@YAXXZ a1e928dac7d269cb
 @ ?_Adjust_manually_vector_aligned@std@@YAXAAPAXAAI@Z 978dd3dcbdfe1495
+@ ?_Adopt@_Iterator_base0@std@@QAEXPBX@Z 6d2a7422bc832ab4
 @ ?_Allocate@_Default_allocate_traits@std@@SAPAXI@Z be65f361e2ed74bc
 @ ?_Calculate_growth@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@ABEII@Z bc12d0ab4d696750
 @ ?_Calculate_growth@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@CAIIII@Z c9d1f49aa5b7e415
@@ -82,6 +97,8 @@
 @ ?_Throw_bad_array_new_length@std@@YAXXZ b502460e2902656f
 @ ?_Tidy_deallocate@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AAEXXZ 6f95119d4cb709d8
 @ ?_Tidy_init@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AAEXXZ 30cef2349a404a1d
+@ ?_Unchecked_begin@?$list@PAVCGameActor@@V?$allocator@PAVCGameActor@@@std@@@std@@QAE?AV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@2@XZ 38f29948623c8e74
+@ ?_Unchecked_end@?$list@PAVCGameActor@@V?$allocator@PAVCGameActor@@@std@@@std@@QAE?AV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@2@XZ 787c5b0f5a5f8401
 @ ?_Xlen_string@std@@YAXXZ d4f96b6931b0c976
 @ ?__empty_global_delete@@YAXPAX@Z a1e928dac7d269cb
 @ ?__empty_global_delete@@YAXPAXI@Z a1e928dac7d269cb
@@ -99,9 +116,12 @@
 @ ?copy@?$_Char_traits@DH@std@@SAPADQADQBDI@Z 2f26f7fb0496d803
 @ ?deallocate@?$allocator@D@std@@QAEXQADI@Z c85411fd1da3ed4b
 @ ?default_error_condition@error_category@std@@UBE?AVerror_condition@2@H@Z f4ceec2f672b9a63
+@ ?empty@?$vector@UActionAnimation@@V?$allocator@UActionAnimation@@@std@@@std@@QBE_NXZ f646931cca4daa52
+@ ?empty@?$vector@USpriteFrameCell@@V?$allocator@USpriteFrameCell@@@std@@@std@@QBE_NXZ f646931cca4daa52
 @ ?equivalent@error_category@std@@UBE_NABVerror_code@2@H@Z 05cad28c7b0594e0
 @ ?equivalent@error_category@std@@UBE_NHABVerror_condition@2@@Z e1928fc54a02df56
 @ ?fpclassify@@YAHM@Z 5d4cb5eee00eded6
+@ ?front@?$vector@UActionAnimation@@V?$allocator@UActionAnimation@@@std@@@std@@QBEABUActionAnimation@@XZ afd9af5832996bc9
 @ ?is_constant_evaluated@std@@YA_NXZ bbc58e31feeae2a8
 @ ?length@?$_Narrow_char_traits@DH@std@@SAIQBD@Z 472fd83cba9106dc
 @ ?max@?$numeric_limits@H@std@@SAHXZ da5042faa9950089
@@ -110,19 +130,25 @@
 @ ?message@conv_error_category_impl@detail@jsoncons@@UBE?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@H@Z 911f2b88af864aa7
 @ ?move@?$_Char_traits@DH@std@@SAPADQADQBDI@Z 09c5a94a1667395b
 @ ?name@conv_error_category_impl@detail@jsoncons@@UBEPBDXZ f680dd51a44f082e
+@ ?size@?$vector@UActionFrame@@V?$allocator@UActionFrame@@@std@@@std@@QBEIXZ 53604de77ba85d99
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init 86b7da9bcfa124c8
+@ _RoPlugin_Init b8357c764a84c332
 @ _wmemcpy 5bcc5c06d718b520
 @ static:??$Hook@P8CGameMode@@AEXXZP8Mode@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8CGameMode@@AEXXZP8Mode@?A@@AEXXZAAP82@AEXXZPBD@Z bf1e15ab2fb76d08
 @ static:??$Hook@P8UIWindowMgr@@AEXXZP8Windows@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8UIWindowMgr@@AEXXZP8Windows@?A@@AEXXZAAP82@AEXXZPBD@Z bf1e15ab2fb76d08
 @ static:??$HookVirtual@$MP8CView@@AEXXZ1??_91@$BBA@AEP8View@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8View@?A@@AEXXZAAP8CView@@AEXXZPBD@Z 1f66734a249c5914
+@ static:??$HookVirtual@$MP8CView@@AEXXZ1??_91@$BM@AEP8View@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8View@?A@@AEXXZAAP8CView@@AEXXZPBD@Z 614c8a8239c45d6f
 @ static:??__Eg_bound@?A@@YAXXZ ec61d4c9c9663221
 @ static:?BackgroundDetour@Windows@?A@@QAEXXZ 265647b5b15dae66
+@ static:?BuildSpiral@?A@@YAXXZ b8ffc88b62f16881
 @ static:?MiniMapDetour@Mode@?A@@QAEXXZ 84789d67d90303b8
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?Read@?A@@YA_NPBDAAM@Z 4cada86337022046
+@ static:?ReadCount@?A@@YA_NPBDAAI@Z 236869572bb0ef73
+@ static:?RenderDetour@View@?A@@QAEXXZ 7997574a5fdb338d
+@ static:?Status@?A@@YAX_N@Z ce1045627abc6dfb
 @ static:?UpdateDetour@View@?A@@QAEXXZ 30cadc508093d212
 @ static:?WindowsDetour@Windows@?A@@QAEXXZ f62169c397a9d431
 @ static:__ehhandler$??$_Deallocate@$07$0A@@std@@YAXPAXI@Z 181c3af07ec6dfac

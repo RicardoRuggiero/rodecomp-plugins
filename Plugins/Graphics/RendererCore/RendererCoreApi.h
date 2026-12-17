@@ -9,6 +9,11 @@ void LogRenderer(const char* format, ...);
 
 class CRenderSystemBase;
 class RenderDevice;
+struct RenderVertex;
+
+// Game thread: storage for submitted effect vertices until Draw finishes consuming them.
+// Returns null outside a plugin renderer. The caller fills every vertex it submits.
+extern "C" RENDERERCORE_API RenderVertex* RendererCore_EffectVertices(unsigned count);
 
 // One sample per second from the active driver's retired frame fences. Negative until ready.
 extern "C" RENDERERCORE_API void RendererCore_PublishGpuFps(float fps);

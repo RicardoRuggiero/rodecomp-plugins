@@ -423,7 +423,18 @@ namespace {
       used += count;
       return out;
     }
-    RenderVertex* Vertices(std::size_t count) { return Take(vertexBlocks, vertexBlock, vertexUsed, kVertices, count); }
+    RenderVertex* Vertices(std::size_t count) {
+      // The native renderer hands these blocks to the render thread with the command pool.
+      // DX7/9 consume this arena synchronously instead.
+      static const auto allocate = [] {
+        const auto core = GetModuleHandleA("RendererCore.dll");
+        return core ? reinterpret_cast<RenderVertex* (*)(unsigned)>(GetProcAddress(core, "RendererCore_EffectVertices")) : nullptr;
+      }();
+      if (allocate) {
+        if (auto* vertices = allocate(static_cast<unsigned>(count))) return vertices;
+      }
+      return Take(vertexBlocks, vertexBlock, vertexUsed, kVertices, count);
+    }
     std::uint16_t* Indices(std::size_t count) { return Take(indexBlocks, indexBlock, indexUsed, kIndices, count); }
   } g_arena;
 
@@ -1036,7 +1047,8 @@ namespace {
 
       g_arena.Begin(g_renderer->frame);
       circle.vertices = g_arena.Vertices(static_cast<std::size_t>(circle.maxVertices));
-      circle.indices = g_arena.Indices(static_cast<std::size_t>(kMaxTriangles) * 3);
+      // Each four-vertex segment emits at most two triangles.
+      circle.indices = g_arena.Indices(static_cast<std::size_t>(std::min(kMaxTriangles, circle.maxVertices / 2)) * 3);
       CTexture* const texture = this->state.textures[0];
 
       RenderCommand* command = g_renderer->AcquireCommand();
@@ -1072,6 +1084,12 @@ namespace {
       }
     }
   };
+}
+
+// A world snapshot reads command sizes and vertices before DrawMiniMapNumber.
+// Join only when a consumer actually needs the finished geometry this early.
+RO_PLUGIN_EXPORT void BatchedCastingCircles_FinishGeometry() {
+  FinishCircles();
 }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {

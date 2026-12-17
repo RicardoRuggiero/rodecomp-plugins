@@ -8,6 +8,7 @@
 #include "WorldQueue.h"
 
 #include <cstdint>
+#include <cstring>
 #include <list>
 #include <memory>
 #include <vector>
@@ -43,6 +44,22 @@ struct QueuePoolIndex {
   static std::size_t Hash(const void* address) {
     return (reinterpret_cast<std::uintptr_t>(address) >> 3) * 2654435761u >> 7;
   }
+};
+
+// Same monotonic float key for the retained queue and the per-frame radix sort.
+inline std::uint32_t DepthOrder(float depth) {
+  if (depth == 0.0f) return 0x80000000u;
+  std::uint32_t bits;
+  std::memcpy(&bits, &depth, sizeof(bits));
+  return (bits & 0x80000000u) ? ~bits : (bits | 0x80000000u);
+}
+
+struct EffectVertices {
+  static constexpr unsigned blockSize = 16384;
+  // A captured world can outlive the packet that originally submitted these blocks.
+  std::vector<std::shared_ptr<RenderVertex[]>> blocks;
+  unsigned active = 0, used = 0;
+  void Reset() { active = used = 0; }
 };
 
 // What PluginRenderer::DrawQueues reads of a frame: the game's queues, swapped in. Without the render thread they are
@@ -83,6 +100,9 @@ struct PluginFrameQueues {
 
   // Copies of what the game owns outside its pools, sized before they are filled (pointers into them stay valid).
   // Depth ties sort by the game's command address (originals), as the game's renderer orders them.
+  // A replay references immutable world commands. Keep their storage alive until this frame slot is recycled.
+  std::shared_ptr<const PluginFrameQueues> retainedWorld;
+  EffectVertices effects;
   std::vector<RenderCommand> commands;
   std::vector<const RenderCommand*> originals;
   std::vector<LightmappedCommand> lightmappedCommands;
@@ -130,7 +150,11 @@ public:
   void SetTextureMode(int mode);
   void DrawDepthQueue(bool sort, std::vector<DepthPrimitive>& queue);
   void DrawSpriteRuns(const std::vector<DepthPrimitive>& entries, bool alphaRef, bool fixed = false);
-  SpriteQuad m_sprites[128];
+  SpriteQuad m_sprites[512];
+  // Render-thread scratch, consumed only by the two consecutive sorted alpha passes.
+  std::vector<SpriteQuad> m_sortedSprites;
+  bool PrepareSortedSprites(const std::vector<DepthPrimitive>& entries);
+  void DrawSortedSprites(std::vector<DepthPrimitive>& entries);
   void DrawOpaqueQueues();
   void DrawGroundQueues();
   void DrawAlphaQueues();
@@ -149,6 +173,8 @@ public:
 
   RenderDevice* device;
   WorldQueue world;
+  std::shared_ptr<const PluginFrameQueues> replayWorld;
+  EffectVertices effects;
   void DrawMeshes(const std::vector<WorldBatch>& batches);
   unsigned clearColor = 0;
   unsigned lastTick = 0;

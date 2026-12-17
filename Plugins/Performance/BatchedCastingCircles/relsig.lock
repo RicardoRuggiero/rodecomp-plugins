@@ -10,7 +10,7 @@
 ?Submit@CRenderer@@QAEXPAURenderCommand@@H@Z 889fc3562a5d559c
 ?SubmitTriangle@CRenderer@@QAEXAAURenderTriangle@@H@Z 6a85fa3033a6bf65
 ?Tei_TowardScreen@CEffectPrim@@QAEXAAUvector3d@@000FF@Z a026398957724e92
-# source 25f804a1554f5a18
+# source c2916d5e9839bef9
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@G@std@@V?$_Vector_val@U?$_Simple_types@G@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -604,7 +604,8 @@
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?wait@condition_variable@std@@QAEXAAV?$unique_lock@Vmutex@std@@@2@@Z 8715c5390985fb87
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init 72b1acd7e2ef522c
+@ _BatchedCastingCircles_FinishGeometry fc1f501d94f1244c
+@ _RoPlugin_Init dfe723efc997b3bd
 @ _ceilf 3f7ca043c092eda6
 @ _wmemcpy 5bcc5c06d718b520
 @ static:??$?0AAPAU?$_List_node@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@PAX@std@@_N$0A@@?$pair@PAU?$_List_node@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@PAX@std@@_N@std@@QAE@AAPAU?$_List_node@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@PAX@1@$$QA_N@Z 2421e4d885bb61de
@@ -813,6 +814,7 @@
 @ static:??F?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@@std@@@std@@@std@@QAEAAV01@XZ c9d569bb078d736a
 @ static:??R<lambda_1>@?1??FogQuads@AuraHook@?A@@QAEXAAUQuads@3@ABUEffectPrimitiveSlot@@HABUvector3d@@222@Z@QBE@EEEH@Z de69119f736bd817
 @ static:??R<lambda_1>@?1??Join@Workers@?A@@QAEXXZ@QBE@XZ 488f3c7238fb13d2
+@ static:??R<lambda_1>@?1??Vertices@Arena@?A@@QAEPAURenderVertex@@I@Z@QBE@XZ f97905f6a21f9fc9
 @ static:??R<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@QBE@XZ a9f8b8747900b8b8
 @ static:??R<lambda_1>@?4??Loop@Workers@?A@@QAEXXZ@QBE@XZ 2b49f6156203aab9
 @ static:??R?$default_delete@V?$tuple@V<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@@std@@@std@@QBEXPAV?$tuple@V<lambda_1>@?2??Start@Workers@?A@@QAEXXZ@@1@@Z 45f9ccfd7f62b792
@@ -852,8 +854,8 @@
 @ static:?Points@?A@@YAHH@Z 9fa7b12feac1ee10
 @ static:?PruneReuse@?A@@YAXXZ 2f5cd9a8c2725506
 @ static:?Ready@Workers@?A@@QBE_NXZ e96592d7dde5073c
-@ static:?Render3DCastingDetour@PrimHook@?A@@QAEXAAUmatrix@@@Z d6dc0d94bd0114f6
-@ static:?RenderAura@AuraHook@?A@@QAEXAAUmatrix@@_N@Z bdfd5c48697c298e
+@ static:?Render3DCastingDetour@PrimHook@?A@@QAEXAAUmatrix@@@Z e7418780147c14da
+@ static:?RenderAura@AuraHook@?A@@QAEXAAUmatrix@@_N@Z 2207b8ed40a99b5e
 @ static:?RenderDetour@ViewHook@?A@@QAEXXZ f3a3ff9d48690849
 @ static:?RenderGroundFogDetour@AuraHook@?A@@QAEXAAUmatrix@@@Z a45eb70c02d3a38f
 @ static:?RenderSizedSquareDetour@AuraHook@?A@@QAEXAAUmatrix@@@Z c603e5fb20b0439b
@@ -868,7 +870,7 @@
 @ static:?TeiColor@?A@@YAIABURagEffectScene@@FEEE@Z 2acba07566ae677f
 @ static:?Verify@PrimHook@?A@@QAEXABUCircle@2@HIPAVCTexture@@@Z 072be775e0556a94
 @ static:?VerifyAura@AuraHook@?A@@QAEXABUQuads@2@HIPAVCTexture@@_N@Z 407832d273a70c45
-@ static:?Vertices@Arena@?A@@QAEPAURenderVertex@@I@Z b5041c9705697425
+@ static:?Vertices@Arena@?A@@QAEPAURenderVertex@@I@Z 37aec88a59071ffd
 @ static:?Visible@?A@@YA_NABURenderVertex@@00@Z 9ff39bf4930c2653
 @ static:?Work@Workers@?A@@QAEXXZ 37afd6cf6ffb8ae1
 @ static:?_Alloc_sentinel_and_proxy@?$list@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@V?$allocator@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@@2@@std@@AAEXXZ 67ca6269f16c061e
@@ -1088,7 +1090,7 @@
 @ static:__ehhandler$?Loop@Workers@?A@@QAEXXZ b61817a5185fc579
 @ static:__ehhandler$?PruneReuse@?A@@YAXXZ ede675e04ef02382
 @ static:__ehhandler$?RenderDetour@ViewHook@?A@@QAEXXZ e55d09c748c272d3
-@ static:__ehhandler$?Vertices@Arena@?A@@QAEPAURenderVertex@@I@Z 5dbb3209f9ff0276
+@ static:__ehhandler$?Vertices@Arena@?A@@QAEPAURenderVertex@@I@Z 8ec24b5a7ac67ee5
 @ static:__ehhandler$?_Bump_erased@_Range_eraser@?$_Hash@V?$_Umap_traits@PBUCEffectPrim@@UReuse@?A@@V?$_Uhash_compare@PBUCEffectPrim@@U?$hash@PBUCEffectPrim@@@std@@U?$equal_to@PBUCEffectPrim@@@3@@std@@V?$allocator@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@@5@$0A@@std@@@std@@QAEXXZ f03e60b196dfb8f9
 @ static:__ehhandler$?_Forced_rehash@?$_Hash@V?$_Umap_traits@PBUCEffectPrim@@UReuse@?A@@V?$_Uhash_compare@PBUCEffectPrim@@U?$hash@PBUCEffectPrim@@@std@@U?$equal_to@PBUCEffectPrim@@@3@@std@@V?$allocator@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@@5@$0A@@std@@@std@@IAEXI@Z 5eacc1568dade1ab
 @ static:__ehhandler$?_Tidy@?$_Hash_vec@V?$allocator@V?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@@std@@@std@@@std@@@std@@@std@@QAEXXZ 2a69b55f23d4da86
@@ -1233,7 +1235,8 @@
 @ static:__unwindfunclet$?RenderDetour@ViewHook@?A@@QAEXXZ$7 e55d09c748c272d3
 @ static:__unwindfunclet$?RenderDetour@ViewHook@?A@@QAEXXZ$8 e55d09c748c272d3
 @ static:__unwindfunclet$?RenderDetour@ViewHook@?A@@QAEXXZ$9 e55d09c748c272d3
-@ static:__unwindfunclet$?Vertices@Arena@?A@@QAEPAURenderVertex@@I@Z$1 5dbb3209f9ff0276
+@ static:__unwindfunclet$?Vertices@Arena@?A@@QAEPAURenderVertex@@I@Z$0 8ec24b5a7ac67ee5
+@ static:__unwindfunclet$?Vertices@Arena@?A@@QAEPAURenderVertex@@I@Z$2 8ec24b5a7ac67ee5
 @ static:__unwindfunclet$?_Bump_erased@_Range_eraser@?$_Hash@V?$_Umap_traits@PBUCEffectPrim@@UReuse@?A@@V?$_Uhash_compare@PBUCEffectPrim@@U?$hash@PBUCEffectPrim@@@std@@U?$equal_to@PBUCEffectPrim@@@3@@std@@V?$allocator@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@@5@$0A@@std@@@std@@QAEXXZ$0 f03e60b196dfb8f9
 @ static:__unwindfunclet$?_Bump_erased@_Range_eraser@?$_Hash@V?$_Umap_traits@PBUCEffectPrim@@UReuse@?A@@V?$_Uhash_compare@PBUCEffectPrim@@U?$hash@PBUCEffectPrim@@@std@@U?$equal_to@PBUCEffectPrim@@@3@@std@@V?$allocator@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@@5@$0A@@std@@@std@@QAEXXZ$1 f03e60b196dfb8f9
 @ static:__unwindfunclet$?_Bump_erased@_Range_eraser@?$_Hash@V?$_Umap_traits@PBUCEffectPrim@@UReuse@?A@@V?$_Uhash_compare@PBUCEffectPrim@@U?$hash@PBUCEffectPrim@@@std@@U?$equal_to@PBUCEffectPrim@@@3@@std@@V?$allocator@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@@5@$0A@@std@@@std@@QAEXXZ$2 f03e60b196dfb8f9

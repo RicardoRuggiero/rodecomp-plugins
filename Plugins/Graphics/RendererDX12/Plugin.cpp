@@ -20,5 +20,10 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     SetRenderThreadDX12(true);
     host->Log("%s: separate render thread enabled", kName);
   }
-  return RendererCore_Register(BackendDX12, "DirectX 12", &CreateDevice);
+  if (!RendererCore_Register(BackendDX12, "DirectX 12", &CreateDevice)) return false;
+  RendererCore_SetAlphaSprites([](FastDraw* driver, const SpriteQuad* quads, UINT count, std::uint32_t key,
+                                  const DrawConstants& constants) {
+    return static_cast<DeviceDX12*>(driver)->SubmitSprites(quads, count, key, constants, true);
+  });
+  return true;
 }

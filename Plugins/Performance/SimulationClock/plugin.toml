@@ -1,6 +1,6 @@
 name = "SimulationClock"
 category = "Performance"
-version = "1.1.1"
+version = "1.1.2"
 description = "Reduce extra world updates between game ticks while keeping the camera, input and rendering at full speed. Off by default."
 
 [dependencies]
@@ -18,5 +18,5 @@ max = 1000
 [settings.ReuseWorldFrames]
 type = "bool"
 label = "Reuse unchanged world geometry"
-description = "With a refresh rate above 0, redraws an unchanged scene from saved geometry between updates. Windows and the cursor still update every frame. Some visual effects prevent reuse. Off by default."
+description = "With a refresh rate above 0, reuses unchanged scenery and sprites between updates. In busy scenes, extra refreshes can slow to 60 per second. Every game tick still runs. Windows and the cursor update every frame. Off by default."
 default = false

@@ -79,6 +79,16 @@ namespace QueueBatch {
     void Add(const Command& command) {
       const auto base = static_cast<std::uint16_t>(m_vertexCount);
       const UINT vertexCount = UINT(command.vertexCount);
+      // A flash emits one triangle. Keep this common ordered batch path free of
+      // variable-length memcpy calls and strip winding/index conversion loops.
+      if (vertexCount == 3 && !command.indices) {
+        std::memcpy(m_vertices + base, command.vertices, sizeof(Vertex) * 3);
+        m_indices[m_indexCount++] = base;
+        m_indices[m_indexCount++] = static_cast<std::uint16_t>(base + 1);
+        m_indices[m_indexCount++] = static_cast<std::uint16_t>(base + 2);
+        m_vertexCount += 3;
+        return;
+      }
       std::memcpy(m_vertices + base, command.vertices, sizeof(Vertex) * vertexCount);
       m_vertexCount += vertexCount;
       std::uint16_t* out = m_indices + m_indexCount;

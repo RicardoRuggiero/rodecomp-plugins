@@ -36,10 +36,7 @@ namespace {
     items.resize(n);
     bool ordered = true;
     for (std::size_t i = 0; i < n; ++i) {
-      const float depth = queue[i].depth == 0.0f ? 0.0f : queue[i].depth;
-      std::uint32_t bits;
-      std::memcpy(&bits, &depth, sizeof(bits));
-      bits = (bits & 0x80000000u) ? ~bits : (bits | 0x80000000u);
+      const auto bits = DepthOrder(queue[i].depth);
       static_assert(sizeof(void*) == 4, "the command address fits the key's low half");
       const auto address = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(frame.OrderKey(queue[i].primitive)));
       items[i] = {std::uint64_t(bits) << 32 | address, queue[i]};
@@ -483,15 +480,20 @@ void PluginRenderer::DrawQueues(PluginFrameQueues& queues) {
     {
       ScopedDeviceStateDX12 restore(this->device->state);
       SortByDepth(*this->m_queues, this->m_queues->depthSortedAlpha, *this->device);
+      if (!PrepareSortedSprites(m_queues->depthSortedAlpha)) m_sortedSprites.clear();
       this->device->state.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
       this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 1);
       this->device->state.SetRenderState(D3DRS_ALPHAREF, 159);
       this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
-      this->DrawDepthQueue(false, this->m_queues->depthSortedAlpha);
-      this->device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
-      this->device->state.SetRenderState(D3DRS_ALPHAREF, 159);
-      this->device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_LESS);
-      this->DrawDepthQueue(false, this->m_queues->depthSortedAlpha);
+      if (!m_sortedSprites.empty() && device->DrawAlphaSprites(m_sortedSprites.data(), UINT(m_sortedSprites.size()))) {
+        g_stages.spriteBatches += 2;
+        g_stages.sprites += 2 * m_sortedSprites.size();
+      } else {
+        DrawSortedSprites(m_queues->depthSortedAlpha);
+        device->state.SetRenderState(D3DRS_ZWRITEENABLE, 0);
+        device->state.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_LESS);
+        DrawSortedSprites(m_queues->depthSortedAlpha);
+      }
     }
 
     {
@@ -594,6 +596,52 @@ void PluginRenderer::DrawQueues(PluginFrameQueues& queues) {
   }
 }
 
+// The depth-writing and blended passes consume exactly the same ordered quads.
+// Resolve textures and gather vertices once. Mixed queues and callback filters
+// still take the general path, and no texture is looked up across frame boundaries.
+bool PluginRenderer::PrepareSortedSprites(const std::vector<DepthPrimitive>& entries) {
+  auto* ext = device->extensions;
+  if (!m_queues->batchSprites || entries.size() < 32 || (ext && ext->HasDrawCallbacks())) return false;
+  for (const auto& entry : entries) {
+    const auto& cmd = *entry.primitive;
+    if (cmd.vertexCount != 4 || cmd.indices || cmd.primitiveType != D3DPT_TRIANGLESTRIP) return false;
+  }
+  ReserveCounted(m_sortedSprites, entries.size());
+  m_sortedSprites.resize(entries.size());
+  const CTexture* previous = nullptr;
+  GpuResource* resource = nullptr;
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    const auto& cmd = *entries[i].primitive;
+    if (cmd.texture != previous) {
+      previous = cmd.texture;
+      resource = Texture(previous);
+    }
+    if (!resource) return false;
+    auto& quad = m_sortedSprites[i];
+    quad.texture = resource;
+    std::memcpy(quad.vertices, cmd.vertices, sizeof(quad.vertices));
+  }
+  return true;
+}
+
+void PluginRenderer::DrawSortedSprites(std::vector<DepthPrimitive>& entries) {
+  if (m_sortedSprites.empty()) return DrawDepthQueue(false, entries);
+  for (std::size_t first = 0; first < entries.size();) {
+    const auto n = static_cast<UINT>(std::min(entries.size() - first, std::size(m_sprites)));
+    if (device->DrawSprites(m_sortedSprites.data() + first, n)) {
+      ++g_stages.spriteBatches;
+      g_stages.sprites += n;
+      device->state.SetTexture(0, m_sortedSprites[first + n - 1].texture);
+    } else {
+      for (std::size_t i = first; i < first + n; ++i) {
+        device->state.SetTexture(0, m_sortedSprites[i].texture);
+        DrawPrimitive(entries[i].primitive);
+      }
+    }
+    first += n;
+  }
+}
+
 void PluginRenderer::DrawDepthQueue(bool sort, std::vector<DepthPrimitive>& queue) {
   if (sort) SortByDepth(*this->m_queues, queue, *this->device);
   DrawSpriteRuns(queue, false, true);
@@ -671,7 +719,7 @@ void PluginRenderer::DrawSpriteRuns(const std::vector<DepthPrimitive>& entries, 
     if (!fixed) device->state.SetRenderState(alphaRef ? D3DRS_ALPHAREF : D3DRS_ZWRITEENABLE, value);
     if (m_queues->batchSprites) {
       UINT n = 0;
-      while (first + n < size && n < 128) {
+      while (first + n < size && n < std::size(m_sprites)) {
         const auto& cmd = *entries[first + n].primitive;
         if (cmd.vertexCount != 4 || cmd.indices || cmd.primitiveType != D3DPT_TRIANGLESTRIP || policy(cmd) != value) break;
         // Filters inspect the published frame on the drawing thread. Leave the selected command

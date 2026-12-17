@@ -26,6 +26,9 @@
 // the life of the game: the detour remembers that address per id and reads it. An id not in the map is asked of the
 // map every time, so an option added later is found then.
 //
+// CWorld::GetItemByAID is called for every new drop and by each drop effect checking its lifetime. Index large
+// piles once, then follow packet appends. CWorld::RemoveGroundItem unlinks both list nodes, and Clear forgets them.
+//
 // Also hooks CWorld::RemoveItem (vanish packets), which walks the list reading every actor's id to find the one to
 // erase: the index answers which actor, and the index and members drop it in place.
 //
@@ -46,6 +49,7 @@
 #include "Contents/Actors/ActorEnums.h"
 #include "Contents/Configuration/ServiceOptions.h"
 #include "Contents/Actors/GameActor.h"
+#include "Contents/Actors/Item.h"
 #include "Contents/Jobs/JobId.h"
 #include "Contents/World/World.h"
 #include "Contents/World/WorldSpatialTree.h"
@@ -60,6 +64,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -318,6 +323,9 @@ namespace {
     int EffectiveJob(int job) {
       if (job == -1) job = this->job;
       const std::uint32_t flags = this->stateFlags;
+      // Ordinary monsters have neither a costume nor a mount. Only mechanics and
+      // meisters can change appearance without any state flags (Madogear).
+      if (!flags && this->mountedState != 1 && job < JT_MECHANIC) return job;
       if (Bit(flags, 12)) return JT_MARRIED;
       if (!Bit(flags, 15)) {
         if (Bit(flags, 16)) return JT_SANTA;
@@ -607,6 +615,55 @@ namespace {
   }
 
   bool (CWorld::*g_removeItem)(std::uint32_t);
+  decltype(&CWorld::GetItemByAID) g_getDrop;
+  decltype(&CWorld::RemoveGroundItem) g_removeDrop;
+  decltype(&CWorld::Clear) g_clear;
+
+  // All drop packets append to objects and items in the same order, then initialize itemAid before
+  // launching the effect. Other object erasures cannot invalidate these two std::list iterators.
+  struct DropNodes {
+    decltype(CWorld::items)::const_iterator item;
+    decltype(CWorld::objects)::const_iterator object;
+  };
+  struct DropIndex {
+    const CWorld* owner = nullptr;
+    unsigned generation = 0;
+    std::unordered_map<std::uint32_t, DropNodes> nodes;
+
+    void Reset() {
+      owner = nullptr;
+      nodes.clear();
+    }
+
+    bool Sync(const CWorld& world) {
+      const auto count = world.items.size();
+      if (count < 32 || !OptimizeSwitch_Enabled()) return false;
+      const auto current = OptimizeSwitch_Generation();
+      if (owner != &world || generation != current || count < nodes.size()) {
+        Reset();
+        owner = &world;
+        generation = current;
+      }
+      if (count == nodes.size()) return true;
+      auto item = world.items.end();
+      auto object = world.objects.end();
+      while (nodes.size() < count) {
+        --item;
+        do {
+          if (object == world.objects.begin()) {
+            Reset();
+            return false;
+          }
+        } while (*--object != *item);
+        if (!nodes.emplace((*item)->itemAid, DropNodes{item, object}).second) {
+          // Never substitute a later duplicate for the original first-in-list answer.
+          Reset();
+          return false;
+        }
+      }
+      return true;
+    }
+  } g_drops;
 
   void (EffectLists::*g_effectListsUpdate)();
   void (CView::*g_viewRender)();
@@ -642,6 +699,35 @@ namespace {
   };
 
   struct WorldHook : CWorld {
+    CItem* GetItemByAIDDetour(std::uint32_t aid) const {
+      if (!g_drops.Sync(*this)) return (this->*g_getDrop)(aid);
+      const auto it = g_drops.nodes.find(aid);
+      CItem* item = it == g_drops.nodes.end() ? nullptr : *it->second.item;
+      if (g_verify) Check("GetItemByAID", aid, reinterpret_cast<std::uintptr_t>((this->*g_getDrop)(aid)),
+                          reinterpret_cast<std::uintptr_t>(item));
+      return item;
+    }
+
+    bool RemoveGroundItemDetour(std::uint32_t aid) {
+      if (!g_drops.Sync(*this)) {
+        if (g_drops.owner == this) g_drops.Reset();
+        return (this->*g_removeDrop)(aid);
+      }
+      const auto it = g_drops.nodes.find(aid);
+      if (it == g_drops.nodes.end()) return false;
+      const auto drop = it->second;
+      delete *drop.object;
+      objects.erase(drop.object);
+      items.erase(drop.item);
+      g_drops.nodes.erase(aid);
+      return true;
+    }
+
+    void ClearDetour() {
+      g_drops.Reset();
+      (this->*g_clear)();
+    }
+
     CGameActor* GetGameActorByAIDDetour(std::uint32_t aid) const {
       if (!OptimizeSwitch_Enabled()) return (this->*g_original)(aid);
       return Lookup(*this, aid);
@@ -682,6 +768,9 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (g_verify) host->Log("%s: verifying every answer against the original", kName);
   return ro::Hook(host, &ServiceOptions::Get, &ServiceOptionGetDetour, g_serviceOptionGet, kName) &&
          ro::Hook(host, &CWorld::GetGameActorByAID, &WorldHook::GetGameActorByAIDDetour, g_original, kName) &&
+         ro::Hook(host, &CWorld::GetItemByAID, &WorldHook::GetItemByAIDDetour, g_getDrop, kName) &&
+         ro::Hook(host, &CWorld::RemoveGroundItem, &WorldHook::RemoveGroundItemDetour, g_removeDrop, kName) &&
+         ro::Hook(host, &CWorld::Clear, &WorldHook::ClearDetour, g_clear, kName) &&
          ro::Hook(host, &CWorld::RemoveItem, &WorldHook::RemoveItemDetour, g_removeItem, kName) &&
          ro::Hook(host, &CWorld::OnProcess, &WorldProcessHook::OnProcessDetour, g_onProcess, kName) &&
          ro::Hook(host, &CGameActor::GetEffectiveJob, &ActorHook::GetEffectiveJobDetour, g_effectiveJob, kName) &&

@@ -6,6 +6,9 @@
 // whole frame: 100 monsters summoning at once launch some 20,000 particles (EF_SUMMONSLAVE: 20 each), and the
 // constructors alone took over 400 ms; the heap then hands the memory back to the system and faults it in again.
 //
+// - LaunchEffectPrim scopes a sparse allocation to PP_2DFLASH. Its render branch only uses triangles[0];
+//   keep the original object offsets, but commit only the prefix through that triangle and the spriteLift tail.
+//   The array iterator skips the unused triangle constructors. Other primitives keep the general pool below.
 // - Memory: ucrtbase's malloc/free/realloc/_msize are hooked (HookSystem). malloc serves a request of exactly
 //   sizeof(CEffectPrim) from the exe from this plugin's 4 MB chunks of 64 KB-aligned blocks; anything else passes
 //   through. free/realloc/_msize recognise a pooled block by a table of 64 KB address units.
@@ -39,6 +42,7 @@
 #include "OptimizeSwitchApi.h"
 
 #include "Contents/Effects/Core/RagEffect.h"
+#include "Contents/Effects/Core/EffectPrimId.h"
 #include "Contents/Effects/Core/RagEffectState.h"
 #include "Contents/Effects/Primitives/EffectPrim.h"
 #include "Render/Primitives/RenderPrimitive.h"
@@ -116,6 +120,101 @@ namespace {
   bool g_shrinkLogged = true;  // logs once when the pool is back to its kept chunks after a burst
 
   std::uint32_t OwnerOf(const void* p) { return g_owner[reinterpret_cast<std::uintptr_t>(p) >> kUnitShift]; }
+
+  constexpr std::uint16_t kFlashOwner = 0xFFFE;
+  constexpr std::size_t kPrefix = (kTriangles + kTriangleStride + kPage - 1) & ~(kPage - 1);
+  constexpr std::size_t kTail = (kTriangles + kTriangleCount * kTriangleStride) & ~(kPage - 1);
+  static_assert(kPrefix < kTail && kTail + kPage == kBlock && kMaxChunks < kFlashOwner);
+  thread_local bool g_flashLaunch;
+  CEffectPrim* (CRagEffect::*g_launch)(int, vector3d);
+  struct LaunchHook : CRagEffect {
+    CEffectPrim* LaunchDetour(int type, vector3d delta) {
+      const bool previous = g_flashLaunch;
+      g_flashLaunch = type == PP_2DFLASH;
+      auto* result = (this->*g_launch)(type, delta);
+      g_flashLaunch = previous;
+      return result;
+    }
+  };
+
+  // The tail of one block and the prefix of the next form a single committed range.
+  // Retire a fully idle slab as a unit, keeping one warm for the next burst.
+  struct FlashSlab {
+    std::uint8_t* base;
+    void* free;
+    unsigned available;
+  };
+  SRWLOCK g_flashLock = SRWLOCK_INIT;
+  FlashSlab g_flash[kMaxChunks];
+  FlashSlab* g_flashUnits[1u << (32 - kUnitShift)];
+  unsigned g_flashCount, g_flashPeak;
+
+  bool PrepareFlash(FlashSlab& slab) {
+    auto* base = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, kChunkBytes, MEM_RESERVE, PAGE_READWRITE));
+    if (!base) return false;
+    for (unsigned i = 0; i <= kPerChunk; ++i) {
+      auto* boundary = base + i * kBlock;
+      const auto tail = i ? kPage : 0;
+      if (!VirtualAlloc(boundary - tail, tail + (i < kPerChunk ? kPrefix : 0), MEM_COMMIT, PAGE_READWRITE)) {
+        VirtualFree(base, 0, MEM_RELEASE);
+        return false;
+      }
+    }
+    slab = {base, nullptr, kPerChunk};
+    for (unsigned i = kPerChunk; i-- > 0;) {
+      auto* block = base + i * kBlock;
+      *reinterpret_cast<void**>(block) = slab.free;
+      slab.free = block;
+      const auto unit = reinterpret_cast<std::uintptr_t>(block) >> kUnitShift;
+      g_flashUnits[unit] = &slab;
+      g_owner[unit] = kFlashOwner;
+    }
+    ++g_flashCount;
+    if (g_flashCount > g_flashPeak) {
+      g_flashPeak = g_flashCount;
+      if (g_flashPeak % 32 == 0)
+        g_host->Log("%s: flash capacity %u, %u MB committed", kName, g_flashCount * kPerChunk,
+                    unsigned((g_flashCount * kPerChunk * (kPrefix + kPage)) >> 20));
+    }
+    return true;
+  }
+
+  void* TakeFlash() {
+    AcquireSRWLockExclusive(&g_flashLock);
+    FlashSlab* empty = nullptr;
+    FlashSlab* ready = nullptr;
+    for (auto& slab : g_flash) {
+      if (slab.free) { ready = &slab; break; }
+      if (!slab.base && !empty) empty = &slab;
+    }
+    if (!ready && empty && PrepareFlash(*empty)) ready = empty;
+    void* block = nullptr;
+    if (ready) {
+      block = ready->free;
+      ready->free = *static_cast<void**>(block);
+      --ready->available;
+    }
+    ReleaseSRWLockExclusive(&g_flashLock);
+    return block;
+  }
+
+  void GiveFlash(void* block) {
+    AcquireSRWLockExclusive(&g_flashLock);
+    auto& slab = *g_flashUnits[reinterpret_cast<std::uintptr_t>(block) >> kUnitShift];
+    *static_cast<void**>(block) = slab.free;
+    slab.free = block;
+    if (++slab.available == kPerChunk && g_flashCount > 1) {
+      const auto first = reinterpret_cast<std::uintptr_t>(slab.base) >> kUnitShift;
+      for (unsigned i = 0; i < kPerChunk; ++i) {
+        g_owner[first + i] = 0;
+        g_flashUnits[first + i] = nullptr;
+      }
+      VirtualFree(slab.base, 0, MEM_RELEASE);
+      slab = {};
+      --g_flashCount;
+    }
+    ReleaseSRWLockExclusive(&g_flashLock);
+  }
 
   // Effect slabs: a free list of effect blocks, under its own lock (the game's thread takes and frees effects).
   SRWLOCK g_effectLock = SRWLOCK_INIT;
@@ -374,6 +473,10 @@ namespace {
     if (size == kSize || size == kEffectSize) {
       const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
       if (caller >= g_exeStart && caller < g_exeEnd && OptimizeSwitch_Enabled()) {
+        if (size == kSize && g_flashLaunch) {
+          g_flashLaunch = false;
+          if (void* block = TakeFlash()) return block;
+        }
         if (void* block = size == kSize ? Take() : TakeEffect()) return block;
       }
     }
@@ -382,7 +485,9 @@ namespace {
 
   // Returns a pooled block (particle or effect) to its pool.
   void Return(void* p, std::uint32_t owner) {
-    if (owner == kEffectOwner) {
+    if (owner == kFlashOwner) {
+      GiveFlash(p);
+    } else if (owner == kEffectOwner) {
       GiveEffect(p);
     } else {
       Give(p, owner);
@@ -407,7 +512,13 @@ namespace {
     void* moved = g_malloc(size);
     if (!moved) return nullptr;  // like realloc: the old block stays valid
     const std::size_t held = owner == kEffectOwner ? kEffectSize : kSize;
-    std::memcpy(moved, p, size < held ? size : held);
+    const auto bytes = size < held ? size : held;
+    if (owner == kFlashOwner) {
+      std::memcpy(moved, p, bytes < kPrefix ? bytes : kPrefix);
+      if (bytes > kTail) std::memcpy(static_cast<char*>(moved) + kTail, static_cast<char*>(p) + kTail, bytes - kTail);
+    } else {
+      std::memcpy(moved, p, bytes);
+    }
     Return(p, owner);
     return moved;
   }
@@ -462,6 +573,16 @@ namespace {
       // those 0xD800 bytes to zero right after: what the constructors write never survives.
       return;
     }
+    // Match both compiler forms: one outer iterator or a loop of inner iterators.
+    // Ownership, not the current OptimizeSwitch value, determines which pages exist.
+    if ((count == kTriangleCount && size == kTriangleStride) ||
+        (constructor == g_vertexConstructor && count == 3 && size == sizeof(RenderVertex))) {
+      if (OwnerOf(p) == kFlashOwner) {
+        const auto offset = reinterpret_cast<std::uintptr_t>(p) & (kBlock - 1);
+        if (offset == kTriangles) std::memcpy(p, g_template.words, kVertexBytes);
+        return;
+      }
+    }
     const std::uint32_t owner = constructor == g_vertexConstructor ? OwnerOf(p) : 0;
     if (owner && owner != kEffectOwner && count == 3 && size == sizeof(RenderVertex) && OptimizeSwitch_Enabled()) {
       const std::size_t offset = reinterpret_cast<std::uintptr_t>(p) & (kBlock - 1);
@@ -513,7 +634,8 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     if (!ro::HookNamed(host, "??0CRagEffect@@QAE@XZ", &RagEffectHook::CtorDetour, g_ragEffectCtor, kName)) return false;
     host->Log("%s: verifying effect scene vertices against the original", kName);
   }
-  if (!(ro::HookSystem(host, "ucrtbase.dll", "malloc", &MallocDetour, g_malloc, kName) &&
+  if (!(ro::Hook(host, &CRagEffect::LaunchEffectPrim, &LaunchHook::LaunchDetour, g_launch, kName) &&
+        ro::HookSystem(host, "ucrtbase.dll", "malloc", &MallocDetour, g_malloc, kName) &&
         ro::HookSystem(host, "ucrtbase.dll", "free", &FreeDetour, g_free, kName) &&
         ro::HookSystem(host, "ucrtbase.dll", "realloc", &ReallocDetour, g_realloc, kName) &&
         ro::HookSystem(host, "ucrtbase.dll", "_msize", &MsizeDetour, g_msize, kName) &&

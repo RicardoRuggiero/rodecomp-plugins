@@ -443,9 +443,7 @@ void CSMain(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
   constexpr UINT kSpriteStride = 136;
   // One sprite instance (the SPRITE vertex shader's VSIn).
   struct SpriteInstance {
-    float position[4][4];
-    std::uint32_t colors[4][2];  // diffuse, specular per corner
-    float uv[4][2];
+    SpriteQuad::Vertex vertices[4];
     std::uint32_t textures[2];
   };
   static_assert(sizeof(SpriteInstance) == kSpriteStride);
@@ -1329,26 +1327,29 @@ ComPtr<ID3D12PipelineState> DeviceDX12::BuildPipeline(PsoCacheDX12::Kind kind, s
       {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, 56, instance, 1},
       {"TEXINDEX", 0, DXGI_FORMAT_R32G32_UINT, 0, 64, instance, 1},
   };
+  // Match the producer's interleaved vertices. The input assembler selects the
+  // attributes directly; no per-corner transpose on the render thread.
   const D3D12_INPUT_ELEMENT_DESC spriteElements[] = {
       {"POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, instance, 1},
-      {"POSITION", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, instance, 1},
-      {"POSITION", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, instance, 1},
-      {"POSITION", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 48, instance, 1},
-      {"COLOR", 0, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 64, instance, 1},
-      {"COLOR", 1, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 68, instance, 1},
-      {"COLOR", 2, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 72, instance, 1},
-      {"COLOR", 3, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 76, instance, 1},
+      {"POSITION", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, instance, 1},
+      {"POSITION", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 64, instance, 1},
+      {"POSITION", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 96, instance, 1},
+      {"COLOR", 0, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 16, instance, 1},
+      {"COLOR", 1, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 20, instance, 1},
+      {"COLOR", 2, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 48, instance, 1},
+      {"COLOR", 3, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 52, instance, 1},
       {"COLOR", 4, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 80, instance, 1},
       {"COLOR", 5, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 84, instance, 1},
-      {"COLOR", 6, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 88, instance, 1},
-      {"COLOR", 7, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 92, instance, 1},
-      {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 96, instance, 1},
-      {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, 104, instance, 1},
-      {"TEXCOORD", 2, DXGI_FORMAT_R32G32_FLOAT, 0, 112, instance, 1},
+      {"COLOR", 6, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 112, instance, 1},
+      {"COLOR", 7, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 116, instance, 1},
+      {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24, instance, 1},
+      {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, 56, instance, 1},
+      {"TEXCOORD", 2, DXGI_FORMAT_R32G32_FLOAT, 0, 88, instance, 1},
       {"TEXCOORD", 3, DXGI_FORMAT_R32G32_FLOAT, 0, 120, instance, 1},
       {"TEXINDEX", 0, DXGI_FORMAT_R32G32_UINT, 0, 128, instance, 1},
   };
-  static_assert(offsetof(SpriteInstance, colors) == 64 && offsetof(SpriteInstance, uv) == 96 && offsetof(SpriteInstance, textures) == 128);
+  static_assert(sizeof(SpriteQuad::Vertex) == 32 && offsetof(SpriteQuad::Vertex, diffuse) == 16 &&
+                offsetof(SpriteQuad::Vertex, u) == 24 && offsetof(SpriteInstance, textures) == 128);
 
   const bool lightmapped = (key & keyLightmapped) != 0;
   const D3D12_INPUT_ELEMENT_DESC elements[] = {
@@ -3117,8 +3118,12 @@ void DeviceDX12::WaitDrawn(unsigned frames) {
   const bool waiting = m_drawnFrames < frames;
   ReleaseSRWLockExclusive(&m_packetLock);
   if (!waiting) return;
-  // The frame may still be in the packet being built (two draws before a Present): hand it over first.
-  SubmitPacket();
+  // Don't wait for a whole packet (including Present) just to wait for Draw.
+  // If both slots are busy, a pending draw still needs submitting when space opens.
+  AcquireSRWLockShared(&m_buildLock);
+  const bool pending = !m_building.ops.empty() || !m_building.after.empty();
+  ReleaseSRWLockShared(&m_buildLock);
+  if (pending) SubmitPacket();
   LARGE_INTEGER start, end;
   QueryPerformanceCounter(&start);
   AcquireSRWLockExclusive(&m_packetLock);
@@ -3845,12 +3850,20 @@ void DeviceDX12::FlushWorld() {
 }
 
 bool DeviceDX12::Sprites(const SpriteQuad* quads, UINT count, std::uint32_t key, const DrawConstants& constants) {
+  return SubmitSprites(quads, count, key, constants, false);
+}
+
+bool DeviceDX12::SubmitSprites(const SpriteQuad* quads, UINT count, std::uint32_t key, const DrawConstants& constants,
+                               bool paired) {
   const std::lock_guard<RenderLock> lock(m_lock);
   if (!m_fastReady || m_lost || !quads || count == 0 || m_target) return false;
   const bool compact = std::all_of(quads, quads + count, Billboard);
   const UINT stride = compact ? sizeof(BillboardInstance) : kSpriteStride;
-  ID3D12PipelineState* pipeline = FastPipeline(key, compact ? PsoCacheDX12::Kind::Billboard : PsoCacheDX12::Kind::Sprite);
-  if (!pipeline) return false;
+  const auto kind = compact ? PsoCacheDX12::Kind::Billboard : PsoCacheDX12::Kind::Sprite;
+  ID3D12PipelineState* pipeline = FastPipeline(key, kind);
+  // Resolve both before recording anything so failure can safely fall back to individual draws.
+  auto* translucent = paired ? FastPipeline(key & ~keyZWrite, kind) : nullptr;
+  if (!pipeline || (paired && !translucent)) return false;
   // The world batch first: it changes the pipeline, constants and vertex buffer this draw compares against.
   FlushWorld();
   Rebind();
@@ -3870,21 +3883,10 @@ bool DeviceDX12::Sprites(const SpriteQuad* quads, UINT count, std::uint32_t key,
       std::memcpy(reinterpret_cast<BillboardInstance*>(memory.cpu) + i, &item, sizeof(item));
       continue;
     }
-    SpriteInstance instance;
-    for (int c = 0; c < 4; ++c) {
-      const SpriteQuad::Vertex& v = quad.vertices[c];
-      instance.position[c][0] = v.x;
-      instance.position[c][1] = v.y;
-      instance.position[c][2] = v.z;
-      instance.position[c][3] = v.rhw;
-      instance.colors[c][0] = v.diffuse;
-      instance.colors[c][1] = v.specular;
-      instance.uv[c][0] = v.u;
-      instance.uv[c][1] = v.v;
-    }
+    auto& instance = instances[i];
+    std::memcpy(instance.vertices, quad.vertices, sizeof(quad.vertices));
     instance.textures[0] = texture == &m_white ? white : FrameSlot(*texture);
     instance.textures[1] = white;
-    std::memcpy(instances + i, &instance, sizeof(instance));
   }
   // The target may have changed state through a texture transition (the scene sampled by nothing here): bound again.
   BindTarget();
@@ -3901,9 +3903,20 @@ bool DeviceDX12::Sprites(const SpriteQuad* quads, UINT count, std::uint32_t key,
   m_boundVertexBase = 0;  // not an upload page base: the next legacy draw binds its page again
   m_boundStride = 0;
   Record(OpDrawInstances{OpType::DrawInstances, 4, count, 0});
+  if (paired) {
+    // All depth writers must precede all translucent sprites. Keep the instance buffer bound.
+    if (translucent != m_pipeline) {
+      Record(OpPipeline{OpType::Pipeline, translucent});
+      m_pipeline = translucent;
+    }
+    DrawConstants alpha = constants;
+    alpha.alphaFunction = D3DCMP_LESS;
+    BindConstants(alpha);
+    Record(OpDrawInstances{OpType::DrawInstances, 4, count, 0});
+  }
   if (m_counts) {
-    m_counts->sprites += count;
-    ++m_counts->spriteBatches;
+    m_counts->sprites += count * (paired ? 2 : 1);
+    m_counts->spriteBatches += paired ? 2 : 1;
   }
   return true;
 }

@@ -1,4 +1,4 @@
 name = "BenchmarkScene"
 category = "Performance"
-version = "1.0.0"
-description = "Keeps the camera and interface consistent during automated benchmarks. Does nothing during normal play."
+version = "1.1.0"
+description = "Keeps the camera, the interface and an optional crowd of standing monsters the same during automated benchmarks. Does nothing during normal play."

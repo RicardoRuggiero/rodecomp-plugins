@@ -8,7 +8,7 @@
 
 namespace {
   constexpr std::uint32_t kMagic = 0x4F535052;  // "RPSO"
-  constexpr std::uint32_t kVersion = 1;
+  constexpr std::uint32_t kVersion = 2;  // interleaved sprite input layout
   constexpr std::uint32_t kStaleSessions = 8;     // an entry unused this many sessions is not written again
   constexpr std::size_t kMaxEntries = 4096;
   constexpr std::size_t kMaxFile = 256u << 20;
