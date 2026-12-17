@@ -1,6 +1,6 @@
 // The creatures and particles themselves, independent of any renderer: butterflies (a shadow under each), a
-// dragonfly or two over the water, leaves falling from the crowns, embers rising from the torches, drops where a step
-// goes into the water, drips in the caves, bubbles under the sea and fireflies in the grass at night. They live in the
+// dragonfly or two over the water, embers rising from the torches, drops where a step goes into the water, drips in
+// the caves, bubbles under the sea and fireflies in the grass at night. They live in the
 // game's world (up along -y) about the player; CrittersEffect.cpp turns them to the screen each frame.
 #ifndef RAGEXE_PLUGIN_CRITTERS_LIFE_H
 #define RAGEXE_PLUGIN_CRITTERS_LIFE_H
@@ -13,7 +13,6 @@ namespace critters {
   enum Kind : std::uint8_t {
     Butterfly = 1,
     Dragonfly = 2,
-    Leaf = 5,
     Ember = 6,
     Droplet = 8,
     Bubble = 9,
@@ -42,21 +41,19 @@ namespace critters {
   struct Switches {
     bool butterflies = false;
     bool dragonflies = false;  // over the water, with the butterflies
-    bool leaves = false;
     bool embers = false;
     bool splashes = false;
     bool drips = false;
     bool underwater = false;
     bool nightFireflies = false;
-    bool Any() const { return butterflies || leaves || embers || splashes || drips || underwater || nightFireflies; }
+    bool Any() const { return butterflies || embers || splashes || drips || underwater || nightFireflies; }
   };
 
   // What a map is like for its creatures (FoliagePlace's part of it).
   struct Place {
     bool cave = false, underwater = false, insects = false;
-    int leaves = 0;  // what falls from the crowns: 0 green leaves, 1 autumn's, 2 sakura petals; -1 nothing
     bool operator==(const Place& o) const {
-      return cave == o.cave && underwater == o.underwater && insects == o.insects && leaves == o.leaves;
+      return cave == o.cave && underwater == o.underwater && insects == o.insects;
     }
     bool operator!=(const Place& o) const { return !(*this == o); }
   };
@@ -73,18 +70,12 @@ namespace critters {
     bool Any() const { return !grassy.empty(); }
   };
 
-  struct Crown {  // a tree's leaves drawn this frame
-    Point centre;
-    float radius = 3.0f;
-  };
-
   struct Frame {
     double now = 0.0;   // seconds
     float dt = 0.0f;    // since the last frame, at most 0.1
     Point centre;       // the player (the point the camera looks at)
     std::vector<Point> steps;   // the steps that began this frame
     std::vector<Point> fires;   // the torches' flames
-    std::vector<Crown> crowns;  // the trees in sight
     float waterLevel = 0.0f;    // the water's height, when known
     bool waterKnown = false;
     float day = 1.0f;     // 0-1: daylight by the computer's clock (Daytime)
@@ -123,11 +114,10 @@ namespace critters {
     };
     bool InMeadow(const Frame& f, const Point& centre, float nearest, float farthest, Point& out);
     void Flutter(Fly& x, const Frame& f);
-    struct Mote {  // what falls, rises or flies off: leaves, embers, drops, bubbles
-      Kind kind = Leaf;
+    struct Mote {  // what rises or flies off: embers, drops, bubbles
+      Kind kind = Ember;
       Point at, v;
-      float age = 0.0f, life = 1.0f, size = 0.3f, spin = 0.0f, colour = 0.0f, ground = 0.0f;
-      bool landed = false;
+      float age = 0.0f, life = 1.0f, size = 0.3f, spin = 0.0f, ground = 0.0f;
     };
     struct DripSpot {
       Point at;
@@ -156,7 +146,7 @@ namespace critters {
     std::vector<DripSpot> drips_;
     std::vector<Vent> vents_;
     std::vector<Glow> glows_;
-    float fireCarry_ = 0.0f, leafCarry_ = 0.0f;
+    float fireCarry_ = 0.0f;
     std::vector<Sprite> out_;
   };
 

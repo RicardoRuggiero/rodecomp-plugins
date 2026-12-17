@@ -319,28 +319,8 @@ namespace critters {
                         0.22f * (1.0f - 0.55f * high) * alpha));
   }
 
-  // What falls, rises or flies off and goes: leaves from the crowns, embers from the fires, drops, bubbles.
+  // What rises or flies off and goes: embers from the fires, drops, bubbles.
   void World::Motes(const Switches& on, const Frame& f) {
-    // Leaves: about one every few seconds a crown, more in autumn.
-    if (on.leaves && place_.leaves >= 0 && !f.crowns.empty()) {
-      leafCarry_ += f.dt * float(std::min<size_t>(f.crowns.size(), 12)) * (place_.leaves ? 0.6f : 0.3f);
-      while (leafCarry_ >= 1.0f) {
-        leafCarry_ -= 1.0f;
-        const Crown& c = f.crowns[size_t(Random() * float(f.crowns.size())) % f.crowns.size()];
-        Mote m;
-        m.kind = Leaf;
-        m.at = Point{c.centre.x + (Random() - 0.5f) * c.radius * 1.2f, c.centre.y + c.radius * 0.2f * Random(),
-                     c.centre.z + (Random() - 0.5f) * c.radius * 1.2f};
-        m.v = Point{0.4f * (Random() - 0.3f), 0.9f + 0.6f * Random(), 0.3f * (Random() - 0.5f)};
-        m.life = 14.0f;
-        // A summer's leaves light - yellow-green (4) or yellow (1): dark green was lost over the green forest.
-        m.size = place_.leaves == 2 ? 0.55f : 0.75f;
-        m.spin = Random() * 6.0f;
-        m.colour = place_.leaves == 2 ? 3.0f : place_.leaves == 1 ? float(int(Random() * 3.0f)) : (Random() < 0.6f ? 4.0f : 1.0f);
-        m.ground = f.centre.y;
-        if (motes_.size() < 400) motes_.push_back(m);
-      }
-    }
     // Embers: a few a second from each flame.
     if (on.embers && !f.fires.empty()) {
       fireCarry_ += f.dt * 2.5f * float(std::min<size_t>(f.fires.size(), 16));
@@ -402,18 +382,6 @@ namespace critters {
     for (Mote& m : motes_) {
       m.age += f.dt;
       switch (m.kind) {
-        case Leaf:
-          if (!m.landed) {
-            m.at.x += (m.v.x + std::sin(float(f.now) * 1.7f + m.spin) * 0.9f) * f.dt;
-            m.at.z += (m.v.z + std::cos(float(f.now) * 1.3f + m.spin) * 0.6f) * f.dt;
-            m.at.y += m.v.y * f.dt;
-            if (m.at.y >= m.ground) {
-              m.at.y = m.ground;
-              m.landed = true;
-              m.life = m.age + 5.0f;
-            }
-          }
-          break;
         case Ember:
           m.at.x += (m.v.x + std::sin(float(f.now) * 3.0f + m.spin) * 0.7f) * f.dt;
           m.at.z += m.v.z * f.dt;
@@ -441,11 +409,6 @@ namespace critters {
       const float k = std::clamp(m.age / m.life, 0.0f, 1.0f);
       Sprite s;
       switch (m.kind) {
-        case Leaf:
-          s = Make(Leaf, m.at, m.size, m.landed ? std::clamp((m.life - m.age) / 2.0f, 0.0f, 1.0f) : 1.0f);
-          s.p1 = m.landed ? m.spin : m.spin + float(f.now) * 2.5f;
-          s.p2 = m.colour;
-          break;
         case Ember: s = Make(Ember, m.at, m.size, (1.0f - k) * (0.7f + 0.3f * std::sin(m.age * 20.0f + m.spin))); break;
         case Droplet: s = Make(Droplet, m.at, m.size, 0.9f); break;
         case Bubble: s = Make(Bubble, m.at, m.size * (1.0f + 0.5f * k), std::min(1.0f, (1.0f - k) * 3.0f)); break;

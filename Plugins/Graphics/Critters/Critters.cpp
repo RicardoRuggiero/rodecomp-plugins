@@ -1,13 +1,12 @@
 // The game side of the creatures: once per frame the renderer draws (RenderLayer's publish callback, on the game's
 // thread, after the game queued the frame) the creatures are moved on about the player (Life.cpp) from what the frame
-// shows - the player's place, the characters' new steps, the map's torches, the trees' crowns (Trees, when it runs),
-// the water's level, the hour - then turned to the screen and handed to the render side in one of two slots by the
-// publish index's parity, with the pollen's numbers.
+// shows - the player's place, the characters' new steps, the map's torches, the water's level, the hour - then turned
+// to the screen and handed to the render side in one of two slots by the publish index's parity, with the pollen's
+// numbers.
 #include "Critters.h"
 
 #include "FoliageApi.h"
 #include "RenderLayerApi.h"
-#include "../Trees/TreesApi.h"  // no dependency on Trees: Trees_Crowns is looked up at run time (FindCrowns)
 
 #include "RoPlugin.h"
 
@@ -106,11 +105,8 @@ namespace critters {
       std::vector<vector3d> feet;
       Frame frame;
       double last = -1.0;
-      TreesCrownsFn crowns = nullptr;
-      std::string crownsLookedFor;  // the map Trees_Crowns was last looked up on
-      bool crownsTold = false;
       float drift = 0.0f;
-      // GraphicsCore's sky (DayNightCycle), looked up at run time like Trees_Crowns: no dependency for it.
+      // GraphicsCore's sky (DayNightCycle), looked up at run time: no dependency for it.
       bool skyLookedFor = false;
       float (*skyNight)() = nullptr;
       void (*sunTowards)(float[3], float) = nullptr;
@@ -276,20 +272,6 @@ namespace critters {
       }
     }
 
-    // Trees_Crowns, looked up at run time: Trees is optional (a dependency would turn every creature off with Trees
-    // disabled). Looked for again on each map, as Trees may load later than the first frame.
-    void FindCrowns(const std::string& map) {
-      if (g_building.crowns || map == g_building.crownsLookedFor) return;
-      g_building.crownsLookedFor = map;
-      if (const HMODULE trees = GetModuleHandleA("Trees.dll"))
-        g_building.crowns = reinterpret_cast<TreesCrownsFn>(GetProcAddress(trees, "Trees_Crowns"));
-      if (!g_building.crownsTold) {
-        g_host->Log(g_building.crowns ? "%s: leaves fall from the trees Trees draws" : "%s: Trees not running: no leaves falling",
-                    kName);
-        g_building.crownsTold = true;
-      }
-    }
-
     void Publish(void*) {
       CrittersFrame& out = g_published[RenderLayer_PublishIndex() & 1];
       out.valid = false;
@@ -314,7 +296,6 @@ namespace critters {
         g_building.map = map;
         ReadTorches(*mode);
         g_building.steps.Clear();
-        if (g_settings.on.leaves) FindCrowns(map);
       }
       if (g_building.waterGround != world->ground) ReadWater(*world->ground);
       if (g_building.meadowGround != world->ground || g_building.meadowCells != world->ground->cells.data())
@@ -325,7 +306,6 @@ namespace critters {
       place.cave = fp.cave;
       place.underwater = fp.underwater;
       place.insects = fp.insects;
-      place.leaves = fp.leaves;
       if (!g_building.placeKnown || place != g_building.place) {
         g_building.world.SetPlace(place);
         g_building.place = place;
@@ -350,12 +330,6 @@ namespace critters {
       f.fires.clear();
       for (const Point& t : g_building.torches)
         if (f.fires.size() < 32 && std::hypot(t.x - me.x, t.z - me.z) < 90.0f) f.fires.push_back(t);
-      f.crowns.clear();
-      if (g_building.crowns) {
-        TreesCrown found[kTreesMostCrowns];
-        const unsigned n = g_building.crowns(found, kTreesMostCrowns);
-        for (unsigned i = 0; i < n; ++i) f.crowns.push_back(Crown{Point{found[i].x, found[i].y, found[i].z}, found[i].radius});
-      }
       f.waterKnown = g_building.waterKnown;
       f.waterLevel = g_building.waterLevel;
       f.day = Daytime(Foliage_LocalMinute());

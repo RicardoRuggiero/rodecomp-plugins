@@ -433,13 +433,11 @@ Auras.CostumeAuras.label=Auras de traje
 Auras.CostumeAuras.description=Os efeitos 1325-1335 (aura de nível 99, anéis na cor da classe e brilhos effect\\pikapika_<classe>.tga) e 1336-1346 (aura de nível 160 tingida por classe) podem ser gerados, por exemplo como efeitos de chapéu ou visual. Enquanto um estiver equipado, a aura de nível máximo do próprio personagem fica escondida. Precisa de ring_white.tga e das texturas pikapika_<classe>.tga na GRF.
 
 # Critters
-Critters.description=Pequena vida ao seu redor nos renderizadores que suportam efeitos gráficos: borboletas e libélulas, folhas caindo, brasas das tochas, respingos, gotas nas cavernas, bolhas no fundo do mar e pólen no ar. Ativado por padrão ao habilitar o plugin.
+Critters.description=Pequena vida ao seu redor nos renderizadores que suportam efeitos gráficos: borboletas e libélulas, brasas das tochas, respingos, gotas nas cavernas, bolhas no fundo do mar e pólen no ar. Ativado por padrão ao habilitar o plugin.
 Critters.Butterflies.label=Borboletas
 Critters.Butterflies.description=Algumas borboletas de várias espécies esvoaçam, planam e pousam abrindo lentamente as asas sobre a grama e as flores dos campos e das cidades verdes, nunca sobre o calçamento, a água ou os edifícios, cada uma com uma sombra leve. Com um ciclo de dia e noite, elas somem ao anoitecer e voltam ao amanhecer. Nenhuma na neve. Ativado por padrão.
 Critters.Dragonflies.label=Libélulas
 Critters.Dragonflies.description=Algumas libélulas disparam e pairam sobre a água de dia. Requer Borboletas. Ativado por padrão.
-Critters.LeafFall.label=Folhas caindo
-Critters.LeafFall.description=Folhas descem flutuando das copas das árvores e pousam no chão: verdes no verão, douradas no outono, pétalas de cerejeira em Amatsu. Precisa do plugin Trees. Ativado por padrão.
 Critters.Embers.label=Brasas
 Critters.Embers.description=Brasas incandescentes sobem das tochas do mapa e se apagam. Ativado por padrão.
 Critters.Splashes.label=Respingos

@@ -433,13 +433,11 @@ Auras.CostumeAuras.label=Costume auras
 Auras.CostumeAuras.description=Effects 1325-1335 (level 99 aura, class-coloured rings and effect\\pikapika_<class>.tga sparkles) and 1336-1346 (level 160 aura tinted per class) can be spawned, e.g. as hat / costume effects. While one is worn, the character's own max-level aura is hidden. Needs ring_white.tga and the pikapika_<class>.tga textures in the GRF.
 
 # Critters
-Critters.description=Small life around you on renderers that support graphics effects: butterflies and dragonflies, falling leaves, embers from torches, splashes, cave drips, bubbles under the sea and pollen in the air. On by default when enabled.
+Critters.description=Small life around you on renderers that support graphics effects: butterflies and dragonflies, embers from torches, splashes, cave drips, bubbles under the sea and pollen in the air. On by default when enabled.
 Critters.Butterflies.label=Butterflies
 Critters.Butterflies.description=A few butterflies of several kinds flutter, glide and rest with their wings slowly opening over the grass and flowers of fields and green towns, never over paving, water or buildings, each with a faint shadow. With a day and night cycle they fade away at dusk and come back at dawn. None in snow. On by default.
 Critters.Dragonflies.label=Dragonflies
 Critters.Dragonflies.description=A few dragonflies dart and hover over the water by day. Needs Butterflies. On by default.
-Critters.LeafFall.label=Falling leaves
-Critters.LeafFall.description=Leaves drift down from the trees' crowns and settle on the ground: green in summer, golden in autumn, cherry petals in Amatsu. Needs the Trees plugin. On by default.
 Critters.Embers.label=Embers
 Critters.Embers.description=Glowing embers rise from the map's torches and fade. On by default.
 Critters.Splashes.label=Splashes

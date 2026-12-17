@@ -433,13 +433,11 @@ Auras.CostumeAuras.label=Auras de traje
 Auras.CostumeAuras.description=Los efectos 1325-1335 (aura de nivel 99, anillos del color de la clase y destellos effect\\pikapika_<clase>.tga) y 1336-1346 (aura de nivel 160 teñida por clase) se pueden generar, p. ej. como efectos de sombrero o traje. Mientras se lleva uno, el aura de nivel máximo del propio personaje se oculta. Necesita ring_white.tga y las texturas pikapika_<clase>.tga en el GRF.
 
 # Critters
-Critters.description=Pequeña vida a tu alrededor en los renderizadores compatibles con efectos gráficos: mariposas y libélulas, hojas que caen, brasas de las antorchas, salpicaduras, goteo en las cuevas, burbujas bajo el mar y polen en el aire. Activado por defecto al habilitar el complemento.
+Critters.description=Pequeña vida a tu alrededor en los renderizadores compatibles con efectos gráficos: mariposas y libélulas, brasas de las antorchas, salpicaduras, goteo en las cuevas, burbujas bajo el mar y polen en el aire. Activado por defecto al habilitar el complemento.
 Critters.Butterflies.label=Mariposas
 Critters.Butterflies.description=Unas pocas mariposas de varias especies revolotean, planean y se posan abriendo despacio las alas sobre la hierba y las flores de los campos y las ciudades verdes, nunca sobre el empedrado, el agua o los edificios, cada una con una sombra tenue. Con un ciclo de día y noche se desvanecen al anochecer y vuelven al amanecer. Ninguna en la nieve. Activado por defecto.
 Critters.Dragonflies.label=Libélulas
 Critters.Dragonflies.description=Unas pocas libélulas se lanzan y flotan sobre el agua de día. Requiere Mariposas. Activado por defecto.
-Critters.LeafFall.label=Hojas que caen
-Critters.LeafFall.description=Las hojas bajan flotando desde las copas de los árboles y se posan en el suelo: verdes en verano, doradas en otoño, pétalos de cerezo en Amatsu. Necesita el complemento Trees. Activado por defecto.
 Critters.Embers.label=Brasas
 Critters.Embers.description=Brasas incandescentes se elevan de las antorchas del mapa y se apagan. Activado por defecto.
 Critters.Splashes.label=Salpicaduras

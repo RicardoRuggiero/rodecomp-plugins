@@ -287,14 +287,6 @@ float4 PSCritter(CritterOut i) : SV_Target {
     }
     c = lerp(float3(0.7, 0.8, 0.85), float3(0.12, 0.36, 0.42), body);
     a = max(body, wings * 0.22);  // the wings a faint shimmer
-  } else if (kind == 5) {  // a leaf turning: q.y its angle, q.z its colour
-    float2 l = turned(d, q.y);
-    float e = length(l / float2(1.0, 0.45 + 0.35 * abs(sin(q.y * 0.7))));
-    int ci = int(q.z + 0.5);
-    c = ci == 0 ? float3(0.42, 0.62, 0.2) : ci == 1 ? float3(0.86, 0.66, 0.16)
-      : ci == 2 ? float3(0.82, 0.38, 0.12) : ci == 4 ? float3(0.74, 0.84, 0.32) : float3(0.97, 0.76, 0.84);
-    c *= 0.85 + 0.25 * step(0.0, l.y);
-    a = smoothstep(1.0, 0.8, e);
   } else if (kind == 6) {  // an ember
     glow = float3(1.0, 0.62, 0.22) * exp(-dot(d, d) * 3.0) * 1.4;
   } else if (kind == 8) {  // a drop

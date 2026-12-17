@@ -1,7 +1,7 @@
 name = "Critters"
 category = "Graphics"
-version = "1.2.3"
-description = "Small life around you on renderers that support graphics effects: butterflies and dragonflies, falling leaves, embers from torches, splashes, cave drips, bubbles under the sea and pollen in the air. On by default when enabled."
+version = "2.0.0"
+description = "Small life around you on renderers that support graphics effects: butterflies and dragonflies, embers from torches, splashes, cave drips, bubbles under the sea and pollen in the air. On by default when enabled."
 
 [dependencies]
 RenderLayer = "^0.7.1"
@@ -20,12 +20,6 @@ default = true
 type = "bool"
 label = "Dragonflies"
 description = "A few dragonflies dart and hover over the water by day. Needs Butterflies. On by default."
-default = true
-
-[settings.LeafFall]
-type = "bool"
-label = "Falling leaves"
-description = "Leaves drift down from the trees' crowns and settle on the ground: green in summer, golden in autumn, cherry petals in Amatsu. Needs the Trees plugin. On by default."
 default = true
 
 [settings.Embers]
