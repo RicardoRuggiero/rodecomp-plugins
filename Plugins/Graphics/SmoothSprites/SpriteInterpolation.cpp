@@ -22,7 +22,9 @@
 // drawn frames are moved the same share of the way to the next frame's, so body, head and gear stay together. A layer
 // with no in-between of its own (a plain head keeps one image through an attack) has its cells moved the same share,
 // or it would slide off the body. A layer whose frame is not the body's (synced headgear with more frames, replaced
-// stances) keeps the game's frame.
+// stances) keeps the game's frame. Whether the body has an in-between is asked once per character, not per layer.
+// In-betweens are kept per sprite and action until either is unloaded (CSprRes::Unload, CActRes::Unload, hooked): a
+// new resource at a freed address never shows an old one's images.
 #include "SpriteInterpolation.h"
 
 #include "GraphicsCoreApi.h"
@@ -93,6 +95,7 @@ namespace enhanced {
 
     void (CRenderObject::*g_drawSprite)(int, bool, float);
     void (CSprRes::*g_unload)();
+    void (CActRes::*g_unloadAction)();
     void (SpriteLayerRenderer::*g_renderLayers)(const float*, int, char);
     void (SpriteLayerRenderer::*g_drawLayer)(int, int, const ActionFrame*, SpriteLayerResources, int, int, bool);
 
@@ -100,6 +103,9 @@ namespace enhanced {
     const CPc* g_layerPc;
     int g_layerNext = -1;
     int g_layerStep = -1;
+    // Whether the body of g_layerPc has an in-between at this step: -1 not asked yet (layerViews is filled inside the
+    // original Render), else 0/1. Asked once per character instead of once per layer.
+    int g_layerBody = -1;
 
     // A cell this can interpolate from or to: an unscaled, unrotated palette image.
     const SpriteFrameCell* PlainCell(const CSprRes& sprite, const ActionFrame& frame, unsigned index) {
@@ -381,10 +387,12 @@ namespace enhanced {
         g_layerPc = pc;
         g_layerNext = next;
         g_layerStep = step;
+        g_layerBody = -1;
         (this->*g_renderLayers)(matrix, blendMode, blendVariant);
         g_layerPc = nullptr;
         g_layerNext = -1;
         g_layerStep = -1;
+        g_layerBody = -1;
       }
 
       void DrawLayerDetour(int index, int layer, const ActionFrame* frame, SpriteLayerResources resources, int animation, int frameIndex, bool replaced) {
@@ -408,10 +416,14 @@ namespace enhanced {
         // Every layer is placed from the body frame's anchor, so the anchors move only when the body itself gets an
         // in-between: if it keeps its frame (too big a pose change), every layer keeps its own frame's anchors too,
         // or the head is placed half way to the next frame on a body that did not move.
-        const std::pair<bool, SpriteLayerResources> body = this->FindLayer(SPRITE_LAYER_BODY);
-        const unsigned bodyCell = g_session.IsSpecialMonsterJob(this->layerViews[SPRITE_LAYER_BODY]) ? 1u : 0u;
-        if (!body.first || !body.second.sprite || !body.second.action ||
-            !FindPair(*body.second.sprite, *body.second.action, anim, current, g_layerNext, bodyCell, pc->render.motionType == MT_LOOP)) {
+        if (g_layerBody < 0) {
+          const auto body = this->layers.find(SPRITE_LAYER_BODY);
+          const auto view = this->layerViews.find(SPRITE_LAYER_BODY);
+          const unsigned bodyCell = view != this->layerViews.end() && g_session.IsSpecialMonsterJob(view->second) ? 1u : 0u;
+          g_layerBody = body != this->layers.end() && body->second.sprite && body->second.action &&
+                        FindPair(*body->second.sprite, *body->second.action, anim, current, g_layerNext, bodyCell, pc->render.motionType == MT_LOOP);
+        }
+        if (g_layerBody == 0) {
           (this->*g_drawLayer)(index, layer, frame, resources, animation, frameIndex, replaced);
           return;
         }
@@ -450,6 +462,17 @@ namespace enhanced {
         (this->*g_unload)();
       }
     };
+
+    struct ActionHook : CActRes {
+      // Same for an action: pairs are keyed by its address and its frames' cells, which a new action there would not
+      // share.
+      void UnloadDetour() {
+        for (auto it = g_pairs.begin(); it != g_pairs.end();) {
+          it = it->first.action == this ? g_pairs.erase(it) : std::next(it);
+        }
+        (this->*g_unloadAction)();
+      }
+    };
   }
 
   void ForgetSpriteInterpolation() {
@@ -460,6 +483,7 @@ namespace enhanced {
     return ro::Hook(host, &CRenderObject::DrawSprite, &RenderObjectHook::DrawSpriteDetour, g_drawSprite, kName) &&
            ro::Hook(host, &SpriteLayerRenderer::Render, &LayerHook::RenderDetour, g_renderLayers, kName) &&
            ro::Hook(host, &SpriteLayerRenderer::DrawLayer, &LayerHook::DrawLayerDetour, g_drawLayer, kName) &&
-           ro::HookVirtual<&CSprRes::Unload>(host, &SpriteHook::UnloadDetour, g_unload, kName);
+           ro::HookVirtual<&CSprRes::Unload>(host, &SpriteHook::UnloadDetour, g_unload, kName) &&
+           ro::HookVirtual<&CActRes::Unload>(host, &ActionHook::UnloadDetour, g_unloadAction, kName);
   }
 }

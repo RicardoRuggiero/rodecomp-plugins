@@ -517,6 +517,7 @@ technique Lights {
     auto& p = s.lights;
     p.views[p.depth] = RenderLayer_ReadDepth(frame);
     if (p.views[p.depth] == 0) return;
+    RenderLayer_MarkGpu(frame, "before window lights");
     if (frame.width != s.poolWidth || frame.height != s.poolHeight) {
       RenderLayer_DestroyTarget(s.owner, s.irradiance);
       s.poolWidth = frame.width;
@@ -568,6 +569,7 @@ technique Lights {
       KeepGlass(frame, p.views[p.depth]);
     }
     DrawHalos(frame);
+    RenderLayer_MarkGpu(frame, "window lights");
   }
 
   // GraphicsCore's world pass runs first. Add the glow after night grading and before the interface.
@@ -577,8 +579,10 @@ technique Lights {
     auto& glass = s.glass;
     glass.views[glass.depth] = RenderLayer_ReadDepth(frame);
     if (glass.views[glass.depth] != 0) {
+      RenderLayer_MarkGpu(frame, "before fireflies");
       RenderLayer_BindPass(glass.program, frame, kFlies, glass.uniforms.data(), glass.views);
       RenderLayer_Draw(frame, s.flies.data(), static_cast<unsigned>(s.flies.size()), sizeof(PaneVertex));
+      RenderLayer_MarkGpu(frame, "fireflies");
     }
     s.flies.clear();
   }

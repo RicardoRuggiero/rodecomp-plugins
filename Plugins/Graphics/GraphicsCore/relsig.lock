@@ -130,7 +130,7 @@
 ?Unlock@CRes@@QAEIXZ 99c2d17fceb46550
 ?Update@UIWindow@@UAE_NH@Z 9434e03a92613a1e
 ?VisitChildren@UIWindow@@UAEXXZ 3df36258f54d5b76
-# source ebde374f4c51d3d4
+# source f40d375f72df31a9
 @ ??$?0$$QAH$$Z$$V@?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@QAE@Upiecewise_construct_t@1@V?$tuple@$$QAH@1@V?$tuple@$$V@1@@Z 602195c71cb1e9ee
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -916,7 +916,7 @@
 @ ?HasGrayProvider@enhanced@@YA_NXZ baa8bb3dbf49079d
 @ ?HasWindowLighting@enhanced@@YA_NXZ 4926b76bc12dfb5f
 @ ?InstallPanel@enhanced@@YA_NPBURoHostApi@@@Z 0e46b4ae02f548c6
-@ ?InstallPostEffect@enhanced@@YA_NXZ f8df503e9b4c4186
+@ ?InstallPostEffect@enhanced@@YA_NXZ d4aa8faf1cf5d544
 @ ?InstallWorldFrame@enhanced@@YA_NPBURoHostApi@@@Z 649e732a906ba5a0
 @ ?InstallWorldSubmit@enhanced@@YA_NPBURoHostApi@@@Z a3a2ae25be66cd96
 @ ?Invert@PlaneProjection@enhanced@@QBE_NAAU12@@Z ca34d4e421ed0349
@@ -1335,6 +1335,7 @@
 @ _vsnprintf 20570089cdf569ff
 @ _wmemcpy 5bcc5c06d718b520
 @ _wmemset 1d9180b527567bab
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_93270170_1@@CA_NII@Z ddaebd5f44834652
 @ static:??$?0ABV<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@$0A@@?$_Func_impl_no_alloc@V<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@X$$V@std@@QAE@ABV<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@@Z 63194708d788937a
 @ static:??$?0ABV<lambda_1>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@$0A@@?$_Func_impl_no_alloc@V<lambda_1>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@QAE@ABV<lambda_1>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@@Z e22893a8b89bb38a
 @ static:??$?0ABV<lambda_1>@?4??TogglePanel@?A@enhanced@@YAXXZ@$0A@@?$_Func_impl_no_alloc@V<lambda_1>@?4??TogglePanel@?A@enhanced@@YAXXZ@PAVCUIFrameWnd@@$$V@std@@QAE@ABV<lambda_1>@?4??TogglePanel@?A@enhanced@@YAXXZ@@Z e22893a8b89bb38a
@@ -1456,8 +1457,10 @@
 @ static:??1Slider@?A@enhanced@@UAE@XZ 677cffee40ceb40b
 @ static:??1State@?A@enhanced@@QAE@XZ 35130c941e26eca8
 @ static:??4State@?A@enhanced@@QAEAAU012@$$QAU012@@Z 6ccbcf13911d9670
+@ static:??B_Closure_wrapper_93270170_1@@QBEP6A_NII@ZXZ 5c17cdbd7333c729
 @ static:??R<lambda_1>@?1???$Fill@V<lambda_1>@?4??BuildLut@enhanced@@YAXW4Lut@3@ABUSettings@3@PAI@Z@@lut@enhanced@@YAXPAIMV0?4??BuildLut@2@YAXW4Lut@2@ABUSettings@2@0@Z@@Z@QBE@M@Z 1e7128ef339007a3
 @ static:??R<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@QBE@XZ 4546dcfd9df63bfe
+@ static:??R<lambda_1>@?1??InstallPostEffect@enhanced@@YA_NXZ@QBE@II@Z ec45d56b57493eb8
 @ static:??R<lambda_1>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@QBE@XZ 166e92ca94c705a9
 @ static:??R<lambda_1>@?4??BuildLut@enhanced@@YAXW4Lut@2@ABUSettings@2@PAI@Z@QBE@UColor@lut@2@@Z 6bbab42904b95b3f
 @ static:??R<lambda_1>@?4??TogglePanel@?A@enhanced@@YAXXZ@QBEPAVCUIFrameWnd@@XZ e3b4b60eca013e09
@@ -1518,7 +1521,7 @@
 @ static:?TogglePanel@?A@enhanced@@YAXXZ f84d16ef8605db71
 @ static:?Trim@?A@enhanced@@YA?AV?$basic_string_view@DU?$char_traits@D@std@@@std@@V34@@Z 702718940a087936
 @ static:?WeatherLook@?A@enhanced@@YA?AUColor@lut@2@U342@W4Weather@2@@Z 8f5a64d9437baa42
-@ static:?World@?A@enhanced@@YAXABURenderLayerFrame@@PAX@Z e153f8ea4ff0b412
+@ static:?World@?A@enhanced@@YAXABURenderLayerFrame@@PAX@Z a200d69766de8b3f
 @ static:?_Copy@?$_Func_impl_no_alloc@V<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@X$$V@std@@EBEPAV?$_Func_base@X$$V@2@PAX@Z 644525251b795201
 @ static:?_Copy@?$_Func_impl_no_alloc@V<lambda_1>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEPAV?$_Func_base@X$$V@2@PAX@Z 7f900f806aacb3d0
 @ static:?_Copy@?$_Func_impl_no_alloc@V<lambda_1>@?4??TogglePanel@?A@enhanced@@YAXXZ@PAVCUIFrameWnd@@$$V@std@@EBEPAV?$_Func_base@PAVCUIFrameWnd@@$$V@2@PAX@Z 7f900f806aacb3d0
@@ -1564,15 +1567,15 @@
 @ static:?_Move@?$_Func_impl_no_alloc@V<lambda_5>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EAEPAV?$_Func_base@X$$V@2@PAX@Z 84bddce325b88bad
 @ static:?_Move@?$_Func_impl_no_alloc@V<lambda_6>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EAEPAV?$_Func_base@X$$V@2@PAX@Z 84bddce325b88bad
 @ static:?_Move@?$_Func_impl_no_alloc@V<lambda_7>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EAEPAV?$_Func_base@X$$V@2@PAX@Z 7f900f806aacb3d0
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@X$$V@std@@EBEABVtype_info@@XZ ce00f81eb1241e57
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 2cb486de2eafd048
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?4??TogglePanel@?A@enhanced@@YAXXZ@PAVCUIFrameWnd@@$$V@std@@EBEABVtype_info@@XZ 2905cbb75c8c42fa
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_2>@?6??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 0fbc18e89dab8db8
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_3>@?N@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X_N@std@@EBEABVtype_info@@XZ d867ee42d7f9ec7b
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_4>@?BG@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ fe6ccf2c6bd3cdae
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_5>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 553fcc686a766e95
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_6>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 71175f47d2ebb144
-@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_7>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 87a66da1b6874441
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@X$$V@std@@EBEABVtype_info@@XZ def4cba456169a45
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 062520419c84c426
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_1>@?4??TogglePanel@?A@enhanced@@YAXXZ@PAVCUIFrameWnd@@$$V@std@@EBEABVtype_info@@XZ fbc2fe0046a595d9
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_2>@?6??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 2801a336f7302940
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_3>@?N@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X_N@std@@EBEABVtype_info@@XZ ec899d4afaf74621
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_4>@?BG@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 4111d4f87ef4554c
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_5>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 80dd1432b951997a
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_6>@?BJ@??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 48dafda03d092882
+@ static:?_Target_type@?$_Func_impl_no_alloc@V<lambda_7>@?1??OnCreate@GraphicsPanel@?A@enhanced@@UAEXHH@Z@X$$V@std@@EBEABVtype_info@@XZ 0169a3dbe530f7c3
 @ static:__ehhandler$??$?0$$QAH$$Z$$V@?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@QAE@Upiecewise_construct_t@1@V?$tuple@$$QAH@1@V?$tuple@$$V@1@@Z 0fcbef9f64452825
 @ static:__ehhandler$??$?0ABUpiecewise_construct_t@std@@V?$tuple@$$QAH@1@V?$tuple@$$V@1@@?$_Tree_temp_node@V?$allocator@U?$_Tree_node@U?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@PAX@std@@@std@@@std@@QAE@AAV?$allocator@U?$_Tree_node@U?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@PAX@std@@@1@PAU?$_Tree_node@U?$pair@$$CBHV?$CResPtr@VCBitmapRes@@@@@std@@PAX@1@ABUpiecewise_construct_t@1@$$QAV?$tuple@$$QAH@1@$$QAV?$tuple@$$V@1@@Z 4f4ad0fdc8e0b83e
 @ static:__ehhandler$??$?0V<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@$0A@@?$function@$$A6AXXZ@std@@QAE@V<lambda_1>@?1??Arrow@GraphicsPanel@?A@enhanced@@QAEPAVCUIImageButton@@HHPBDH@Z@@Z e7d70067d08e37d1

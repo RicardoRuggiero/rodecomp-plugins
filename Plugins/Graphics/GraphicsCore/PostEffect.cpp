@@ -544,6 +544,7 @@ technique Post {
         g_state.torch && g_state.torchIndex == frame.publishedIndex ? RenderLayer_TargetTexture(frame, g_state.torch) : resource_view{0};
       const resource_view depth =
         post.settings.tiltShift > 0.0f || glass != 0 || pool != 0 || torch != 0 ? RenderLayer_ReadDepth(frame) : resource_view{0};
+      RenderLayer_MarkGpu(frame, "before post-processing");
       if (!RenderLayer_CopyTarget(frame, g_state.copy)) return;
 
       Constants constants;
@@ -569,6 +570,7 @@ technique Post {
           SetConstants(constants);
           Run(frame, kUp, up[i], RenderLayer_TargetTexture(frame, below), RenderLayer_TargetTexture(frame, down[i]), {0});
         }
+        RenderLayer_MarkGpu(frame, "light diffusion");
       }
 
       FillFinalConstants(constants, frame.width, frame.height, post);
@@ -582,6 +584,7 @@ technique Post {
       SetConstants(constants);
       Run(frame, kFinal, nullptr, g_state.copyView, bloom ? RenderLayer_TargetTexture(frame, g_state.up[0]) : resource_view{0}, depth, glass, pool,
           torch);
+      RenderLayer_MarkGpu(frame, "post-processing");
     }
 
     void Release(device* d, void*) {
@@ -631,6 +634,7 @@ technique Post {
   }
 
   bool InstallPostEffect() {
+    RenderLayer_SetWorldDemand(&World, [](unsigned published, unsigned) { return g_published[published & 1].view.pending; });
     // Whether LitWindows registers (HasWindowLighting) is only known once it has loaded, after this plugin: both
     // sources are prepared; the one not used costs a compile on RenderLayer's worker.
     RenderLayer_PrepareProgram(kSource);

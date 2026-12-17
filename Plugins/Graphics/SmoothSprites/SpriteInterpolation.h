@@ -10,7 +10,7 @@ namespace enhanced {
   extern bool g_smoothSprites;
 
   // Hooks CRenderObject::DrawSprite (single-sprite actors), SpriteLayerRenderer::Render and DrawLayer (players' body,
-  // head and equipment layers, one step for all) and CSprRes::Unload (forgets a sprite being freed).
+  // head and equipment layers, one step for all) and CSprRes/CActRes::Unload (forget a sprite or action being freed).
   bool InstallSpriteInterpolation(const RoHostApi* host);
   // The map is being unloaded: the game is about to free unused sprites.
   void ForgetSpriteInterpolation();

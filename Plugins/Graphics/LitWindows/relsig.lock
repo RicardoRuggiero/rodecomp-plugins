@@ -6,7 +6,7 @@
 ?Load@ResourceMgr@@QAEPAVCRes@@PBD@Z 9d25fa04300034c9
 ?Remove@ResourceMgr@@QAEXPAVCRes@@@Z cfe14035460b1872
 ?SendNotice@UIWindowMgr@@QAEHHHHHHH@Z 419b3ede2da61589
-# source 0888bb3133eb8a46
+# source 9b79cff2fb728a77
 @ ??$?0$$V@?$_Compressed_pair@U?$default_delete@V?$array@M$0EAAA@@std@@@std@@PAV?$array@M$0EAAA@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 6c36e2d8d3aa11d5
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -583,8 +583,8 @@
 @ ?ClipShutters@litwindows@@YAXAAVC3dActor@@ABUWindow@1@AAV?$vector@UPiece@litwindows@@V?$allocator@UPiece@litwindows@@@std@@@std@@@Z 9c60ecdad7c2f0f7
 @ ?Cross@litwindows@@YA?AUVec@1@U21@0@Z f798eb759acbd2f2
 @ ?Dot@litwindows@@YAMUVec@1@0@Z b5d447eb7acfa1c4
-@ ?DrawFireflies@litwindows@@YAXABURenderLayerFrame@@PAX@Z 6a6f128cae1f1428
-@ ?DrawWindows@litwindows@@YAXABURenderLayerFrame@@ABUWindowFrame@1@@Z 4da72fcc7b48a7e7
+@ ?DrawFireflies@litwindows@@YAXABURenderLayerFrame@@PAX@Z 17bfe21dd41eb0a5
+@ ?DrawWindows@litwindows@@YAXABURenderLayerFrame@@ABUWindowFrame@1@@Z c1fb365310fce65e
 @ ?DumpMaterials@litwindows@@YAXPAU_iobuf@@@Z a71ac36082dcf8d6
 @ ?DumpOcclusion@litwindows@@YAXAAVCWorld@@ABUWindow@1@PAU_iobuf@@@Z c6f03a6ebb219082
 @ ?Install@litwindows@@YA_NXZ 56df848459f519a8
