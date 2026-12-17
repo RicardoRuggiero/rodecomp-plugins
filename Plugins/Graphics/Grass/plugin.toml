@@ -1,0 +1,61 @@
+name = "Grass"
+category = "Graphics"
+version = "2.1.2"
+description = "Grass blades grow out of the green ground of fields and towns, swaying and trodden down where characters walk. Needs a renderer that supports graphics effects. On by default when enabled."
+
+[dependencies]
+RenderLayer = "^0.7.3"
+Foliage = "^1.0.0"
+
+[vendor]
+includes = ["ThirdParty/reshade/include"]
+
+[settings.Grass]
+type = "bool"
+label = "Grass"
+description = "Short blades of grass stand on the green ground of fields, towns and castle grounds, sway gently, bend away and are pressed down where characters and monsters step, and stay where they grow as the camera moves. None under water, on paving or on bridges. On by default."
+default = true
+
+[settings.GrassAmount]
+type = "int"
+label = "Amount of grass"
+description = "How thick the grass grows. 0 draws none."
+default = 70
+min = 0
+max = 100
+
+[settings.Flowers]
+type = "bool"
+label = "Flowers"
+description = "Small flowers grow in patches among the grass, in colours that suit the region. On by default."
+default = true
+
+[settings.Dew]
+type = "bool"
+label = "Morning dew"
+description = "Dew drops on the tips of the blades now and then catch the light, at dawn and in the morning by your computer's clock. On by default."
+default = true
+
+[settings.Thin]
+type = "bool"
+label = "Faster grass"
+description = "Fewer blades in the distance, or with Screen grass, looks for blades on every second row of the screen only: about half the cost, slightly less steady."
+default = false
+
+[settings.Mode]
+type = "enum"
+label = "Grass drawing"
+default = "World"
+values = ["World", "Screen"]
+[settings.Mode.choices]
+World = { label = "Blades on the ground", description = "Real blades stand on the map's grassy ground near you and are kept ready as you move: much faster. Default." }
+Screen = { label = "Screen grass", description = "Grows the blades from the picture each frame, as earlier versions did: slower, also on ground the map does not mark as grass." }
+
+[settings.Distance]
+type = "int"
+label = "Grass distance"
+description = "How far around you, in map cells, the blades stand ready. Farther costs more memory and loading."
+default = 40
+min = 16
+max = 96
+when = { Mode = "World" }

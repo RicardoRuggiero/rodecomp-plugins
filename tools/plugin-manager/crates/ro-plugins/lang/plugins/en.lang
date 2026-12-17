@@ -432,6 +432,29 @@ Auras.AuraLimits.description=Entries 'firstJob[-lastJob] : minLevel[-maxLevel] =
 Auras.CostumeAuras.label=Costume auras
 Auras.CostumeAuras.description=Effects 1325-1335 (level 99 aura, class-coloured rings and effect\\pikapika_<class>.tga sparkles) and 1336-1346 (level 160 aura tinted per class) can be spawned, e.g. as hat / costume effects. While one is worn, the character's own max-level aura is hidden. Needs ring_white.tga and the pikapika_<class>.tga textures in the GRF.
 
+# Critters
+Critters.description=Small life around you on renderers that support graphics effects: butterflies and dragonflies, falling leaves, embers from torches, splashes, cave drips, bubbles under the sea and pollen in the air. On by default when enabled.
+Critters.Butterflies.label=Butterflies
+Critters.Butterflies.description=A few butterflies of several kinds flutter, glide and rest with their wings slowly opening over the grass and flowers of fields and green towns, never over paving, water or buildings, each with a faint shadow. With a day and night cycle they fade away at dusk and come back at dawn. None in snow. On by default.
+Critters.Dragonflies.label=Dragonflies
+Critters.Dragonflies.description=A few dragonflies dart and hover over the water by day. Needs Butterflies. On by default.
+Critters.LeafFall.label=Falling leaves
+Critters.LeafFall.description=Leaves drift down from the trees' crowns and settle on the ground: green in summer, golden in autumn, cherry petals in Amatsu. Needs the Trees plugin. On by default.
+Critters.Embers.label=Embers
+Critters.Embers.description=Glowing embers rise from the map's torches and fade. On by default.
+Critters.Splashes.label=Splashes
+Critters.Splashes.description=Drops fly up where characters and monsters wade through water. On by default.
+Critters.CaveDrips.label=Cave drips
+Critters.CaveDrips.description=Water drips from the ceiling of damp caves and dungeons, leaving rings on the floor. On by default.
+Critters.Underwater.label=Under the sea
+Critters.Underwater.description=On undersea maps, bubbles rise and light falls in swaying bands from above. On by default.
+Critters.NightFireflies.label=Fireflies at night
+Critters.NightFireflies.description=Fireflies blink over the grass of fields and green towns from dusk to dawn, by your computer's clock.
+Critters.Pollen.label=Pollen
+Critters.Pollen.description=Tiny motes of pollen drift and glint in the air under the open sky, on maps without their own rain, snow, sand or falling leaves. On by default.
+Critters.PollenAmount.label=Amount of pollen
+Critters.PollenAmount.description=How much pollen floats in the air.
+
 # DamageDigits
 DamageDigits.description=Style damage digits, K and M. Optionally style healing in By hit type mode.
 DamageDigits.Style.label=Damage digits
@@ -609,8 +632,33 @@ EnhancedWater.Water.description=Gentle waves, reflections and shore foam. Sunlig
 # FixMissInitialScale
 FixMissInitialScale.description=The Miss sprite appears at its normal size from the first frame of a missed attack.
 
+# Foliage
+Foliage.description=Shared wind and map details for the plugins that draw grass and trees, so they sway together. On its own it changes nothing.
+Foliage.Wind.label=Wind
+Foliage.Wind.description=The grass leans the way of one wind that slowly turns and gusts over the whole world. On by default.
+
 # GraphicsCore
 GraphicsCore.description=Shared rendering and the /graphics panel for visual effects, on renderers that support them. On its own it leaves the picture unchanged.
+
+# Grass
+Grass.description=Grass blades grow out of the green ground of fields and towns, swaying and trodden down where characters walk. Needs a renderer that supports graphics effects. On by default when enabled.
+Grass.Grass.label=Grass
+Grass.Grass.description=Short blades of grass stand on the green ground of fields, towns and castle grounds, sway gently, bend away and are pressed down where characters and monsters step, and stay where they grow as the camera moves. None under water, on paving or on bridges. On by default.
+Grass.GrassAmount.label=Amount of grass
+Grass.GrassAmount.description=How thick the grass grows. 0 draws none.
+Grass.Flowers.label=Flowers
+Grass.Flowers.description=Small flowers grow in patches among the grass, in colours that suit the region. On by default.
+Grass.Dew.label=Morning dew
+Grass.Dew.description=Dew drops on the tips of the blades now and then catch the light, at dawn and in the morning by your computer's clock. On by default.
+Grass.Thin.label=Faster grass
+Grass.Thin.description=Fewer blades in the distance, or with Screen grass, looks for blades on every second row of the screen only: about half the cost, slightly less steady.
+Grass.Mode.label=Grass drawing
+Grass.Mode.World.label=Blades on the ground
+Grass.Mode.World.description=Real blades stand on the map's grassy ground near you and are kept ready as you move: much faster. Default.
+Grass.Mode.Screen.label=Screen grass
+Grass.Mode.Screen.description=Grows the blades from the picture each frame, as earlier versions did: slower, also on ground the map does not mark as grass.
+Grass.Distance.label=Grass distance
+Grass.Distance.description=How far around you, in map cells, the blades stand ready. Farther costs more memory and loading.
 
 # HatEffectDepth
 HatEffectDepth.description=Screen-space STR effects that follow an actor in the world, such as hat effects, are depth tested at the actor's depth, so walls, models and closer characters hide them.
@@ -769,6 +817,25 @@ SmoothMapAnimations.SmoothAnimations.description=Animated map objects (windmills
 SmoothSprites.description=Smooths character and monster animations with extra frames. On by default.
 SmoothSprites.SmoothSprites.label=Smooth character animations
 SmoothSprites.SmoothSprites.description=Monsters, NPCs and player characters move through extra in-between images generated from their own animation frames, so their animations look several times smoother; the drawn frames are untouched and the in-betweens use only the sprite's own colours. Animations whose frames are too different to connect keep the game's animation. On by default.
+
+# Trees
+Trees.description=The leaves of the map's trees and bushes sway in the wind, and their crowns get rounder light, sunlight through their edges, a shade of their own and the season's colours. Needs a renderer that supports graphics effects. On by default when enabled.
+Trees.Sway.label=Leaves in the wind
+Trees.Sway.description=The leaves of trees and bushes sway a little, their tops more than their trunks. On by default.
+Trees.SwayStrength.label=How much
+Trees.SwayStrength.description=100 % a light breeze, 200 % a strong wind.
+Trees.Volume.label=Rounded tree crowns
+Trees.Volume.description=A tree's crown is lit as a round shape: the side towards the sun lighter, the far side and the middle darker. Flat leaf pictures look like volume; the light turns with the sun. On by default.
+Trees.LeafLight.label=Sunlight through the leaves
+Trees.LeafLight.description=The leaves on the crown's edge towards the sun glow warm green, lit through, the most in the morning and the evening. On by default.
+Trees.Tints.label=Trees of different shades
+Trees.Tints.description=Each tree gets a slightly different shade and brightness, so a wood is not one crown copied. On by default.
+Trees.TreeSeasons.label=Autumn and winter crowns
+Trees.TreeSeasons.description=From September to November some crowns turn golden and red in patches; in Lutie rime lies on their tops. Needs Trees of different shades. On by default.
+Trees.Seasons.label=Seasons by the land
+Trees.Seasons.description=The crowns follow each region's climate by your computer's calendar: rime and snow on their tops in winter, most crowns turned whole in autumn. Off by default.
+Trees.Blossom.label=Blossom in spring
+Trees.Blossom.description=In spring some of the crowns bloom whole, white to pink, by the land: Payon, Alberta and Amatsu in March and April, Prontera, Geffen and Juno in April and May, Rachel in May. Needs Seasons by the land.
 
 # WeatherEffects
 WeatherEffects.description=Choose a weather preset, including rain and snow that stop at roofs, trees and water. Off by default.

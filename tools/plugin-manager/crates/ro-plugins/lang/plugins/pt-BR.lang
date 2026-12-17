@@ -432,6 +432,29 @@ Auras.AuraLimits.description=Entradas 'firstJob[-lastJob] : minLevel[-maxLevel] 
 Auras.CostumeAuras.label=Auras de traje
 Auras.CostumeAuras.description=Os efeitos 1325-1335 (aura de nível 99, anéis na cor da classe e brilhos effect\\pikapika_<classe>.tga) e 1336-1346 (aura de nível 160 tingida por classe) podem ser gerados, por exemplo como efeitos de chapéu ou visual. Enquanto um estiver equipado, a aura de nível máximo do próprio personagem fica escondida. Precisa de ring_white.tga e das texturas pikapika_<classe>.tga na GRF.
 
+# Critters
+Critters.description=Pequena vida ao seu redor nos renderizadores que suportam efeitos gráficos: borboletas e libélulas, folhas caindo, brasas das tochas, respingos, gotas nas cavernas, bolhas no fundo do mar e pólen no ar. Ativado por padrão ao habilitar o plugin.
+Critters.Butterflies.label=Borboletas
+Critters.Butterflies.description=Algumas borboletas de várias espécies esvoaçam, planam e pousam abrindo lentamente as asas sobre a grama e as flores dos campos e das cidades verdes, nunca sobre o calçamento, a água ou os edifícios, cada uma com uma sombra leve. Com um ciclo de dia e noite, elas somem ao anoitecer e voltam ao amanhecer. Nenhuma na neve. Ativado por padrão.
+Critters.Dragonflies.label=Libélulas
+Critters.Dragonflies.description=Algumas libélulas disparam e pairam sobre a água de dia. Requer Borboletas. Ativado por padrão.
+Critters.LeafFall.label=Folhas caindo
+Critters.LeafFall.description=Folhas descem flutuando das copas das árvores e pousam no chão: verdes no verão, douradas no outono, pétalas de cerejeira em Amatsu. Precisa do plugin Trees. Ativado por padrão.
+Critters.Embers.label=Brasas
+Critters.Embers.description=Brasas incandescentes sobem das tochas do mapa e se apagam. Ativado por padrão.
+Critters.Splashes.label=Respingos
+Critters.Splashes.description=Gotas saltam onde personagens e monstros atravessam a água. Ativado por padrão.
+Critters.CaveDrips.label=Goteiras nas cavernas
+Critters.CaveDrips.description=A água pinga do teto de cavernas e masmorras úmidas, deixando anéis no chão. Ativado por padrão.
+Critters.Underwater.label=Sob o mar
+Critters.Underwater.description=Nos mapas submarinos sobem bolhas e a luz cai do alto em faixas que balançam. Ativado por padrão.
+Critters.NightFireflies.label=Vaga-lumes à noite
+Critters.NightFireflies.description=Vaga-lumes piscam sobre a grama de campos e cidades verdes do anoitecer ao amanhecer, pelo relógio do seu computador.
+Critters.Pollen.label=Pólen
+Critters.Pollen.description=Minúsculas partículas de pólen flutuam e cintilam no ar a céu aberto, em mapas sem chuva, neve, areia ou folhas caindo próprias. Ativado por padrão.
+Critters.PollenAmount.label=Quantidade de pólen
+Critters.PollenAmount.description=Quanto pólen flutua no ar.
+
 # DamageDigits
 DamageDigits.description=Personalize os dígitos de dano, K e M. Inclua a cura no modo Por tipo de golpe se quiser.
 DamageDigits.Style.label=Dígitos de dano
@@ -609,8 +632,33 @@ EnhancedWater.Water.description=Ondas suaves, reflexos e espuma na margem. A luz
 # FixMissInitialScale
 FixMissInitialScale.description=O sprite «Miss» aparece no tamanho normal desde o primeiro quadro de um ataque que erra.
 
+# Foliage
+Foliage.description=Vento e dados do mapa compartilhados pelos plugins que desenham grama e árvores, para que balancem juntos. Sozinho não muda nada.
+Foliage.Wind.label=Vento
+Foliage.Wind.description=A grama se inclina na direção de um único vento que gira devagar e sopra em rajadas pelo mundo todo. Ativado por padrão.
+
 # GraphicsCore
 GraphicsCore.description=Renderização compartilhada e painel /graphics para efeitos visuais, nos renderizadores que os suportam. Sozinho não altera a imagem.
+
+# Grass
+Grass.description=Folhas de grama brotam do chão verde de campos e cidades, balançando e sendo pisadas onde os personagens andam. Requer um renderizador que suporte efeitos gráficos. Ativado por padrão ao habilitar o plugin.
+Grass.Grass.label=Grama
+Grass.Grass.description=Folhas curtas de grama crescem no chão verde de campos, cidades e terrenos de castelos, balançam suavemente, se afastam e são amassadas onde personagens e monstros pisam, e ficam onde crescem ao mover a câmera. Nenhuma sob a água, no calçamento ou em pontes. Ativado por padrão.
+Grass.GrassAmount.label=Quantidade de grama
+Grass.GrassAmount.description=O quanto a grama cresce densa. 0 não desenha nenhuma.
+Grass.Flowers.label=Flores
+Grass.Flowers.description=Pequenas flores crescem em grupos no meio da grama, com cores próprias da região. Ativado por padrão.
+Grass.Dew.label=Orvalho da manhã
+Grass.Dew.description=Gotas de orvalho nas pontas da grama brilham de vez em quando, ao amanhecer e de manhã pelo relógio do seu computador. Ativado por padrão.
+Grass.Thin.label=Grama mais rápida
+Grass.Thin.description=Reduz a grama distante ou, no modo de tela, verifica linhas alternadas. É mais rápido, mas menos estável.
+Grass.Mode.label=Desenho da grama
+Grass.Mode.World.label=Grama no chão
+Grass.Mode.World.description=Mantém a grama do terreno próximo pronta para desenhar. Mais rápido e padrão.
+Grass.Mode.Screen.label=Grama na tela
+Grass.Mode.Screen.description=Gera grama a partir da imagem a cada quadro, mesmo onde o mapa não indica grama. Mais lento.
+Grass.Distance.label=Distância da grama
+Grass.Distance.description=Raio em células preparado ao seu redor. Distâncias maiores exigem mais memória e carregamento.
 
 # HatEffectDepth
 HatEffectDepth.description=Efeitos STR de espaço de tela que seguem um personagem no mundo, como os efeitos de chapéu, passam por teste de profundidade na profundidade do personagem, então paredes, modelos e personagens mais próximos os escondem.
@@ -769,6 +817,25 @@ SmoothMapAnimations.SmoothAnimations.description=Objetos animados do mapa (moinh
 SmoothSprites.description=Suaviza as animações de personagens e monstros com quadros extras. Ativado por padrão.
 SmoothSprites.SmoothSprites.label=Animações de personagens suaves
 SmoothSprites.SmoothSprites.description=Monstros, NPCs e personagens dos jogadores se movem passando por imagens intermediárias extras geradas a partir dos quadros da própria animação, de modo que suas animações ficam várias vezes mais suaves; os quadros desenhados não são alterados e as imagens intermediárias usam apenas as cores do próprio sprite. Animações cujos quadros são diferentes demais para serem ligados mantêm a animação do jogo. Ativado por padrão.
+
+# Trees
+Trees.description=As folhas das árvores e arbustos do mapa balançam ao vento, e suas copas ganham uma luz mais arredondada, luz do sol pelas bordas, uma sombra própria e as cores da estação. Requer um renderizador que suporte efeitos gráficos. Ativado por padrão ao habilitar o plugin.
+Trees.Sway.label=Folhas ao vento
+Trees.Sway.description=As folhas de árvores e arbustos balançam um pouco, as copas mais do que os troncos. Ativado por padrão.
+Trees.SwayStrength.label=Quanto
+Trees.SwayStrength.description=100 % uma brisa leve, 200 % um vento forte.
+Trees.Volume.label=Copas arredondadas
+Trees.Volume.description=A copa de uma árvore é iluminada como uma forma redonda: o lado voltado para o sol mais claro, o lado oposto e o centro mais escuros. As imagens planas das folhas parecem ter volume; a luz gira com o sol. Ativado por padrão.
+Trees.LeafLight.label=Sol através das folhas
+Trees.LeafLight.description=As folhas na borda da copa voltada para o sol brilham num verde quente, atravessadas pela luz, sobretudo de manhã e ao fim da tarde. Ativado por padrão.
+Trees.Tints.label=Árvores de tons diferentes
+Trees.Tints.description=Cada árvore tem um tom e um brilho um pouco diferentes, para que um bosque não seja uma única copa copiada. Ativado por padrão.
+Trees.TreeSeasons.label=Copas de outono e inverno
+Trees.TreeSeasons.description=De setembro a novembro algumas copas ficam douradas e vermelhas em manchas; em Lutie a geada cobre as suas pontas. Requer Árvores de tons diferentes. Ativado por padrão.
+Trees.Seasons.label=Estações por região
+Trees.Seasons.description=As copas seguem o clima de cada região pelo calendário do seu computador: geada e neve nas pontas no inverno, a maioria das copas totalmente mudada no outono. Desativado por padrão.
+Trees.Blossom.label=Floração na primavera
+Trees.Blossom.description=Na primavera algumas copas florescem por inteiro, do branco ao rosa, conforme a região: Payon, Alberta e Amatsu em março e abril, Prontera, Geffen e Juno em abril e maio, Rachel em maio. Requer Estações por região.
 
 # WeatherEffects
 WeatherEffects.description=Escolha o clima, incluindo chuva e neve que param nos telhados, nas árvores e na água. Desativado por padrão.

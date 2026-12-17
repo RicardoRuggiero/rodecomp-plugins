@@ -1,0 +1,73 @@
+name = "Critters"
+category = "Graphics"
+version = "1.2.3"
+description = "Small life around you on renderers that support graphics effects: butterflies and dragonflies, falling leaves, embers from torches, splashes, cave drips, bubbles under the sea and pollen in the air. On by default when enabled."
+
+[dependencies]
+RenderLayer = "^0.7.1"
+Foliage = "^1.1.0"
+
+[vendor]
+includes = ["ThirdParty/reshade/include"]
+
+[settings.Butterflies]
+type = "bool"
+label = "Butterflies"
+description = "A few butterflies of several kinds flutter, glide and rest with their wings slowly opening over the grass and flowers of fields and green towns, never over paving, water or buildings, each with a faint shadow. With a day and night cycle they fade away at dusk and come back at dawn. None in snow. On by default."
+default = true
+
+[settings.Dragonflies]
+type = "bool"
+label = "Dragonflies"
+description = "A few dragonflies dart and hover over the water by day. Needs Butterflies. On by default."
+default = true
+
+[settings.LeafFall]
+type = "bool"
+label = "Falling leaves"
+description = "Leaves drift down from the trees' crowns and settle on the ground: green in summer, golden in autumn, cherry petals in Amatsu. Needs the Trees plugin. On by default."
+default = true
+
+[settings.Embers]
+type = "bool"
+label = "Embers"
+description = "Glowing embers rise from the map's torches and fade. On by default."
+default = true
+
+[settings.Splashes]
+type = "bool"
+label = "Splashes"
+description = "Drops fly up where characters and monsters wade through water. On by default."
+default = true
+
+[settings.CaveDrips]
+type = "bool"
+label = "Cave drips"
+description = "Water drips from the ceiling of damp caves and dungeons, leaving rings on the floor. On by default."
+default = true
+
+[settings.Underwater]
+type = "bool"
+label = "Under the sea"
+description = "On undersea maps, bubbles rise and light falls in swaying bands from above. On by default."
+default = true
+
+[settings.NightFireflies]
+type = "bool"
+label = "Fireflies at night"
+description = "Fireflies blink over the grass of fields and green towns from dusk to dawn, by your computer's clock."
+default = false
+
+[settings.Pollen]
+type = "bool"
+label = "Pollen"
+description = "Tiny motes of pollen drift and glint in the air under the open sky, on maps without their own rain, snow, sand or falling leaves. On by default."
+default = true
+
+[settings.PollenAmount]
+type = "int"
+label = "Amount of pollen"
+description = "How much pollen floats in the air."
+default = 200
+min = 0
+max = 200

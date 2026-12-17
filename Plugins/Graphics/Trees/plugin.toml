@@ -1,0 +1,62 @@
+name = "Trees"
+category = "Graphics"
+version = "1.1.1"
+description = "The leaves of the map's trees and bushes sway in the wind, and their crowns get rounder light, sunlight through their edges, a shade of their own and the season's colours. Needs a renderer that supports graphics effects. On by default when enabled."
+
+[dependencies]
+RenderLayer = "^0.7.1"
+Foliage = "^1.0.0"
+GraphicsCore = "^1.0.0"
+
+[vendor]
+includes = ["ThirdParty/reshade/include"]
+
+[settings.Sway]
+type = "bool"
+label = "Leaves in the wind"
+description = "The leaves of trees and bushes sway a little, their tops more than their trunks. On by default."
+default = true
+
+[settings.SwayStrength]
+type = "int"
+label = "How much"
+description = "100 % a light breeze, 200 % a strong wind."
+default = 100
+min = 0
+max = 200
+
+[settings.Volume]
+type = "bool"
+label = "Rounded tree crowns"
+description = "A tree's crown is lit as a round shape: the side towards the sun lighter, the far side and the middle darker. Flat leaf pictures look like volume; the light turns with the sun. On by default."
+default = true
+
+[settings.LeafLight]
+type = "bool"
+label = "Sunlight through the leaves"
+description = "The leaves on the crown's edge towards the sun glow warm green, lit through, the most in the morning and the evening. On by default."
+default = true
+
+[settings.Tints]
+type = "bool"
+label = "Trees of different shades"
+description = "Each tree gets a slightly different shade and brightness, so a wood is not one crown copied. On by default."
+default = true
+
+[settings.TreeSeasons]
+type = "bool"
+label = "Autumn and winter crowns"
+description = "From September to November some crowns turn golden and red in patches; in Lutie rime lies on their tops. Needs Trees of different shades. On by default."
+default = true
+
+[settings.Seasons]
+type = "bool"
+label = "Seasons by the land"
+description = "The crowns follow each region's climate by your computer's calendar: rime and snow on their tops in winter, most crowns turned whole in autumn. Off by default."
+default = false
+
+[settings.Blossom]
+type = "bool"
+label = "Blossom in spring"
+description = "In spring some of the crowns bloom whole, white to pink, by the land: Payon, Alberta and Amatsu in March and April, Prontera, Geffen and Juno in April and May, Rachel in May. Needs Seasons by the land."
+default = true
