@@ -10,7 +10,6 @@
 ?Submit@CRenderer@@QAEXPAURenderCommand@@H@Z 889fc3562a5d559c
 ?SubmitTriangle@CRenderer@@QAEXAAURenderTriangle@@H@Z 6a85fa3033a6bf65
 ?Tei_TowardScreen@CEffectPrim@@QAEXAAUvector3d@@000FF@Z a026398957724e92
-# source b8fed9d501f00de6
 # source 39994fb0e01aff7a
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -606,7 +605,7 @@
 @ ?wait@condition_variable@std@@QAEXAAV?$unique_lock@Vmutex@std@@@2@@Z 8715c5390985fb87
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
 @ _BatchedCastingCircles_FinishGeometry fc1f501d94f1244c
-@ _RoPlugin_Init dfe723efc997b3bd
+@ _RoPlugin_Init c844297937a094c1
 @ _ceilf 3f7ca043c092eda6
 @ _wmemcpy 5bcc5c06d718b520
 @ static:??$?0AAPAU?$_List_node@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@PAX@std@@_N$0A@@?$pair@PAU?$_List_node@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@PAX@std@@_N@std@@QAE@AAPAU?$_List_node@U?$pair@QBUCEffectPrim@@UReuse@?A@@@std@@PAX@1@$$QA_N@Z 2421e4d885bb61de
