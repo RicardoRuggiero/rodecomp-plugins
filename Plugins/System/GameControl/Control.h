@@ -2,6 +2,7 @@
 #define RAGEXE_PLUGIN_GAMECONTROL_CONTROL_H
 
 #include <jsoncons/json.hpp>
+#include <optional>
 
 struct RoHostApi;
 class CMode;
@@ -12,7 +13,7 @@ namespace gamecontrol {
   using Json = jsoncons::ojson;
 
   enum class Tool {
-    Chat, State, CloseDialogs, Respawn, Login, WaitFrames, FreezeClock, Screenshot,
+    Chat, State, CloseDialogs, Respawn, Login, WaitFrames, Wait, FreezeClock, Screenshot,
     Logout, SwitchCharacter, Characters, Servers, SelectServer,
     CreateCharacter, CancelCreation, ScheduleDeletion, CancelDeletion, BackToLogin,
     RenameCharacter, MoveCharacter, Dialog, DialogAnswer,
@@ -20,6 +21,8 @@ namespace gamecontrol {
     AllyChat, ClanChat, PublicChat, BattlefieldChat,
     // Actions.cpp: generic message, state readers and named game actions.
     SendMsg,
+    // Input.cpp: keyboard and mouse through the game's own input system.
+    Key, Hover, Click,
     Actors, Inventory, Character, NpcDialog, Windows, Social, Trade,
     Move, Attack, Stop, PickUp, Talk, NpcNext, NpcChoose, NpcInput, NpcClose,
     UseItem, Equip, Unequip, DropItem, ItemInfo, RaiseStat, RaiseSkill, UseSkill, SetShortcut,
@@ -45,6 +48,12 @@ namespace gamecontrol {
   };
 
   Json Call(Tool tool, const Json& arguments);
+  // Input.cpp (game thread). game_click steps over frames: nullopt until it has pressed and released.
+  bool InstallInput(const RoHostApi* host);
+  Json GameKey(const Json& arguments);
+  Json GameHover(const Json& arguments);
+  std::optional<Json> GameClick(const Json& arguments, bool started);
+  void AbandonClick();
   bool StartServer(int port, const RoHostApi* host);
   int ServerPort();
   bool InstallPanel(const RoHostApi* host);

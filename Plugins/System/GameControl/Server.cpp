@@ -67,6 +67,15 @@ namespace {
       {"character_slot", "integer", "Character slot, starting at 0."}}},
     {Tool::WaitFrames, "game_wait_frames", "Wait for the client to draw this many frames, for up to five seconds.",
      {{"count", "integer", "Number of frames, or 0 to return immediately at the next update."}}},
+    {Tool::Wait, "game_wait", "Block until the client reaches a state, checked on the game thread every frame, then report it; use instead of sleeping. "
+     "ready: GameControl runs a frame (any mode). login, char_select, game: that mode (game = a world loaded with the player in it). "
+     "map: the world is loaded on `map` (and on cell x,y when given). still: in the world, the player's cell and the camera have not changed "
+     "for `frames` frames (default 10), e.g. after a walk, warp, zoom or rotation. frames: `frames` frames drawn. On timeout the error says what was seen last.",
+     {{"until", "string", "ready, login, char_select, game, map, still or frames."},
+      {"map", "string", "With map: map name, with or without .rsw.", true},
+      {"x", "integer", "With map: the cell column the player must stand on.", true}, {"y", "integer", "With map: the cell row.", true},
+      {"frames", "integer", "With still: unchanged frames needed (default 10). With frames: frames to draw.", true},
+      {"timeout", "integer", "Seconds to wait, 1-60; default 30.", true}}},
     {Tool::FreezeClock, "game_freeze_clock", "Freeze or resume the clock the game and graphics plugins animate with, so the world draws the same frame again and again. Resuming continues from the frozen moment without a jump. Input, network and this server keep running.",
      {{"frozen", "boolean", "true to freeze from the next frame on, false to resume."}}},
     {Tool::Screenshot, "game_screenshot", "Save the last drawn frame losslessly as a BMP through the renderer, and report its size, frame counter and a 64-bit FNV-1a hash of the pixel bytes.",
@@ -76,6 +85,14 @@ namespace {
      {{"target", "string", "mode, window or player."}, {"message", "signed", "Numeric message id."},
       {"window", "signed", "Window id (WID_*) for target window.", true},
       {"a1", nullptr, "Argument 1.", true}, {"a2", nullptr, "Argument 2.", true}, {"a3", nullptr, "Argument 3.", true}, {"a4", nullptr, "Argument 4.", true}}},
+    {Tool::Key, "game_key", "Press and release a key through the game's own window procedure, as the keyboard would deliver it: key down, the typed character for a printable key, key up. Plugins hooked on the window procedure see it too. Never uses the system keyboard, so it works with the window minimized or in the background.",
+     {{"key", nullptr, "Key name (enter, escape, tab, space, backspace, up, down, left, right, home, end, pageup, pagedown, insert, delete, f1-f24, a-z, 0-9) or a virtual-key code 1-254."},
+      {"shift", "boolean", "Hold Shift.", true}, {"ctrl", "boolean", "Hold Ctrl.", true}, {"alt", "boolean", "Hold Alt.", true}}},
+    {Tool::Hover, "game_hover", "Put the game's pointer at a point of the game screen, in its pixels (0,0 top-left), as moving the mouse there. Takes effect at the next frame. The Windows cursor does not move.",
+     {{"x", "integer", "Horizontal pixel."}, {"y", "integer", "Vertical pixel."}}},
+    {Tool::Click, "game_click", "Click at a point of the game screen through the game's own mouse state: pointer there, button pressed for a frame, then released, as a real click. Returns once the release was seen. The Windows cursor does not move.",
+     {{"x", "integer", "Horizontal pixel."}, {"y", "integer", "Vertical pixel."}, {"button", "string", "left (default) or right.", true},
+      {"double", "boolean", "Double click.", true}}},
 
     {Tool::Actors, "game_actors", "List actors in sight: players, monsters, NPCs, ground items and skill units with id, name, kind, job, cell, distance and HP when the game shows it.",
      {{"range", "integer", "Only actors within this many cells.", true}}},

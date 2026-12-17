@@ -9,6 +9,12 @@
 //                      and the client to reopen selection, then switch and login use the slot and Game Start buttons.
 //   game_send_msg      any game message: CMode::SendMsg (MM_*), UIWindow::SendMsg on an open window (UM_*) or
 //                      CPlayer::SendMsg (AM_*). Dedicated actions use the client's domain-specific handlers.
+//   game_wait          checked in RunPending each frame like game_wait_frames: ModeName/GameReady for modes, MapName and
+//                      PlayerCell for map, and for still the player's cell plus CView::camera (target, pitch, yaw,
+//                      distance) unchanged for N renderer frames. Its own timeout (1-60 s) replaces the 5 s default.
+//   game_key/_hover/_click
+//                      the game's own input path, never the system's (Input.cpp): WindowProc key messages, CMouse's
+//                      pending pointer and buttons. Work with the window minimized.
 //   game_actors/_inventory/_character/_npc_dialog/_windows/_social/_trade
 //                      read CWorld actors/items/skills, CSession inventory/stats/skills/party/friends/trade lists, the
 //                      say/choose/input windows and UIWindowMgr::rendered; nothing is changed.
@@ -84,6 +90,7 @@
 #include "Client/Mode/ModeMgr.h"
 #include "Client/Replay/Replay.h"
 #include "Client/Session/Session.h"
+#include "Contents/Camera/Camera.h"
 #include "Contents/Configuration/ServiceConfiguration.h"
 #include "Contents/Configuration/ServiceEnums.h"
 #include "Contents/World/World.h"
@@ -110,6 +117,8 @@
 #include "UI/Window/UIWindowMgr.h"
 #include "UI/Window/WindowId.h"
 
+#include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
@@ -330,6 +339,11 @@ namespace {
     ULONGLONG selectionReadyAt = 0;
     unsigned initialFrame = 0;
     unsigned closed = 0;
+    // game_wait: what was seen on the last frame (for "still" and the timeout message) and since when.
+    std::string seen;
+    ULONGLONG startedAt = 0;
+    unsigned stillSince = 0;
+    float camera[5] = {};
     bool done = false;
     Json result;
     std::exception_ptr error;
@@ -373,6 +387,65 @@ namespace {
     default:
       return "login";
     }
+  }
+
+  // game_wait: one check per frame on the game thread; nullopt keeps the request pending until it holds. request.seen
+  // keeps a description of the last frame, which Call reports if the deadline passes first.
+  std::optional<Json> Wait(Request& request, CGameMode* game, const CLoginMode* login) {
+    const auto& args = request.arguments;
+    const std::string until = args.at("until").as_string();
+    const unsigned frame = g_renderer ? g_renderer->frame : 0;
+    if (!request.started) {
+      request.started = true;
+      request.initialFrame = frame;
+      request.stillSince = frame;
+    }
+    const std::string mode = ModeName(game, login);
+    Json state(jsoncons::json_object_arg, {{"until", until}, {"mode", mode}, {"frames", frame - request.initialFrame}});
+    std::string map;
+    int x = 0, y = 0;
+    if (GameReady(game)) {
+      map = ToUtf8(game->MapName(), g_textCodePage);
+      game->PlayerCell(&x, &y);
+      state.insert_or_assign("map", map);
+      state.insert_or_assign("x", x);
+      state.insert_or_assign("y", y);
+    }
+    std::string seen = "mode " + mode + (map.empty() ? std::string() : ", map " + map + " at " + std::to_string(x) + "," + std::to_string(y));
+    AcquireSRWLockExclusive(&g_lock);  // Call reads it on the server thread after a timeout
+    request.seen = std::move(seen);
+    ReleaseSRWLockExclusive(&g_lock);
+
+    bool met = false;
+    if (until == "ready") {
+      met = true;
+    } else if (until == "login" || until == "char_select" || until == "game") {
+      met = mode == until;
+    } else if (until == "map") {
+      std::string want = args.at("map").as_string();
+      if (want.size() < 4 || want.compare(want.size() - 4, 4, ".rsw") != 0) want += ".rsw";
+      met = !map.empty() && _stricmp(map.c_str(), want.c_str()) == 0 &&
+            (!args.contains("x") || args.at("x").as<int>() == x) && (!args.contains("y") || args.at("y").as<int>() == y);
+    } else if (until == "still") {
+      if (!GameReady(game)) {
+        request.stillSince = frame;
+      } else {
+        // The cell and the camera (its target, angles and distance) as of this frame: any change restarts the count.
+        const CameraState& c = game->camera->camera;
+        const float now[5] = {c.target.x + 1e4f * float(x), c.target.z + 1e4f * float(y), c.pitch, c.yaw, c.distance};
+        if (std::memcmp(now, request.camera, sizeof(now)) != 0) request.stillSince = frame;
+        std::memcpy(request.camera, now, sizeof(now));
+      }
+      const unsigned needed = args.contains("frames") ? args.at("frames").as<unsigned>() : 10;
+      met = GameReady(game) && frame - request.stillSince >= std::max(needed, 1u);
+    } else if (until == "frames") {
+      met = frame - request.initialFrame >= args.at("frames").as<unsigned>();
+    } else {
+      throw std::invalid_argument("until must be ready, login, char_select, game, map, still or frames.");
+    }
+    if (!met) return std::nullopt;
+    state.insert_or_assign("waited_ms", RealTickCount64() - request.startedAt);
+    return state;
   }
 
   // The logged-in character's name, once the game world exists.
@@ -872,6 +945,8 @@ namespace {
       }
       if (request.started && g_renderer && request.initialFrame == g_renderer->frame) return std::nullopt;
       return Screenshot(request);
+    case Tool::Wait:
+      return Wait(request, game, login);
     case Tool::WaitFrames:
       if (!request.started) {
         request.initialFrame = g_renderer->frame;
@@ -896,6 +971,22 @@ namespace {
       CMode* mode = game ? static_cast<CMode*>(game) : static_cast<CMode*>(login);
       if (!mode || !mode->running) throw std::runtime_error("No mode is running.");
       return SendGameMessage(request.arguments, *mode, GameReady(game) ? game : nullptr);
+    }
+    case Tool::Key:
+      if (g_frozen.load()) throw std::runtime_error("Resume the clock first.");
+      return GameKey(request.arguments);
+    case Tool::Hover:
+      return GameHover(request.arguments);
+    case Tool::Click: {
+      if (g_frozen.load()) throw std::runtime_error("Resume the clock first.");
+      const bool started = request.started;
+      request.started = true;
+      try {
+        return GameClick(request.arguments, started);
+      } catch (...) {
+        AbandonClick();
+        throw;
+      }
     }
     default:
       break;
@@ -1063,6 +1154,18 @@ Json Call(Tool tool, const Json& arguments) {
   case Tool::WaitFrames:
     request->number = NumberArgument(arguments, "count", UINT_MAX);
     break;
+  case Tool::Wait:
+    if (!arguments.contains("until") || !arguments.at("until").is_string()) throw std::invalid_argument("Missing argument: until");
+    if (arguments.at("until").as_string() == "map" && (!arguments.contains("map") || !arguments.at("map").is_string()))
+      throw std::invalid_argument("until map needs map.");
+    if (arguments.at("until").as_string() == "frames" && !arguments.contains("frames"))
+      throw std::invalid_argument("until frames needs frames.");
+    for (const char* name : {"x", "y", "frames"})
+      if (arguments.contains(name) && !arguments.at(name).is_uint64()) throw std::invalid_argument(std::string(name) + " must be a non-negative integer.");
+    request->number = arguments.contains("timeout") ? NumberArgument(arguments, "timeout", 60) : 30;
+    if (!request->number) throw std::invalid_argument("timeout must be 1 to 60 seconds.");
+    request->arguments = arguments;
+    break;
   case Tool::FreezeClock:
     request->number = BoolArgument(arguments, "frozen");
     break;
@@ -1075,9 +1178,10 @@ Json Call(Tool tool, const Json& arguments) {
   }
 
   // Switching spans both the return to character selection and the next world's initial load.
-  const DWORD timeout = tool == Tool::SwitchCharacter ? 2 * kTimeoutMs : kTimeoutMs;
+  const DWORD timeout = tool == Tool::Wait ? request->number * 1000 : tool == Tool::SwitchCharacter ? 2 * kTimeoutMs : kTimeoutMs;
   AcquireSRWLockExclusive(&g_lock);
-  request->deadline = RealTickCount64() + timeout;
+  request->startedAt = RealTickCount64();
+  request->deadline = request->startedAt + timeout;
   g_pending = request;
   while (!request->done) {
     const ULONGLONG now = RealTickCount64();
@@ -1085,10 +1189,15 @@ Json Call(Tool tool, const Json& arguments) {
     if (!SleepConditionVariableSRW(&g_completed, &g_lock, static_cast<DWORD>(request->deadline - now), 0)) break;
   }
   const bool done = request->done;
+  const std::string seen = request->seen;
   g_pending.reset();
   ReleaseSRWLockExclusive(&g_lock);
 
   if (!done) {
+    if (tool == Tool::Wait) {
+      throw std::runtime_error("game_wait timed out after " + std::to_string(timeout / 1000) + " seconds; last seen: " +
+                               (seen.empty() ? std::string("no frame ran (the client is busy or not drawing)") : seen) + '.');
+    }
     throw std::runtime_error("The client did not finish this request within " + std::to_string(timeout / 1000) + " seconds. Check game_state before retrying.");
   }
   if (request->error) std::rethrow_exception(request->error);
@@ -1121,5 +1230,5 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
          ro::Hook(host, &CGameMode::ReceiveBroadcast, &GameHook::ReceiveBroadcastDetour, g_receiveBroadcast, kName) &&
          ro::HookVirtual<&CGameMode::Update>(host, &GameHook::UpdateDetour, g_gameUpdate, kName) &&
          ro::HookVirtual<&CLoginMode::Update>(host, &LoginHook::UpdateDetour, g_loginUpdate, kName) &&
-         InstallPanel(host) && StartServer(static_cast<int>(host->SettingInt(kName, "Port")), host);
+         InstallPanel(host) && InstallInput(host) && StartServer(static_cast<int>(host->SettingInt(kName, "Port")), host);
 }
