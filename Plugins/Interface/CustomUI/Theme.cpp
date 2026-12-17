@@ -79,6 +79,37 @@ body { font-family: "Segoe UI"; font-size: 13dp; color: #TEXT; position: absolut
               background-color: #HOVER; color: #TEXT; cursor: pointer; transition: background-color 0.1s; }
 .cui-button:hover { background-color: #ACCENT66; }
 .cui-button:active { background-color: #ACCENT; }
+.cui-inventory { width: 300dp; }
+.cui-equipment { width: 380dp; }
+.cui-skills { width: 300dp; }
+.cui-tabs { display: block; padding: 4dp 8dp 0 8dp; border-bottom: 1dp #BORDER; }
+.cui-tab { display: inline-block; padding: 2dp 8dp; margin-right: 2dp; font-size: 11dp; color: #MUTED; cursor: pointer;
+           border-radius: 4dp 4dp 0 0; }
+.cui-tab:hover { color: #TEXT; background-color: #HOVER; }
+.cui-tab.selected { color: #TEXT; background-color: #ACCENT66; }
+.cui-grid { display: block; height: 216dp; overflow-y: auto; margin-bottom: 4dp; }
+.cui-slot { display: inline-block; position: relative; width: 32dp; height: 32dp; margin: 1dp; border-radius: 4dp;
+            background-color: #TRACK; vertical-align: middle; }
+.cui-grid .cui-slot:hover, .cui-equip:hover .cui-slot, .cui-skill:hover .cui-slot { background-color: #ACCENT66; }
+.cui-slot img { position: absolute; left: 4dp; top: 4dp; width: 24dp; height: 24dp; }
+.cui-slot-count { position: absolute; right: 2dp; bottom: 0; font-size: 10dp; color: #ffffff;
+                  font-effect: outline(1px #000000cc); }
+.cui-equip { display: block; height: 36dp; margin-bottom: 2dp; cursor: pointer; }
+.cui-equip-text { display: inline-block; margin-left: 4dp; vertical-align: middle; font-size: 11dp; line-height: 14dp;
+                  width: 130dp; white-space: nowrap; overflow: hidden; }
+.cui-list { display: block; height: 260dp; overflow-y: auto; margin-bottom: 4dp; }
+.cui-skill { display: block; position: relative; height: 36dp; margin-bottom: 2dp; cursor: pointer; }
+.cui-skill.unlearned { opacity: 0.5; }
+.cui-skill-text { display: inline-block; margin-left: 4dp; vertical-align: middle; font-size: 12dp; line-height: 15dp; }
+.cui-skill-up { position: absolute; right: 6dp; top: 9dp; background-color: #ACCENT66; color: #TEXT; }
+scrollbarvertical { width: 6dp; margin-left: 2dp; }
+scrollbarvertical slidertrack { background-color: #TRACK; border-radius: 3dp; }
+scrollbarvertical sliderbar { background-color: #MUTED; border-radius: 3dp; min-height: 16dp; }
+scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; height: 0; }
+.cui-hover { max-width: 320dp; padding: 6dp 8dp; pointer-events: none; }
+.cui-tooltip, .cui-roundtooltip { max-width: 360dp; padding: 4dp 8dp; pointer-events: none; font-size: 12dp; }
+.cui-tooltip-title { display: block; font-weight: bold; margin-bottom: 3dp; }
+.cui-tooltip-body { display: block; font-size: 12dp; line-height: 16dp; }
 )";
   const auto replace = [&css](const std::string& key, const std::string& value) {
     for (size_t at = css.find(key); at != std::string::npos; at = css.find(key, at + value.size())) {

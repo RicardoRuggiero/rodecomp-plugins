@@ -97,6 +97,21 @@ namespace {
   bool g_buttons[2];      // as RmlUi last saw them
   bool g_layoutDirty;
   DWORD g_layoutDirtyAt;
+  std::vector<std::function<void()>> g_deferred;
+
+  // The tooltip next to the pointer (cui::Hover): one document above the windows, never hit by the pointer.
+  struct HoverModel {
+    std::string title, body;
+    float x = 0, y = 0;
+  };
+  HoverModel g_hover;
+  Rml::DataModelHandle g_hoverModel;
+  Rml::ElementDocument* g_hoverDocument;
+  bool g_hoverWanted;
+  std::string g_hoverTitle, g_hoverBody;
+
+  constexpr const char* kHoverMarkup =
+    R"(<div class="cui-tooltip-title">{{title}}</div><div class="cui-tooltip-body" data-rml="body"></div>)";
 
   std::string Folder() {
     char path[MAX_PATH];
@@ -171,6 +186,67 @@ namespace {
     return rml;
   }
 
+  void LoadHover() {
+    if (g_hoverDocument) {
+      g_hoverDocument->Close();
+    }
+    std::string themeClass = "theme-" + g_settings.theme;
+    for (char& c : themeClass) {
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    std::string rml = "<rml><head><style>" + ThemeSheet() + "</style>";
+    if (!g_userSheet.empty()) {
+      rml += "<style>" + g_userSheet + "</style>";
+    }
+    rml += "</head><body class=\"cui-hover " + themeClass + "\" data-model=\"hover\">" + std::string(kHoverMarkup) +
+           "</body></rml>";
+    g_hoverDocument = g_context->LoadDocumentFromMemory(rml, "hover");
+  }
+
+  // Shows the tooltip a window asked for this frame, next to the pointer and inside the screen, or hides it.
+  void PlaceHover() {
+    if (!g_hoverDocument) {
+      return;
+    }
+    if (!g_hoverWanted) {
+      if (g_hoverDocument->IsVisible()) {
+        g_hoverDocument->Hide();
+      }
+      return;
+    }
+    g_hoverWanted = false;
+    Set(g_hoverModel, "title", g_hover.title, g_hoverTitle);
+    Set(g_hoverModel, "body", g_hover.body, g_hoverBody);
+    if (!g_hoverDocument->IsVisible()) {
+      g_hoverDocument->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+    }
+    g_hoverDocument->PullToFront();
+    const float w = g_hoverDocument->GetOffsetWidth(), h = g_hoverDocument->GetOffsetHeight();
+    float x = static_cast<float>(g_mouse.x) + 18.0f, y = static_cast<float>(g_mouse.y) + 18.0f;
+    if (x + w > g_width) {
+      x = std::max(0.0f, static_cast<float>(g_mouse.x) - w - 8.0f);
+    }
+    if (y + h > g_height) {
+      y = std::max(0.0f, static_cast<float>(g_height) - h);
+    }
+    if (x != g_hover.x || y != g_hover.y) {
+      g_hover.x = x, g_hover.y = y;
+      g_hoverDocument->SetProperty("left", std::to_string(x) + "px");
+      g_hoverDocument->SetProperty("top", std::to_string(y) + "px");
+    }
+  }
+
+  std::unique_ptr<Window> MakeWindow(const std::string& key) {
+    if (key == "basicinfo") return MakeBasicInfo();
+    if (key == "status") return MakeStatus();
+    if (key == "inventory") return MakeInventory();
+    if (key == "equipment") return MakeEquipment();
+    if (key == "skills") return MakeSkills();
+    if (key == "tooltip") return MakeTooltip();
+    if (key == "roundtooltip") return MakeRoundTooltip();
+    return nullptr;
+  }
+
   void Load(Document& d) {
     if (d.document) {
       d.document->Close();
@@ -214,21 +290,24 @@ namespace {
     g_context->SetDensityIndependentPixelRatio(g_settings.scale);
     ReadFile(Folder() + "theme.rcss", g_userSheet, g_userSheetTime);
 
+    if (Rml::DataModelConstructor hover = g_context->CreateDataModel("hover")) {
+      hover.Bind("title", &g_hover.title);
+      hover.Bind("body", &g_hover.body);
+      g_hoverModel = hover.GetModelHandle();
+    }
+    LoadHover();
+
     const auto layout = ReadLayout();
     for (const std::string& key : g_settings.windows) {
-      std::unique_ptr<Window> window;
-      if (key == "basicinfo") {
-        window = MakeBasicInfo();
-      } else if (key == "status") {
-        window = MakeStatus();
-      } else {
+      std::unique_ptr<Window> window = MakeWindow(key);
+      if (!window) {
         g_host->Log("%s: Windows: no window named %s, ignored", kName, key.c_str());
         continue;
       }
       Document d;
       d.window = std::move(window);
       auto found = layout.find(d.window->Key());
-      if (found != layout.end()) {
+      if (found != layout.end() && !d.window->FollowsGame()) {
         d.x = found->second.first;
         d.y = found->second.second;
         d.placed = true;
@@ -264,6 +343,20 @@ namespace {
         Load(d);
       }
     }
+    if (all) {
+      LoadHover();
+    }
+  }
+
+  const Document* DocumentAt() {
+    Rml::Element* hover = g_context ? g_context->GetHoverElement() : nullptr;
+    Rml::ElementDocument* document = hover ? hover->GetOwnerDocument() : nullptr;
+    for (const Document& d : g_documents) {
+      if (d.document && d.document == document) {
+        return &d;
+      }
+    }
+    return nullptr;
   }
 
   // Keeps the documents inside the screen and notes a drag's new position.
@@ -364,9 +457,17 @@ void cui::Frame() {
   for (Document& d : g_documents) {
     UIWindow* game = g_windowMgr.LookupWindow(static_cast<WindowId>(d.window->Id()));
     const bool show = game != nullptr && game->geometry.visible != 0;
+    if (show && d.document && d.window->FollowsGame()) {
+      const float x = static_cast<float>(game->geometry.x), y = static_cast<float>(game->geometry.y);
+      if (x != d.x || y != d.y || !d.shown) {
+        d.x = x, d.y = y;
+        d.document->SetProperty("left", std::to_string(x) + "px");
+        d.document->SetProperty("top", std::to_string(y) + "px");
+      }
+    }
     if (show != d.shown && d.document) {
       if (show) {
-        if (!d.placed) {  // where the game opens its window, until the player moves ours
+        if (!d.placed && !d.window->FollowsGame()) {  // where the game opens its window, until the player moves ours
           d.x = static_cast<float>(game->geometry.x);
           d.y = static_cast<float>(game->geometry.y);
           d.document->SetProperty("left", std::to_string(d.x) + "px");
@@ -382,9 +483,10 @@ void cui::Frame() {
       d.window->Update(d.model);
     }
   }
+  PlaceHover();
   g_context->Update();
   for (Document& d : g_documents) {
-    if (d.shown) {
+    if (d.shown && !d.window->FollowsGame()) {
       Track(d);
     }
   }
@@ -422,6 +524,30 @@ bool cui::Mouse() {
   }
   g_mouseOwned = over || g_buttons[0] || g_buttons[1];
   return g_mouseOwned;
+}
+
+void cui::Defer(std::function<void()> action) {
+  g_deferred.push_back(std::move(action));
+}
+
+void cui::RunDeferred() {
+  // An action may open a modal box whose own frames run more input: take the list first.
+  std::vector<std::function<void()>> actions;
+  actions.swap(g_deferred);
+  for (auto& action : actions) {
+    action();
+  }
+}
+
+UIWindow* cui::DropTarget() {
+  const Document* d = DocumentAt();
+  return d ? g_windowMgr.LookupWindow(static_cast<WindowId>(d->window->Id())) : nullptr;
+}
+
+void cui::Hover(const std::string& title, const std::string& body) {
+  g_hoverWanted = true;
+  g_hoverTitle = title;
+  g_hoverBody = body;
 }
 
 bool cui::Key(unsigned message, std::uintptr_t wParam, std::intptr_t) {

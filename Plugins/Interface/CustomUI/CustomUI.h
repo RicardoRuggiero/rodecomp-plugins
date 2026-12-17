@@ -5,11 +5,15 @@
 
 #include <RmlUi/Core.h>
 
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 struct RoHostApi;
+struct ITEM_INFO;
+class UIWindow;
 
 namespace cui {
   constexpr const char* kName = "CustomUI";
@@ -29,10 +33,73 @@ namespace cui {
     virtual void Bind(Rml::DataModelConstructor& model) = 0;
     // Once per frame while shown: reads the game's state and dirties what changed.
     virtual void Update(Rml::DataModelHandle model) = 0;
+    // Placed where the game places its window every frame (tooltips), never dragged or saved in the layout.
+    virtual bool FollowsGame() const { return false; }
   };
 
   std::unique_ptr<Window> MakeBasicInfo();
   std::unique_ptr<Window> MakeStatus();
+  std::unique_ptr<Window> MakeInventory();
+  std::unique_ptr<Window> MakeEquipment();
+  std::unique_ptr<Window> MakeSkills();
+  std::unique_ptr<Window> MakeTooltip();
+  std::unique_ptr<Window> MakeRoundTooltip();
+
+  // Assigns and dirties a model variable when its value changed.
+  template <class T>
+  void Set(Rml::DataModelHandle model, const char* name, T& field, const T& value) {
+    if (!(field == value)) {
+      field = value;
+      model.DirtyVariable(name);
+    }
+  }
+
+  // FNV-1a over values, to notice a change in a game list without copying it.
+  struct Hash {
+    std::uint64_t value = 14695981039346656037ull;
+    void Add(std::uint64_t v) {
+      for (int i = 0; i < 8; ++i, v >>= 8) {
+        value = (value ^ (v & 0xFF)) * 1099511628211ull;
+      }
+    }
+    void Add(const std::string& text) {
+      for (const char c : text) {
+        value = (value ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+      }
+      Add(text.size());
+    }
+  };
+
+  // Runs `action` once RmlUi has finished handling the current input, still inside the game's mouse handling, where
+  // the game runs its own window clicks: game code that opens a modal box or starts a drag runs outside RmlUi.
+  void Defer(std::function<void()> action);
+  // Plugin.cpp's mouse hook, after the game's: runs the deferred actions.
+  void RunDeferred();
+  // The game window replaced by the document under the pointer, if any: a game drag released there goes to it.
+  UIWindow* DropTarget();
+
+  // The tooltip next to the pointer (the "hover" document, class cui-hover): shown for the frames in which a window's
+  // Update calls it, with a title (text) and a body (RML).
+  void Hover(const std::string& title, const std::string& body);
+
+  // An <img> source for a game resource name in the game's bytes (Render.cpp loads it).
+  std::string ResourceSource(const std::string& name);
+
+  // Items.cpp
+  // Game text (client code page, ^RRGGBB colour codes) as RML: UTF-8, escaped, colours as spans.
+  std::string RichText(const char* text);
+  // The icon of an item as an <img> source (the game's item bitmap).
+  std::string ItemIcon(const ITEM_INFO& item);
+  // The tooltip of an item: its full name (refine, cards) and its description.
+  std::string ItemTitle(const ITEM_INFO& item);
+  std::string ItemDescription(const ITEM_INFO& item);
+  // What the game's inventory does on a double click: use, equip, or open the card composition list.
+  void ActivateItem(const ITEM_INFO& item);
+  // What the game's inventory does on a right click: its item description window.
+  void DescribeItem(const ITEM_INFO& item);
+  // The game's item drag (a left press on an item in its inventory or equipment window), for the shortcut bar and the
+  // other windows to receive.
+  void DragItem(int source, const ITEM_INFO& item, int slot);
 
   // Settings read in RoPlugin_Init.
   struct Settings {

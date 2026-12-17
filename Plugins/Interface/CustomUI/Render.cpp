@@ -35,6 +35,7 @@ namespace {
   constexpr int kFrames = 3;            // frames a frame's vertices and released textures are kept
   constexpr int kChunkVertices = 16384; // one arena block
   constexpr int kTextureFormatArgb = 4; // TextureFormat::A8R8G8B8
+  constexpr char kGamePrefix[] = "?game/";  // RmlUi passes '?' sources through unresolved
 
   struct Geometry {
     std::vector<Rml::Vertex> vertices;
@@ -342,9 +343,17 @@ namespace {
       flush();
     }
 
-    // "<GRF path>" (a BMP/TGA/PNG/JPG of the game's data, magenta transparent) or a file under the client's folder.
+    // "<GRF path>" (a BMP/TGA/PNG/JPG of the game's data, magenta transparent) or a file under the client's folder;
+    // "?game/<hex>" (cui::ResourceSource) is a name in the game's bytes as they are.
     static bool LoadPixels(const Rml::String& source, std::vector<std::uint32_t>& pixels, int& width, int& height) {
-      std::string name = cui::FromUtf8(source);
+      std::string name;
+      if (source.rfind(kGamePrefix, 0) == 0) {
+        for (size_t i = sizeof(kGamePrefix) - 1; i + 1 < source.size(); i += 2) {
+          name.push_back(static_cast<char>(std::stoi(source.substr(i, 2), nullptr, 16)));
+        }
+      } else {
+        name = cui::FromUtf8(source);
+      }
       for (char& c : name) {
         if (c == '/') {
           c = '\\';
@@ -380,6 +389,17 @@ namespace {
   };
 
   Renderer g_renderInterface;
+}
+
+std::string cui::ResourceSource(const std::string& name) {
+  static const char kHex[] = "0123456789abcdef";
+  std::string source = kGamePrefix;
+  source.reserve(source.size() + name.size() * 2);
+  for (const char c : name) {
+    source.push_back(kHex[static_cast<unsigned char>(c) >> 4]);
+    source.push_back(kHex[static_cast<unsigned char>(c) & 15]);
+  }
+  return source;
 }
 
 Rml::RenderInterface* cui::Renderer() {

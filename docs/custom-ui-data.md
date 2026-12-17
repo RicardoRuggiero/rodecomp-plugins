@@ -40,3 +40,71 @@ Example `CustomUI\basicinfo.rml`, a minimal HP bar:
 <handle move_target="#document"><div class="cui-gauge hp"><div class="cui-gauge-fill"
   data-style-width="hpRatio + '%'"></div><span class="cui-gauge-text">{{hp}} / {{maxHp}}</span></div></handle>
 ```
+
+## status (Status)
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `stats` | list | the six stats: `name`, `value`, `bonus`, `cost` (points for the next one), `command` |
+| `atk`, `matk`, `def`, `mdef`, `flee` | text | `base + bonus` as the game shows them |
+| `hit`, `critical`, `aspd`, `points` | number | hit, critical, attack speed, status points left |
+| `guild` | text | guild name |
+
+| Event | Effect |
+| --- | --- |
+| `command(<id>)` | presses one of the game's Status buttons: a stat's `command` raises it, 201 closes |
+
+## inventory (Inventory)
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `tab` | number | 0 usable, 1 equipment, 2 etc., 3 favourites (set it to switch tab) |
+| `items` | list | the tab's items: `index` (inventory index), `icon` (image source), `amount` |
+| `weight`, `zeny` | text | `current / maximum`, zeny |
+
+| Event | Effect |
+| --- | --- |
+| `use(<index>)` | the game's double click: use, equip, or card composition |
+| `press(<index>)` | left button: starts the game's drag (shortcut bar, equipment, ground); right button: item description |
+| `hover(<index>)` | tooltip of that item; `hover(0)` hides it |
+| `close` | closes the window |
+
+## equipment (Equipment)
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `costume` | bool | the costume tab is shown (set it to switch) |
+| `left`, `right` | list | slots: `slot` (game slot, -1 ammunition), `index` (0 empty), `label`, `name`, `icon` |
+
+| Event | Effect |
+| --- | --- |
+| `off(<slot>)` | takes the item off |
+| `press(<slot>)` | left button: starts the game's drag; right button: item description |
+| `hover(<slot>)` | tooltip of that item; `hover(-2)` hides it |
+| `close` | closes the window |
+
+Dropping an inventory item on the window equips it.
+
+## skills (Skills)
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `skills` | list | `id`, `name`, `icon`, `level`, `maxLevel`, `sp`, `upgradable`, `usable` |
+| `points` | number | skill points left |
+
+| Event | Effect |
+| --- | --- |
+| `raise(<id>)` | spends a skill point on the skill |
+| `use(<id>)` | uses the skill |
+| `press(<id>)` | starts the game's drag (to the shortcut bar) |
+| `hover(<id>)` | the skill's description as tooltip; `hover(0)` hides it |
+| `close` | closes the window |
+
+## tooltip, roundtooltip (the game's tooltips)
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `body` | RML | the game's tooltip text, colours as spans (use `data-rml="body"`) |
+
+The tooltip next to the pointer over an item or skill is the `hover` document (body class `cui-hover`), styled with
+`.cui-hover`, `.cui-tooltip-title` and `.cui-tooltip-body`.

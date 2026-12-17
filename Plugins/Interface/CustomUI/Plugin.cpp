@@ -9,6 +9,10 @@
 //   the pointer off screen and no button or wheel, and the mouse is reported handled, so neither a game window nor
 //   the world takes the click. The buttons and wheel stay cleared for the rest of the frame (CGameMode::ProcessInput
 //   reads g_mouse after it).
+//   A game drag (an item or skill picked up in one of our documents or a game window) released over a document goes
+//   to the replaced game window's own DragAndDrop, as UIWindowMgr::DropAt does for a game window under the pointer.
+//   Actions of our documents that run game code (use, equip, drag) are deferred to after the original, where the
+//   game runs its own windows' clicks.
 // - WindowProc: keys and characters go to a document's text field while it has the focus, else to the game as
 //   before (hotkeys keep opening windows, which then show as their replacement).
 // The game windows themselves keep existing and running: their logic, their SendMsg and every plugin or tool driving
@@ -19,6 +23,10 @@
 
 #include "Client/Application/ApplicationWindow.h"
 #include "Client/Input/Mouse.h"
+#include "Client/Mode/CGameMode.h"
+#include "Client/Mode/ModeDragState.h"
+#include "Client/Mode/ModeMessage.h"
+#include "Client/Mode/ModeMgr.h"
 #include "UI/Window/UIWindow.h"
 #include "UI/Window/UIWindowMgr.h"
 
@@ -82,10 +90,16 @@ namespace {
 
     int ProcessMouseDetour() {
       if (!cui::Mouse()) {
-        Hidden hidden(*this);
-        return (this->*g_processMouse)();
+        int result;
+        {
+          Hidden hidden(*this);
+          result = (this->*g_processMouse)();
+        }
+        cui::RunDeferred();
+        return result;
       }
       const int x = g_mouse.x, y = g_mouse.y;
+      const bool released = g_mouse.buttons[0] == MOUSE_BUTTON_RELEASED;
       g_mouse.x = g_mouse.y = -10000;
       g_mouse.buttons[0] = g_mouse.buttons[1] = MOUSE_BUTTON_IDLE;
       g_mouse.wheel = 0;
@@ -94,6 +108,16 @@ namespace {
         (this->*g_processMouse)();
       }
       g_mouse.x = x, g_mouse.y = y;
+      if (CGameMode* game = g_modeMgr.GetGameMode(); game && released && game->drag.source != DRAG_NONE) {
+        if (UIWindow* target = cui::DropTarget()) {
+          game->drag.sourceWindow = target;
+          target->DragAndDrop(0, 0, reinterpret_cast<std::intptr_t>(&game->drag));
+        }
+        if (game->drag.source != DRAG_NONE) {
+          game->SendMsg(MM_CANCEL_DRAG, 0, 0, 0, 0);
+        }
+      }
+      cui::RunDeferred();
       return MOUSE_INPUT_HANDLED;
     }
   };
