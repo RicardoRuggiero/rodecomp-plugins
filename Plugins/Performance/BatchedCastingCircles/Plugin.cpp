@@ -156,11 +156,13 @@ namespace {
       std::int16_t fullDisplayAngle, rotStart, riseAngle;
       float maxHeight, distance;
       float height[21];
-    } rings[4];
+    };
     int ringCount;
     float textureV;
     int maxVertices;
-    // Everything above is the reuse key (zeroed first, padding included).
+    Ring rings[4];
+    // Snapshot packs live rings first. Unused slots never affect the build or the cache key.
+    std::size_t KeySize() const { return offsetof(Circle, rings) + ringCount * sizeof(Ring); }
     RenderVertex* vertices;
     std::uint16_t* indices;
     RenderCommand* command;  // queued empty, filled by Build
@@ -1073,7 +1075,7 @@ namespace {
       }
 
       bool hit;
-      circle.reuse = Lookup(this, &circle, offsetof(Circle, vertices), hit, circle.generation);
+      circle.reuse = Lookup(this, &circle, circle.KeySize(), hit, circle.generation);
       g_renderer->Submit(command, static_cast<int>(flags));  // empty: Submit's depth fog runs in Fill
       if (hit) {
         Replay(*circle.reuse, circle.vertices, circle.indices, command);

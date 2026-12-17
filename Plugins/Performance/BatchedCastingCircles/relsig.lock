@@ -11,6 +11,7 @@
 ?SubmitTriangle@CRenderer@@QAEXAAURenderTriangle@@H@Z 6a85fa3033a6bf65
 ?Tei_TowardScreen@CEffectPrim@@QAEXAAUvector3d@@000FF@Z a026398957724e92
 # source b8fed9d501f00de6
+# source 39994fb0e01aff7a
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@E@std@@V?$_Vector_val@U?$_Simple_types@E@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@G@std@@V?$_Vector_val@U?$_Simple_types@G@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z f6455ede031ef759
@@ -832,12 +833,12 @@
 @ static:?AddQuad@AuraHook@?A@@QAEPAUQuad@Quads@2@AAU42@IABUvector3d@@111@Z 1642200290865d95
 @ static:?Begin@Arena@?A@@QAEXI@Z 08b1d63c93d6a998
 @ static:?Begin@Workers@?A@@QAEXAAV?$vector@UCircle@?A@@V?$allocator@UCircle@?A@@@std@@@std@@AAV?$vector@UQuads@?A@@V?$allocator@UQuads@?A@@@std@@@4@@Z 270b3bb102bd4b1a
-@ static:?Build@?A@@YAHABUCircle@1@AAH@Z 0c6a3c572c5a3def
+@ static:?Build@?A@@YAHABUCircle@1@AAH@Z aff34dde051aa135
 @ static:?BuildQuads@?A@@YAHABUQuads@1@AAH@Z cf8b6e8e89fa6092
 @ static:?Capture@?A@@YAXAAUProjector@1@ABUmatrix@@ABUvector3d@@@Z 01a938085ed4cee6
 @ static:?CurrentFog@?A@@YA?AUFog@1@XZ 181ccd62db90e5ad
 @ static:?DrawMiniMapNumberDetour@GameModeHook@?A@@QAEXXZ 98ebede66a44fd4e
-@ static:?Fill@?A@@YAXAAUCircle@1@@Z 0cd75077ddb0134b
+@ static:?Fill@?A@@YAXAAUCircle@1@@Z fe9e4ceb9c165fea
 @ static:?FillQuads@?A@@YAXAAUQuads@1@@Z 54a14cfb673f8177
 @ static:?FinishCircles@?A@@YAXXZ 9f674f95f127c6e5
 @ static:?FogAlpha@AuraHook@?A@@SAHABUEffectPrimitiveSlot@@HM@Z 00b2623514dbcb23
@@ -845,6 +846,7 @@
 @ static:?GroundFogQuads@AuraHook@?A@@QAEXAAUQuads@2@@Z bbae7999bbe78713
 @ static:?Indices@Arena@?A@@QAEPAGI@Z cedd8b6e7130cba3
 @ static:?Join@Workers@?A@@QAEXXZ c420ca11c2194e18
+@ static:?KeySize@Circle@?A@@QBEIXZ f789ea55c2118fcd
 @ static:?KeySize@Quads@?A@@QBEIXZ 6476537787c28231
 @ static:?Lookup@?A@@YAPAUReuse@1@PBUCEffectPrim@@PBXIAA_NAAI@Z aeb632dccd2125bb
 @ static:?Loop@Workers@?A@@QAEXXZ 2de36dcaed5c59cc
@@ -854,7 +856,7 @@
 @ static:?Points@?A@@YAHH@Z 9fa7b12feac1ee10
 @ static:?PruneReuse@?A@@YAXXZ 2f5cd9a8c2725506
 @ static:?Ready@Workers@?A@@QBE_NXZ e96592d7dde5073c
-@ static:?Render3DCastingDetour@PrimHook@?A@@QAEXAAUmatrix@@@Z e7418780147c14da
+@ static:?Render3DCastingDetour@PrimHook@?A@@QAEXAAUmatrix@@@Z 488ea62f62fad936
 @ static:?RenderAura@AuraHook@?A@@QAEXAAUmatrix@@_N@Z 2207b8ed40a99b5e
 @ static:?RenderDetour@ViewHook@?A@@QAEXXZ f3a3ff9d48690849
 @ static:?RenderGroundFogDetour@AuraHook@?A@@QAEXAAUmatrix@@@Z a45eb70c02d3a38f
@@ -863,7 +865,7 @@
 @ static:?Report@?A@@YAXXZ 0da240d7f6bd94b2
 @ static:?SameBits@?A@@YA_NABURenderVertex@@0@Z fcca0659229e4ce0
 @ static:?SizedSquareQuads@AuraHook@?A@@QAE_NAAUQuads@2@AAI@Z 042f0062541acb73
-@ static:?Snapshot@PrimHook@?A@@QAE_NABUmatrix@@AAUCircle@2@AAI@Z e07263b81365c038
+@ static:?Snapshot@PrimHook@?A@@QAE_NABUmatrix@@AAUCircle@2@AAI@Z 1e16a973dc2e1fee
 @ static:?Start@Workers@?A@@QAEXXZ 255fcb814e103f5e
 @ static:?Store@?A@@YAXPAUReuse@1@IPBURenderVertex@@PBGABURenderCommand@@@Z 8900e74d4e3ba3c5
 @ static:?SubmitTriangleDetour@RendererHook@?A@@QAEXAAURenderTriangle@@H@Z 7cc5c4705d0a32d6
