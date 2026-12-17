@@ -35,10 +35,13 @@
 #include "Contents/World/WorldModelView.h"
 #include "Render/Renderer.h"
 #include "Render/Textures/SpriteAtlas.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include <windows.h>
 
 #include <cstring>
+#include <cwchar>
+#include <iterator>
 
 namespace {
   constexpr const char* kName = "SimulationClock";
@@ -53,6 +56,9 @@ namespace {
   void (CView::*g_render)();
   void (CWorld::*g_exitFrame)();
 
+  LONGLONG g_frequency;
+  int g_rate, g_startupRate;  // extra world passes per second (panel)
+  bool g_hooked;
   LONGLONG g_interval;  // QPC ticks between two extra passes
   LONGLONG g_due;       // QPC time of the next allowed extra pass
   LONGLONG g_tickInterval, g_passStart;
@@ -283,6 +289,27 @@ namespace {
     }
   };
 
+  void SetRate(int rate) {
+    g_rate = rate;
+    g_interval = g_frequency / rate;
+    g_due = 0;  // the next pass picks up the new interval
+    g_busy = false;
+  }
+
+  using gamecontrol::ControlKind;
+  const gamecontrol::PanelControl controls[] = {
+    {L"World refresh rate (per second)", ControlKind::Range, nullptr, 1, 1000, [](CGameMode&) { return g_rate; },
+     [](CGameMode&, int v) { SetRate(v); }},
+    {L"Restore startup values", ControlKind::Action, nullptr, 0, 0, nullptr,
+     [](CGameMode&, int) { SetRate(g_startupRate); }},
+  };
+  const gamecontrol::ExtensionPanel panel = {
+    L"Sim clock", L"Extra world refreshes between the game's 60 Hz ticks; lower is choppier.", controls,
+    unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+      swprintf_s(text, size, L"At most %d refreshes/s%ls%ls", g_rate,
+                 OptimizeSwitch_Enabled() ? L"" : L"  |  /optimize off: every frame", g_busy ? L"  |  busy: 60/s" : L"");
+    }};
+
   bool InstallReuse(const RoHostApi* host) {
     return ro::Hook(host, &GetSkipFrameCount, &SkipFramesDetour, g_skipFrames, kName) &&
            ro::Hook(host, &SpriteAtlas::ClearExpired, &AtlasHook::ExpireDetour, g_expire, kName) &&
@@ -310,9 +337,14 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   }
   LARGE_INTEGER frequency;
   QueryPerformanceFrequency(&frequency);
-  g_interval = frequency.QuadPart / rate;
+  g_frequency = frequency.QuadPart;
+  g_startupRate = static_cast<int>(rate);
+  SetRate(g_startupRate);
   g_tickInterval = frequency.QuadPart / 60;
   host->Log("%s: between the game's 60 Hz steps, the world refreshes at most %lld times per second", kName, rate);
   if (!ro::Hook(host, &CWorld::OnProcess, &WorldHook::OnProcessDetour, g_onProcess, kName)) return false;
-  return !reuse || InstallReuse(host);
+  g_hooked = !reuse || InstallReuse(host);
+  return g_hooked;
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_hooked ? &panel : nullptr; }

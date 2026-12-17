@@ -7,4 +7,14 @@ namespace litwindows {
   extern const RoHostApi* g_host;
 
   bool Install();
+
+  // The settings that act on every frame, for the GameControl panel. Game thread.
+  struct LiveSettings {
+    bool enabled, all, fireflies;  // enabled, fireflies: as at startup, read only
+    float chance, brightness, duskDelay, flicker;
+    int flies;
+    float flySpeed, flySize;
+  };
+  LiveSettings Live();
+  void SetLive(const LiveSettings& live);
 }

@@ -11,6 +11,10 @@
 #include "Contents/Actors/Pc.h"
 #include "Contents/Sprites/SpriteLayerDrawing.h"
 #include "Contents/Sprites/SpriteLayerOrder.h"
+#include "../../System/GameControl/GameControlApi.h"
+
+#include <cstdio>
+#include <iterator>
 
 namespace {
 constexpr const char* kName = "MagicPowerGlow";
@@ -19,6 +23,8 @@ void (SpriteLayerRenderer::*g_queueQuad)(int, const SpriteQuad*, const std::uint
 void (SpriteLayerRenderer::*g_render)(const float*, int, char);
 const SpriteLayerRenderer* g_weaponOwner = nullptr;  // main thread only
 const SpriteRleImage* g_weaponImage = nullptr;
+bool g_glow = true;  // panel switch; the hooks exist only when the setting is on
+bool g_installed;
 
 struct GlowHook : SpriteLayerRenderer {
   void QueueQuadDetour(int layer, const SpriteQuad* quad, const std::uint32_t* palette, int blend) {
@@ -32,7 +38,7 @@ struct GlowHook : SpriteLayerRenderer {
   void RenderDetour(const float* matrix, int blendMode, char blendVariant) {
     g_weaponOwner = nullptr;
     (this->*g_render)(matrix, blendMode, blendVariant);
-    if (g_weaponOwner != this || !this->pc || (this->pc->render.flags & 4) == 0 || (GetTickCount() / kBlinkMs) % 2 != 0) return;
+    if (!g_glow || g_weaponOwner != this || !this->pc || (this->pc->render.flags & 4) == 0 || (GetTickCount() / kBlinkMs) % 2 != 0) return;
     int depth = 0;
     for (auto it = this->quads.begin(); it != this->quads.end(); ++it, ++depth) {
       if (it->second.quad.image != g_weaponImage) continue;
@@ -41,7 +47,19 @@ struct GlowHook : SpriteLayerRenderer {
     }
   }
 };
+
+const gamecontrol::PanelControl controls[] = {
+  {L"Weapon glow", gamecontrol::ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g_glow); },
+   [](CGameMode&, int v) { g_glow = v != 0; }},
+};
+const gamecontrol::ExtensionPanel panel = {L"Magic glow", L"Mystical Amplification weapon blink.", controls,
+                                           unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+                                             swprintf_s(text, size, L"%ls, blinking every %lu ms while the skill is active",
+                                                        g_glow ? L"On" : L"Off", kBlinkMs);
+                                           }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_installed ? &panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -52,6 +70,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     host->Log("%s: Glow off, nothing to do", kName); return true;
   }
   host->Log("%s: Mystical Amplification glow blinks over the solid weapon every %lu ms", kName, kBlinkMs);
-  return ro::Hook(host, &SpriteLayerRenderer::QueueQuad, &GlowHook::QueueQuadDetour, g_queueQuad, kName) &&
-         ro::Hook(host, &SpriteLayerRenderer::Render, &GlowHook::RenderDetour, g_render, kName);
+  g_installed = ro::Hook(host, &SpriteLayerRenderer::QueueQuad, &GlowHook::QueueQuadDetour, g_queueQuad, kName) &&
+                ro::Hook(host, &SpriteLayerRenderer::Render, &GlowHook::RenderDetour, g_render, kName);
+  return g_installed;
 }

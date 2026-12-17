@@ -25,15 +25,21 @@
 #include "UI/Window/UIEnums.h"
 #include "UI/Window/UIFrameWnd.h"
 #include "UI/Window/UIWindowMgr.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include <cstdint>
+#include <cwchar>
+#include <iterator>
 
 namespace {
   constexpr const char* kName = "NpcDialogLayout";
   constexpr int kMenuGap = 4;
   constexpr int kDialogLift = 40;
 
-  bool g_center, g_attach;
+  // Every hook is installed when any option is on; each detour passes through while its option is off, so the panel
+  // can switch them live.
+  bool g_center, g_attach, g_scroll, g_keep, g_hooked;
+  bool g_startup[4];
 
   int (UITagTextViewer::*g_viewerSendMsg)(UIWindow*, int, std::intptr_t, std::intptr_t, std::intptr_t, std::intptr_t);
   int (ChooseWndInfo::*g_chooseIsValid)() const;
@@ -46,17 +52,17 @@ namespace {
   }
 
   struct ChooseInfoHook : ChooseWndInfo {
-    int IsValidDetour() const { return OnScreen(*this) ? 1 : 0; }
+    int IsValidDetour() const { return g_keep ? (OnScreen(*this) ? 1 : 0) : (this->*g_chooseIsValid)(); }
   };
 
   struct SayInfoHook : SayDialogWndInfo {
-    int IsValidDetour() const { return OnScreen(*this) ? 1 : 0; }
+    int IsValidDetour() const { return g_keep ? (OnScreen(*this) ? 1 : 0) : (this->*g_sayIsValid)(); }
   };
 
   struct ViewerHook : UITagTextViewer {
     int SendMsgDetour(UIWindow* sender, int message, std::intptr_t a1, std::intptr_t a2, std::intptr_t a3, std::intptr_t a4) {
       const bool scroll = message == UM_SCROLLVERT || message == UM_SCROLLVERTPAGEUP || message == UM_SCROLLVERTPAGEDOWN;
-      if (!scroll || !this->parent || this->parent->geometry.id != WID_SAYDIALOGWND) {
+      if (!g_scroll || !scroll || !this->parent || this->parent->geometry.id != WID_SAYDIALOGWND) {
         return (this->*g_viewerSendMsg)(sender, message, a1, a2, a3, a4);
       }
       this->parent->geometry.id = 0;
@@ -113,7 +119,9 @@ namespace {
   struct GameModeHook : CGameMode {
     void ReceiveMenuDetour(const unsigned char* packet) {
       (this->*g_receiveMenu)(packet);
-      AttachMenuToDialog();
+      if (g_attach) {
+        AttachMenuToDialog();
+      }
     }
   };
 
@@ -121,7 +129,7 @@ namespace {
     void OnMouseMoveDetour(int x, int y) {
       (this->*g_onMouseMove)(x, y);
       const UIFrameWnd* self = this;
-      if (g_windowMgr.Capture() != self) {
+      if (!g_attach || g_windowMgr.Capture() != self) {
         return;
       }
       if (self == g_windowMgr.sayDialogWnd) {
@@ -131,7 +139,35 @@ namespace {
       }
     }
   };
+
+  using gamecontrol::ControlKind;
+  template <bool* Flag>
+  constexpr gamecontrol::PanelControl Option(const wchar_t* label) {
+    return {label, ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(*Flag); },
+            [](CGameMode&, int v) { *Flag = v != 0; }};
+  }
+  const gamecontrol::PanelControl controls[] = {
+    Option<&g_center>(L"Centre the dialog"),
+    Option<&g_attach>(L"Attach the choice menu"),
+    Option<&g_scroll>(L"Scroll text while choosing"),
+    Option<&g_keep>(L"Keep saved positions"),
+    {L"Restore startup values", ControlKind::Action, nullptr, 0, 0, nullptr,
+     [](CGameMode&, int) {
+       g_center = g_startup[0];
+       g_attach = g_startup[1];
+       g_scroll = g_startup[2];
+       g_keep = g_startup[3];
+     }},
+  };
+  const gamecontrol::ExtensionPanel panel = {
+    L"NPC dialog", L"Layout of the NPC dialog and choice menu; applies at the next NPC message.", controls,
+    unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+      swprintf_s(text, size, L"NPC dialog %ls  |  Choice menu %ls", g_windowMgr.sayDialogWnd ? L"open" : L"closed",
+                 g_windowMgr.choose3Wnd ? L"open" : L"closed");
+    }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_hooked ? &panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -140,14 +176,22 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   }
   g_center = host->SettingBool(kName, "CenterDialog");
   g_attach = host->SettingBool(kName, "AttachMenu");
-  const bool scroll = host->SettingBool(kName, "ScrollWithMenu");
-  const bool keep = host->SettingBool(kName, "KeepPosition");
-  return ((!g_center && !g_attach) ||
-          ro::HookVirtual<&UISayDialogWnd::SendMsg>(host, &SayDialogHook::SendMsgDetour, g_sayDialogSendMsg, kName)) &&
-         (!g_attach || (ro::Hook(host, &CGameMode::ReceiveWindow17Entries, &GameModeHook::ReceiveMenuDetour, g_receiveMenu, kName) &&
-                        ro::HookVirtual<&UIFrameWnd::OnMouseMove>(host, &FrameHook::OnMouseMoveDetour, g_onMouseMove, kName))) &&
-         (!scroll ||
-          ro::HookVirtual<&UITagTextViewer::SendMsg>(host, &ViewerHook::SendMsgDetour, g_viewerSendMsg, kName)) &&
-         (!keep || (ro::Hook(host, &ChooseWndInfo::IsValid, &ChooseInfoHook::IsValidDetour, g_chooseIsValid, kName) &&
-                    ro::Hook(host, &SayDialogWndInfo::IsValid, &SayInfoHook::IsValidDetour, g_sayIsValid, kName)));
+  g_scroll = host->SettingBool(kName, "ScrollWithMenu");
+  g_keep = host->SettingBool(kName, "KeepPosition");
+  g_startup[0] = g_center;
+  g_startup[1] = g_attach;
+  g_startup[2] = g_scroll;
+  g_startup[3] = g_keep;
+  if (!g_center && !g_attach && !g_scroll && !g_keep) {
+    host->Log("%s: every option off, nothing to do", kName);
+    return true;
+  }
+  g_hooked =
+    ro::HookVirtual<&UISayDialogWnd::SendMsg>(host, &SayDialogHook::SendMsgDetour, g_sayDialogSendMsg, kName) &&
+    ro::Hook(host, &CGameMode::ReceiveWindow17Entries, &GameModeHook::ReceiveMenuDetour, g_receiveMenu, kName) &&
+    ro::HookVirtual<&UIFrameWnd::OnMouseMove>(host, &FrameHook::OnMouseMoveDetour, g_onMouseMove, kName) &&
+    ro::HookVirtual<&UITagTextViewer::SendMsg>(host, &ViewerHook::SendMsgDetour, g_viewerSendMsg, kName) &&
+    ro::Hook(host, &ChooseWndInfo::IsValid, &ChooseInfoHook::IsValidDetour, g_chooseIsValid, kName) &&
+    ro::Hook(host, &SayDialogWndInfo::IsValid, &SayInfoHook::IsValidDetour, g_sayIsValid, kName);
+  return g_hooked;
 }

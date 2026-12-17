@@ -87,7 +87,7 @@ namespace enhanced {
 
     std::string Formatted(int index) {
       const SettingInfo& info = kSettingInfo[index];
-      const float value = GetSetting(index);
+      const float value = PersistentSetting(index);
       if (info.kind == Kind::Toggle) return value != 0.0f ? "true" : "false";
       if (info.kind == Kind::Choice) return std::format("\"{}\"", info.names[static_cast<int>(value)]);
       std::string text = std::format("{:.7g}", value);
@@ -154,7 +154,7 @@ namespace enhanced {
         std::size_t copied = 0;
         for (int i = 0; i < count; ++i) {
           const Table& table = tables[i];
-          if (GetSetting(table.index) == g_savedSettings[table.index]) continue;
+          if (PersistentSetting(table.index) == g_savedSettings[table.index]) continue;
           if (table.original.empty()) return false;
           if (!table.value.empty()) {
             const std::size_t start = table.value.data() - text.data();
@@ -205,7 +205,7 @@ namespace enhanced {
     for (int first = 0, end; first < kSettingCount; first = end) {
       end = OwnerEnd(first);
       int dirty = first;
-      while (dirty < end && GetSetting(dirty) == g_savedSettings[dirty]) ++dirty;
+      while (dirty < end && PersistentSetting(dirty) == g_savedSettings[dirty]) ++dirty;
       if (dirty == end) continue;
       Manifest manifest;
       if (!manifest.Read(first, end) || !manifest.Save()) {
@@ -213,7 +213,7 @@ namespace enhanced {
         saved = false;
         continue;
       }
-      for (int i = dirty; i < end; ++i) g_savedSettings[i] = GetSetting(i);
+      for (int i = dirty; i < end; ++i) g_savedSettings[i] = PersistentSetting(i);
     }
     return saved;
   }

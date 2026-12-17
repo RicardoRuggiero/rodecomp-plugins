@@ -27,6 +27,7 @@ namespace enhanced {
   extern SettingInfo kSettingInfo[kMaxSettings];
   extern const char* g_settingPlugins[kMaxSettings];
   float GetSetting(int index);
+  float PersistentSetting(int index);
   void SetSetting(int index, float value);
   bool DefaultSettings();
   bool SaveSettings();

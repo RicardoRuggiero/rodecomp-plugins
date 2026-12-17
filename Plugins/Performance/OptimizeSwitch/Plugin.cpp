@@ -8,9 +8,12 @@
 #include "Client/Session/Session.h"
 #include "UI/Window/UIEnums.h"
 #include "UI/Window/UIWindowMgr.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include <atomic>
 #include <cstring>
+#include <cwchar>
+#include <iterator>
 #include <string_view>
 
 namespace {
@@ -27,6 +30,14 @@ namespace {
 
   int (CSession::*g_getTalkType)(const char*, int*, std::string*);
   void (CGameMode::*g_executeTalkType)(int, std::string*);
+
+  void SetEnabled(bool enabled) {
+    if (enabled != g_enabled.load(std::memory_order_relaxed)) {
+      g_enabled.store(enabled, std::memory_order_relaxed);
+      g_generation.fetch_add(1, std::memory_order_relaxed);
+      SleepDelays_SetActive(enabled);
+    }
+  }
 
   void PushLine(const char* line) {
     g_windowMgr.SendNotice(UIM_PUSHINTOCHATHISTORY, reinterpret_cast<std::intptr_t>(line), 0xFFFF, 0, 0, 0);
@@ -64,20 +75,29 @@ namespace {
         return;
       }
       if (talkType == kToggle || talkType == kOn || talkType == kOff) {
-        const bool before = OptimizeSwitch_Enabled();
-        const bool enabled = talkType == kToggle ? !before : talkType == kOn;
-        if (enabled != before) {
-          g_enabled.store(enabled, std::memory_order_relaxed);
-          g_generation.fetch_add(1, std::memory_order_relaxed);
-          SleepDelays_SetActive(enabled);
-        }
+        const bool enabled = talkType == kToggle ? !g_enabled.load(std::memory_order_relaxed) : talkType == kOn;
+        SetEnabled(enabled);
         PushLine(enabled ? "Optimizations: ON" : "Optimizations: OFF");
         return;
       }
       (this->*g_executeTalkType)(talkType, parts);
     }
   };
+
+  const gamecontrol::PanelControl controls[] = {
+    {L"Optimizations", gamecontrol::ControlKind::Toggle, nullptr, 0, 1,
+     [](CGameMode&) { return int(g_enabled.load(std::memory_order_relaxed)); },
+     [](CGameMode&, int v) { SetEnabled(v != 0); }},
+  };
+  const gamecontrol::ExtensionPanel panel = {
+    L"Optimize", L"Same as /optimize: compare the frame rate with the game as is.", controls,
+    unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+      swprintf_s(text, size, L"Optimizations %ls",
+                 g_enabled.load(std::memory_order_relaxed) ? L"ON" : L"OFF (game's own frame sleep back)");
+    }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return &panel; }
 
 bool OptimizeSwitch_Enabled() { return g_enabled.load(std::memory_order_relaxed); }
 std::uint32_t OptimizeSwitch_Generation() { return g_generation.load(std::memory_order_relaxed); }

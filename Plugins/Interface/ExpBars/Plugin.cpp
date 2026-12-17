@@ -17,11 +17,15 @@
 #include "Render/Renderer.h"
 #include "Render/Text/TextContext.h"
 #include "UI/Status/UIBasicInfoWnd.h"
+#include "UI/Window/UIWindowMgr.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -58,6 +62,13 @@ namespace {
   CDCBitmap* g_text;
   int g_textWidth;
   std::int64_t g_shown[4] = {-1, -1, -1, -1};
+
+  // Panel switches; each only matters when its hook is installed.
+  bool g_numbersOn = true;
+  bool g_bottomOn = true;
+  bool g_numbersHooked;
+  bool g_bottomHooked;
+  int g_startBarHeight;
 
   // 0xBBGGRR setting to an opaque 0xAARRGGBB vertex colour.
   std::uint32_t Argb(long long bgr) {
@@ -112,7 +123,7 @@ namespace {
   }
 
   void DrawBottomBar() {
-    if (g_session.m_nextExp <= 0 && g_session.m_nextJobExp <= 0) {
+    if (!g_bottomOn || (g_session.m_nextExp <= 0 && g_session.m_nextJobExp <= 0)) {
       return;
     }
     const int width = g_renderer->viewport.width;
@@ -180,13 +191,51 @@ namespace {
 
     void PaintDetour() {
       (this->*g_paint)();
-      if (this->geometry.height != this->expandedHeight || g_session.IsTreeGroupThree(g_session.GetDisplayJob())) {
+      if (!g_numbersOn || this->geometry.height != this->expandedHeight || g_session.IsTreeGroupThree(g_session.GetDisplayJob())) {
         return;
       }
       this->DrawExp(this->layoutOffset + 71, g_session.m_exp, g_session.m_nextExp);
       this->DrawExp(this->layoutOffset + 83, g_session.m_jobExp, g_session.m_nextJobExp);
     }
   };
+
+  using gamecontrol::ControlKind;
+  const gamecontrol::PanelControl kNumbers = {L"Numbers on Basic Info", ControlKind::Toggle, nullptr, 0, 1,
+                                              [](CGameMode&) { return int(g_numbersOn); }, [](CGameMode&, int v) {
+                                                g_numbersOn = v != 0;
+                                                if (g_windowMgr.basicInfoWnd) g_windowMgr.basicInfoWnd->Invalidate();
+                                              }};
+  const gamecontrol::PanelControl kBottom[] = {
+    {L"Bottom bar", ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g_bottomOn); },
+     [](CGameMode&, int v) { g_bottomOn = v != 0; }},
+    {L"Bottom bar height", ControlKind::Range, nullptr, 3, 40, [](CGameMode&) { return g_barHeight; },
+     [](CGameMode&, int v) { g_barHeight = v; }},
+  };
+  gamecontrol::PanelControl g_controls[1 + std::size(kBottom) + 1];
+  gamecontrol::ExtensionPanel g_panel = {L"Exp bars", L"Experience numbers and the bottom bar.", g_controls, 0,
+                                         [](CGameMode&, wchar_t* text, unsigned size) {
+                                           const auto percent = [](std::int64_t current, std::int64_t required) {
+                                             return required > 0 ? 100.0 * static_cast<double>(current) / static_cast<double>(required) : 100.0;
+                                           };
+                                           swprintf_s(text, size, L"Base %.3f%%   |   Job %.3f%%", percent(g_session.m_exp, g_session.m_nextExp),
+                                                      percent(g_session.m_jobExp, g_session.m_nextJobExp));
+                                         }};
+
+  void BuildPanel() {
+    unsigned count = 0;
+    if (g_numbersHooked) g_controls[count++] = kNumbers;
+    if (g_bottomHooked) {
+      for (const auto& control : kBottom) g_controls[count++] = control;
+    }
+    if (count > 1) {
+      g_controls[count++] = {L"Restore startup values", ControlKind::Action, nullptr, 0, 0, nullptr, [](CGameMode&, int) {
+                               g_numbersOn = g_bottomOn = true;
+                               g_barHeight = g_startBarHeight;
+                               if (g_windowMgr.basicInfoWnd) g_windowMgr.basicInfoWnd->Invalidate();
+                             }};
+    }
+    g_panel.count = count;
+  }
 
   bool ParseLimit(const char* entry, Limit& limit) {
     char* end;
@@ -206,6 +255,8 @@ namespace {
     return *end == '\0' && limit.firstJob <= limit.lastJob;
   }
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_panel.count ? &g_panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -232,9 +283,15 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     host->Log("%s: Limits is empty, ShowNumbers and BottomBar are off, nothing to do", kName);
     return true;
   }
-  return (g_limits.empty() ||
-          (ro::Hook(host, &CSession::GetMaxBaseLevel, &SessionHook::GetMaxBaseLevelDetour, g_getMaxBaseLevel, kName) &&
-           ro::Hook(host, &CSession::GetMaxJobLevel, &SessionHook::GetMaxJobLevelDetour, g_getMaxJobLevel, kName))) &&
-         (!numbers || ro::HookVirtual<&UIBasicInfoWnd::Paint>(host, &BasicInfoHook::PaintDetour, g_paint, kName)) &&
-         (!bottom || ro::Hook(host, &CMapInfoMgr::DrawMapName, &MapInfoHook::DrawMapNameDetour, g_drawMapName, kName));
+  g_startBarHeight = g_barHeight;
+  const bool ok =
+    (g_limits.empty() ||
+     (ro::Hook(host, &CSession::GetMaxBaseLevel, &SessionHook::GetMaxBaseLevelDetour, g_getMaxBaseLevel, kName) &&
+      ro::Hook(host, &CSession::GetMaxJobLevel, &SessionHook::GetMaxJobLevelDetour, g_getMaxJobLevel, kName))) &&
+    (!numbers || (g_numbersHooked = ro::HookVirtual<&UIBasicInfoWnd::Paint>(host, &BasicInfoHook::PaintDetour, g_paint, kName))) &&
+    (!bottom || (g_bottomHooked = ro::Hook(host, &CMapInfoMgr::DrawMapName, &MapInfoHook::DrawMapNameDetour, g_drawMapName, kName)));
+  if (ok) {
+    BuildPanel();
+  }
+  return ok;
 }

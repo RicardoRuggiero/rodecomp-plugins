@@ -33,6 +33,7 @@
 //   and its head.
 // - CGameMode::InitializeCamera (hooked): each map starts with the camera behind the player.
 #include "RoPlugin.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include "Behind.h"
 #include "Sky.h"
@@ -69,6 +70,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cwchar>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <unordered_map>
@@ -97,6 +100,10 @@ namespace {
   bool g_face;
   bool g_aimPull;
   bool g_mouseSmooth;
+  struct Settings {
+    float fov, mouseSpeed, sight;
+    bool shoulder, face, aimPull, mouseSmooth;
+  } g_initial;
 
   struct State {
     bool on = true;            // wanted: behind (Ctrl+Shift+V)
@@ -732,18 +739,23 @@ namespace {
     }
   };
 
+  // Ctrl+Shift+V and the panel: switched off, the look is kept for this map.
+  void SetOn(CGameMode& mode, bool on) {
+    if (g.on == on) return;
+    g.on = on;
+    if (!on) {
+      g.held = true;
+      g.heldMap = mode.MapName();
+      g.heldLook = g.look;
+      g.heldDistance = g.distance;
+    }
+  }
+
   struct KeyHook : UIWindowMgr {
     bool ProcessKeyDownDetour(int key, int keyData, int pressed) {
       if (g_modeMgr.GetGameMode() && pressed) {
         if (key == 'V' && KeyDown(VK_CONTROL) && KeyDown(VK_SHIFT) && !KeyDown(VK_MENU)) {
-          g.on = !g.on;
-          if (!g.on) {
-            CGameMode* mode = g_modeMgr.GetGameMode();
-            g.held = true;
-            g.heldMap = mode->MapName();
-            g.heldLook = g.look;
-            g.heldDistance = g.distance;
-          }
+          SetOn(*g_modeMgr.GetGameMode(), !g.on);
           return true;
         }
         if (key == VK_TAB && g.active && g.looking && !KeyDown(VK_CONTROL) && !KeyDown(VK_SHIFT) && !KeyDown(VK_MENU) && !Typing()) {
@@ -858,7 +870,44 @@ namespace {
       g.sights.clear();
     }
   };
+
+  // ---- GameControl panel ----------------------------------------------------------------------------------------
+  using gamecontrol::ControlKind;
+  const gamecontrol::PanelControl controls[] = {
+    {L"Camera behind the character", ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g.on); },
+     [](CGameMode& game, int v) { SetOn(game, v != 0); }},
+    {L"Field of view (degrees)", ControlKind::Range, nullptr, 40, 90, [](CGameMode&) { return int(std::lround(g_fov)); },
+     [](CGameMode&, int v) { g_fov = float(v); }},
+    {L"Mouse speed (%)", ControlKind::Range, nullptr, 25, 300,
+     [](CGameMode&) { return int(std::lround(g_mouseSpeed * 100.0f)); }, [](CGameMode&, int v) { g_mouseSpeed = v / 100.0f; }},
+    {L"View distance", ControlKind::Range, nullptr, 800, 1500, [](CGameMode&) { return int(std::lround(g_sight)); },
+     [](CGameMode&, int v) { g_sight = float(v); }},
+    {L"Over the shoulder", ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g_shoulder); },
+     [](CGameMode&, int v) { g_shoulder = v != 0; }},
+    {L"Turn to where you look", ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g_face); },
+     [](CGameMode&, int v) { g_face = v != 0; }},
+    {L"Pull the aim onto monsters", ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g_aimPull); },
+     [](CGameMode&, int v) { g_aimPull = v != 0; }},
+    {L"Smooth mouse turning", ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g_mouseSmooth); },
+     [](CGameMode&, int v) { g_mouseSmooth = v != 0; }},
+    {L"Restore startup values", ControlKind::Action, nullptr, 0, 0, nullptr, [](CGameMode&, int) {
+       g_fov = g_initial.fov;
+       g_mouseSpeed = g_initial.mouseSpeed;
+       g_sight = g_initial.sight;
+       g_shoulder = g_initial.shoulder;
+       g_face = g_initial.face;
+       g_aimPull = g_initial.aimPull;
+       g_mouseSmooth = g_initial.mouseSmooth;
+     }},
+  };
+  const gamecontrol::ExtensionPanel panel = {L"Third person", L"Ctrl+Shift+V also switches the camera.", controls,
+    unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+      swprintf_s(text, size, L"%ls  |  Distance %.0f%ls", g.active ? L"Behind" : g.on ? L"Starting" : L"Game camera",
+                 g.distance, g.locked ? L"  |  Locked on" : L"");
+    }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return &panel; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -874,6 +923,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_face = host->SettingBool(kName, "Face");
   g_aimPull = host->SettingBool(kName, "AimPull");
   g_mouseSmooth = host->SettingBool(kName, "MouseSmooth");
+  g_initial = {g_fov, g_mouseSpeed, g_sight, g_shoulder, g_face, g_aimPull, g_mouseSmooth};
   host->Log("%s: field of view %.0f, mouse %.0f %%, sight %.0f, %s, face %d, aim pull %d, mouse smoothing %d", kName, g_fov,
             g_mouseSpeed * 100.0f, g_sight, g_shoulder ? "over the shoulder" : "centred", g_face, g_aimPull, g_mouseSmooth);
   return ro::HookVirtual<&CView::Update>(host, &ViewHook::UpdateDetour, g_viewUpdate, kName) &&

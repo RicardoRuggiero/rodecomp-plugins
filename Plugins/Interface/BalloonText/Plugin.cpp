@@ -20,8 +20,12 @@
 #include "UI/Text/UICharInfoBalloonText.h"
 #include "UI/Text/UINameBalloonText.h"
 #include "UI/Text/UITransBalloonText.h"
+#include "Client/Mode/CGameMode.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include <cstdint>
+#include <cstdio>
+#include <iterator>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -46,6 +50,9 @@ namespace {
   int g_iconType = -1;
   int g_nameFontSize;
   int g_nameBold = -1;  // -1 game's, 0 normal, 1 bold
+  bool g_fontHooked;
+  int g_startFontHeight;  // after InitializeServiceStrings and the overrides
+  bool g_startBold;
 
   // "RRGGBB" (optional '#') as 0xRRGGBB, -1 for empty or invalid.
   long long ParseColor(const char* text) {
@@ -153,7 +160,33 @@ namespace {
     if (g_nameBold >= 0) {
       g_serviceFlag06 = g_nameBold != 0;
     }
+    g_startFontHeight = g_nameBalloonFontHeight;
+    g_startBold = g_serviceFlag06;
   }
+
+  // Both globals are read when a name is set (its size) and painted; the pointed-at name is re-set every hover.
+  void RefreshName(CGameMode& game) {
+    if (game.nameBalloon) game.nameBalloon->Invalidate();
+  }
+
+  using gamecontrol::ControlKind;
+  const gamecontrol::PanelControl controls[] = {
+    {L"Name font size", ControlKind::Range, nullptr, 8, 32, [](CGameMode&) { return g_nameBalloonFontHeight; },
+     [](CGameMode& game, int v) { g_nameBalloonFontHeight = v; RefreshName(game); }},
+    {L"Bold names", ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g_serviceFlag06); },
+     [](CGameMode& game, int v) { g_serviceFlag06 = v != 0; RefreshName(game); }},
+    {L"Restore startup values", ControlKind::Action, nullptr, 0, 0, nullptr, [](CGameMode& game, int) {
+       g_nameBalloonFontHeight = g_startFontHeight;
+       g_serviceFlag06 = g_startBold;
+       RefreshName(game);
+     }},
+  };
+  const gamecontrol::ExtensionPanel panel = {L"Name font", L"Names over characters; applies when a name is next shown.", controls,
+                                             unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+                                               swprintf_s(text, size, L"%d px %ls   |   startup %d px %ls", g_nameBalloonFontHeight,
+                                                          g_serviceFlag06 ? L"bold" : L"normal", g_startFontHeight,
+                                                          g_startBold ? L"bold" : L"normal");
+                                             }};
 
   Look ReadLook(const RoHostApi* host, const char* prefix, bool trans) {
     const std::string p = prefix;
@@ -169,6 +202,8 @@ namespace {
     return look;
   }
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_fontHooked ? &panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -204,5 +239,6 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
          (!charInfo ||
           ro::Hook(host, &UISelCharForUServerWnd::UpdateCharInfoBalloon, &SelCharHook::UpdateCharInfoBalloonDetour, g_updateCharInfo,
                    kName)) &&
-         (!font || ro::Hook(host, &InitializeServiceStrings, &InitializeServiceStringsDetour, g_initializeServiceStrings, kName));
+         (!font ||
+          (g_fontHooked = ro::Hook(host, &InitializeServiceStrings, &InitializeServiceStringsDetour, g_initializeServiceStrings, kName)));
 }

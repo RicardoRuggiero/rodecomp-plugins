@@ -11,14 +11,18 @@
 #include "Resource/Bitmap/TextureNames.h"
 #include "Resource/ResourceMgr.h"
 #include "UI/Window/UIWindowMgr.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include <cstdint>
+#include <cwchar>
+#include <iterator>
 #include <timeapi.h>
 
 namespace {
   constexpr const char* kName = "ScreenFade";
 
   std::uint32_t g_delay;
+  bool g_hooked;
 
   void (CMode::*g_drawFadeIn)();
   std::uint32_t (CMode::*g_fadeOut)(int);
@@ -63,7 +67,19 @@ namespace {
       return elapsed;
     }
   };
+
+  const gamecontrol::PanelControl controls[] = {
+    {L"Fade duration (ms)", gamecontrol::ControlKind::Range, nullptr, 0, 2000, [](CGameMode&) { return int(g_delay); },
+     [](CGameMode&, int v) { g_delay = static_cast<std::uint32_t>(v); }},
+  };
+  const gamecontrol::ExtensionPanel panel = {
+    L"Screen fade", L"Fade length of the next map change or warp.", controls, unsigned(std::size(controls)),
+    [](CGameMode&, wchar_t* text, unsigned size) {
+      swprintf_s(text, size, g_delay ? L"%u ms fade (game: 255 ms)" : L"Instant transitions (game: 255 ms)", g_delay);
+    }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_hooked ? &panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -74,6 +90,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (g_delay == 255) {
     return true;
   }
-  return ro::Hook(host, &CMode::DrawFadeIn, &ModeHook::DrawFadeInDetour, g_drawFadeIn, kName) &&
-         ro::Hook(host, &CMode::FadeOutMode, &ModeHook::FadeOutDetour, g_fadeOut, kName);
+  g_hooked = ro::Hook(host, &CMode::DrawFadeIn, &ModeHook::DrawFadeInDetour, g_drawFadeIn, kName) &&
+             ro::Hook(host, &CMode::FadeOutMode, &ModeHook::FadeOutDetour, g_fadeOut, kName);
+  return g_hooked;
 }

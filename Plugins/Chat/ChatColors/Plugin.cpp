@@ -12,8 +12,11 @@
 #include "Client/Mode/CGameMode.h"
 #include "UI/Window/UIEnums.h"
 #include "UI/Window/UIWindowMgr.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include <cstdint>
+#include <cwchar>
+#include <iterator>
 
 namespace {
   constexpr const char* kName = "ChatColors";
@@ -30,6 +33,8 @@ namespace {
 
   const Remap* g_active = nullptr;
   int g_activeCount = 0;
+  bool g_hooked;
+  bool g_custom = true;  // panel: false pushes the game's own colours
 
   int (UIWindowMgr::*g_sendNotice)(int, std::intptr_t, std::intptr_t, std::intptr_t, std::intptr_t, std::intptr_t);
   void (CGameMode::*g_receiveActorChat)(const unsigned char*);
@@ -81,7 +86,7 @@ namespace {
 
   struct WindowMgrHook : UIWindowMgr {
     int SendNotice(int selector, std::intptr_t a, std::intptr_t b, std::intptr_t c, std::intptr_t d, std::intptr_t e) {
-      if (selector == UIM_PUSHINTOCHATHISTORY) {
+      if (selector == UIM_PUSHINTOCHATHISTORY && g_custom) {
         for (int i = 0; i < g_activeCount; ++i) {
           if (g_active[i].from == b) {
             b = g_active[i].to;
@@ -132,7 +137,20 @@ namespace {
     }
     return false;
   }
+
+  using gamecontrol::ControlKind;
+  const gamecontrol::PanelControl controls[] = {
+    {L"Custom chat colours", ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g_custom); },
+     [](CGameMode&, int v) { g_custom = v != 0; }},
+  };
+  const gamecontrol::ExtensionPanel panel = {
+    L"Chat colours", L"Colours apply to new chat lines; off shows the game's colours.", controls,
+    unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+      swprintf_s(text, size, L"%ls for lines received from now on", g_custom ? L"Configured colours" : L"Game colours");
+    }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_hooked ? &panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -163,10 +181,11 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     host->Log("%s: every colour is the game's, nothing to do", kName);
     return true;
   }
-  return ro::Hook(host, &UIWindowMgr::SendNotice, &WindowMgrHook::SendNotice, g_sendNotice, kName) &&
+  g_hooked = ro::Hook(host, &UIWindowMgr::SendNotice, &WindowMgrHook::SendNotice, g_sendNotice, kName) &&
          (!actor || ro::Hook(host, &CGameMode::ReceiveActorChat, &GameModeHook::ReceiveActorChat, g_receiveActorChat, kName)) &&
          (!party || ro::Hook(host, &CGameMode::ReceivePartyChat, &GameModeHook::ReceivePartyChat, g_receivePartyChat, kName)) &&
          (!guild || ro::Hook(host, &CGameMode::ReceiveGuildChat, &GameModeHook::ReceiveGuildChat, g_receiveGuildChat, kName)) &&
          (!broadcast ||
           ro::Hook(host, &CGameMode::ReceiveBroadcast, &GameModeHook::ReceiveBroadcast, g_receiveBroadcast, kName));
+  return g_hooked;
 }

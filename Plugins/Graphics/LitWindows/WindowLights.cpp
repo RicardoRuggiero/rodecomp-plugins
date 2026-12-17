@@ -42,7 +42,7 @@ namespace litwindows {
     struct Lamp : Window {
       unsigned model, ordinal;
       float threshold, brightness, phase;
-      bool stale = true;
+      bool always = false, stale = true;
       double made = 0;
     };
     struct Slot {
@@ -70,11 +70,18 @@ namespace litwindows {
     } scene;
     WindowFrame published[2];
     unsigned drawStep, revision;
-    bool enabled, all, dump;
+    bool enabled, all, dump, fliesPass;
     float chance, brightness, duskDelay, flicker;
     int flies;
     float flySpeed, flySize;
 
+    // Channel 1 selects the same panes across frames and map reloads. A threshold of 1
+    // is never crossed, but /windows all can still bypass it without rebuilding the scene.
+    float Threshold(const Lamp& lamp) {
+      return Random(lamp.model, lamp.ordinal, 1) < chance
+               ? duskDelay * (.05f + (lamp.always ? .15f : .55f) * Random(lamp.model, lamp.ordinal, 2))
+               : 1.f;
+    }
     // Clip UV and world position with identical edge weights. A triangle clipped by a box has at most seven corners.
     int Clip(const Vertex* src, int count, Vertex* dst, float Vertex::* axis, float edge, float sign) {
       if (!count)
@@ -180,12 +187,11 @@ namespace litwindows {
         lamp.model = index;
         lamp.ordinal = ordinal++;
         auto hash = [&](unsigned channel) { return Random(index, lamp.ordinal, channel); };
-        // Channel 1 selects the same panes across frames and map reloads. A threshold of 1
-        // is never crossed, but /windows all can still bypass it without rebuilding the scene.
-        lamp.threshold = hash(1) < chance ? duskDelay * (.05f + (g.always ? .15f : .55f) * hash(2)) : 1.f;
+        lamp.always = g.always;
+        lamp.threshold = Threshold(lamp);
         lamp.swarmSeed = static_cast<unsigned>(hash(6) * 16777216.f);
         lamp.warmth = hash(3);
-        lamp.brightness = brightness * (.75f + .35f * hash(4));
+        lamp.brightness = .75f + .35f * hash(4);  // times the brightness setting when lit
         lamp.phase = 6.2831853f * hash(5);
         ClipShutters(model, lamp, g.pieces);
         if (!g.pieces.empty()) {
@@ -421,7 +427,7 @@ namespace litwindows {
       }
       w.on = std::clamp((night - (all ? 0.f : w.threshold)) / .12f, 0.f, 1.f) * std::min(1.f, static_cast<float>((now - w.made) / .4));
       const double variation = flicker == 0.f ? 0.0 : flicker * (.05 * std::sin(2.3 * now + w.phase) + .03 * std::sin(6.1 * now + 1.7 * w.phase));
-      w.level = w.on * w.brightness * static_cast<float>(.92 + variation);
+      w.level = w.on * brightness * w.brightness * static_cast<float>(.92 + variation);
       s.visible.push_back(c.index);
     }
     if (!s.visible.empty())
@@ -429,6 +435,22 @@ namespace litwindows {
     if (dump) {
       Dump(night);
       dump = false;
+    }
+  }
+
+  LiveSettings Live() { return {enabled, all, fliesPass, chance, brightness, duskDelay, flicker, flies, flySpeed, flySize}; }
+
+  void SetLive(const LiveSettings& live) {
+    all = live.all;
+    brightness = live.brightness;
+    flicker = live.flicker;
+    flySpeed = live.flySpeed;
+    flySize = live.flySize;
+    if (fliesPass) flies = live.flies;  // the fireflies' pass exists only when they were on at startup
+    if (chance != live.chance || duskDelay != live.duskDelay) {
+      chance = live.chance;
+      duskDelay = live.duskDelay;
+      for (Lamp& lamp : scene.lamps) lamp.threshold = Threshold(lamp);
     }
   }
 
@@ -445,6 +467,7 @@ namespace litwindows {
     flicker = static_cast<float>(g_host->SettingFloat(kName, "Flicker"));
     g_host->Log("%s: chance %.0f%%, brightness %.1f, dusk delay %.1f, flicker %.1f", kName, chance * 100.f, brightness, duskDelay, flicker);
     PrepareWindows();
+    fliesPass = flies > 0;
     if (flies && !RenderLayer_AddWorldCallback(DrawFireflies, nullptr)) return false;
     if (!RenderLayer_AddStageCallback(Stage, nullptr)) {
       if (flies) RenderLayer_RemoveWorldCallback(DrawFireflies, nullptr);

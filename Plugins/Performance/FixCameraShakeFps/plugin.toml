@@ -1,6 +1,6 @@
 name = "FixCameraShakeFps"
 category = "Performance"
-version = "1.0.0"
+version = "1.1.0"
 description = "Keeps camera shake at a consistent speed as your frame rate changes. Respects the game's screen shake setting. Use /optimize off to compare."
 libs = ["winmm.lib"]
 

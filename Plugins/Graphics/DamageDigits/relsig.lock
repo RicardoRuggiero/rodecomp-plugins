@@ -12,7 +12,13 @@
 ?ScaleDistance@CRenderer@@QBEMM@Z 9022ab13d91e79e0
 ?Submit@CRenderer@@QAEXPAURenderCommand@@H@Z 889fc3562a5d559c
 ?Upload@TextureCache@@QAEPAVCTexture@@HHPBIHH_N11@Z 67b20febe4a359ea
-# source 17d771dd949b8247
+# source e0ebf80e0cd4a8f8
+@ ?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_10@@CAHAAVCGameMode@@@Z b5049fff4bfaa8ef
+@ ?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_11@@CAXAAVCGameMode@@H@Z 07b52832398712d0
+@ ?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_6@@CAHAAVCGameMode@@@Z 93d3d17ded6d2886
+@ ?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_7@@CAXAAVCGameMode@@H@Z f3cd4689766ca4fa
+@ ?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_8@@CAHAAVCGameMode@@@Z 71f6bf320aa59261
+@ ?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_9@@CAXAAVCGameMode@@H@Z 75d40fdb02533226
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0V?$allocator@D@std@@$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_One_then_variadic_args_t@1@$$QAV?$allocator@D@1@@Z 489ac091883789ae
 @ ??$?HDU?$char_traits@D@std@@V?$allocator@D@1@@std@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@0@$$QAV10@QBD@Z 5f803b84bfeb94a0
@@ -81,6 +87,7 @@
 @ ??$move@AAI@std@@YA$$QAIAAI@Z 93e56a5b52f24625
 @ ??$move@AAV?$allocator@D@std@@@std@@YA$$QAV?$allocator@D@0@AAV10@@Z 93e56a5b52f24625
 @ ??$move@AAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@std@@YA$$QAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@0@AAV10@@Z 93e56a5b52f24625
+@ ??$size@PB_W$04@std@@YAIAAY04QB_W@Z e5e2ea5d1fb9299d
 @ ??$to_address@$$CBI@std@@YAPBIQBI@Z 93e56a5b52f24625
 @ ??$to_address@I@std@@YAPAIQAI@Z 93e56a5b52f24625
 @ ??0<lambda_1>@?7??Bake@impact@@YAXABUFinish@2@PBEPAI@Z@QAE@AAPBEABHAAHABM@Z ca64691c41e3d3d9
@@ -201,6 +208,7 @@
 @ ?floor@@YAMM@Z caa8fe644dad354e
 @ ?is_constant_evaluated@std@@YA_NXZ bbc58e31feeae2a8
 @ ?length@?$_Narrow_char_traits@DH@std@@SAIQBD@Z 472fd83cba9106dc
+@ ?lround@@YAJM@Z 6ce02e2749d1574d
 @ ?max@?$numeric_limits@H@std@@SAHXZ da5042faa9950089
 @ ?max_size@?$_Default_allocator_traits@V?$allocator@D@std@@@std@@SAIABV?$allocator@D@2@@Z c60a64f68b82375d
 @ ?max_size@?$_Default_allocator_traits@V?$allocator@I@std@@@std@@SAIABV?$allocator@I@2@@Z 0a34a92932b21c91
@@ -216,19 +224,42 @@
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init fa53444f15bc0153
+@ _GameControl_GetPanelV1 5247616fd6eb0111
+@ _RoPlugin_Init 29ad53be95d9557f
+@ ___local_stdio_printf_options a431d737766799e3
+@ __vswprintf_s_l 97d6eecb9302d0fb
 @ _atan2f d81863639be928f9
 @ _cosf fcb7210a3d4b70a2
 @ _expf 7761ba96a4df19c2
 @ _fabsf 840e1bbeeb6ca6a6
 @ _sinf a344ea4819f607e1
 @ _sqrtf dd880696cdb4c048
+@ _swprintf_s 017f670c5eb16381
 @ _wmemcpy 5bcc5c06d718b520
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_12@@CAXAAVCGameMode@@PA_WI@Z 2d50263ac3260428
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_1@@CAHAAVCGameMode@@@Z e2ff164f64218f77
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_2@@CAXAAVCGameMode@@H@Z 77fbb2fb7112c4a8
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_3@@CAHAAVCGameMode@@@Z e392f8d522163ff3
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_4@@CAXAAVCGameMode@@H@Z fb0889a087d8df50
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_2859b59a_5@@CAXAAVCGameMode@@H@Z a2f29f4f5eab0a5f
 @ static:??$Hook@P8TextureCache@@AEXXZP8CacheHook@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8TextureCache@@AEXXZP8CacheHook@?A@@AEXXZAAP82@AEXXZPBD@Z bf1e15ab2fb76d08
 @ static:??$HookVirtual@$MP8CMsgEffect@@AEXH@Z1??_91@$BM@AEP8EffectHook@?A@@AEXH@Z@ro@@YA_NPBURoHostApi@@P8EffectHook@?A@@AEXH@ZAAP8CMsgEffect@@AEXH@ZPBD@Z 4eb827957a4693d0
 @ static:??0<lambda_1>@?1??RoPlugin_Init@@YA_NPBURoHostApi@@@Z@QAE@ABQBU2@@Z 885aaa5cd55a6a4a
 @ static:??1Skin@?A@@QAE@XZ ab42f2aaa50b1ca9
+@ static:??R<lambda_1>@?1???$Percent@$1?g_pop@?A@@3MA@?A@@YA?AUPanelControl@gamecontrol@@PB_WHH@Z@QBE@AAVCGameMode@@@Z 8c4b6d9ed476ff77
+@ static:??R<lambda_1>@?1???$Percent@$1?g_scale@?A@@3MA@?A@@YA?AUPanelControl@gamecontrol@@PB_WHH@Z@QBE@AAVCGameMode@@@Z 73aa70bedbaafb57
+@ static:??R<lambda_1>@?1???$Percent@$1?g_spacing@?A@@3MA@?A@@YA?AUPanelControl@gamecontrol@@PB_WHH@Z@QBE@AAVCGameMode@@@Z 39e9a314598e1b60
+@ static:??R<lambda_1>@?1???R<lambda_7>@?A@@QBE@AAVCGameMode@@PA_WI@Z@QBE@W4Kind@2@@Z f555536c31d6e3b0
 @ static:??R<lambda_1>@?1??RoPlugin_Init@@YA_NPBURoHostApi@@@Z@QBE@PBD@Z 5a141c930216fa20
+@ static:??R<lambda_2>@?1???$Percent@$1?g_pop@?A@@3MA@?A@@YA?AUPanelControl@gamecontrol@@PB_WHH@Z@QBE@AAVCGameMode@@H@Z 199149d4003791a8
+@ static:??R<lambda_2>@?1???$Percent@$1?g_scale@?A@@3MA@?A@@YA?AUPanelControl@gamecontrol@@PB_WHH@Z@QBE@AAVCGameMode@@H@Z 51881c46b3fb827e
+@ static:??R<lambda_2>@?1???$Percent@$1?g_spacing@?A@@3MA@?A@@YA?AUPanelControl@gamecontrol@@PB_WHH@Z@QBE@AAVCGameMode@@H@Z 75c54dd855d4f434
+@ static:??R<lambda_2>@?A@@QBE@AAVCGameMode@@@Z 177249506f3de52a
+@ static:??R<lambda_3>@?A@@QBE@AAVCGameMode@@H@Z 54b0353eceb9911c
+@ static:??R<lambda_4>@?A@@QBE@AAVCGameMode@@@Z 13b4e36d8c696c9f
+@ static:??R<lambda_5>@?A@@QBE@AAVCGameMode@@H@Z cc13327d998f0cfe
+@ static:??R<lambda_6>@?A@@QBE@AAVCGameMode@@H@Z 4ba577018db53417
+@ static:??R<lambda_7>@?A@@QBE@AAVCGameMode@@PA_WI@Z 824f27c4e822c36d
 @ static:??__Eg_bound@?A@@YAXXZ ec61d4c9c9663221
 @ static:??__Eg_images@?A@@YAXXZ 3820df8099d43eaf
 @ static:??__Fskins@?A@@YAXXZ a5d7cde9b765349b
@@ -241,7 +272,7 @@
 @ static:?Parse@?A@@YA?AW4Style@impact@@PBD@Z ce08755ab07c26f9
 @ static:?Recovery@?A@@YA?AW4Kind@1@I@Z c5ece2eda9b99e4c
 @ static:?RecoveryAlpha@?A@@YAII@Z 5dc20b7f5afd26e2
-@ static:?RenderDetour@EffectHook@?A@@QAEXH@Z 7c1208e0acc35a03
+@ static:?RenderDetour@EffectHook@?A@@QAEXH@Z 31a05ae49063fe42
 @ static:?SpRowOffset@?A@@YAMMMM@Z da1e8fa33b5b48af
 @ static:?Submit@?A@@YAXPAVCTexture@@HMMMMI_NHMM@Z 950aae471fa18d80
 @ static:__catch$??$_Resize_reallocate@U_Value_init_tag@std@@@?$vector@IV?$allocator@I@std@@@std@@AAEXIABU_Value_init_tag@1@@Z$0 61a94a8ecba63acc
@@ -267,6 +298,7 @@
 @ static:__ehhandler$?_Tidy_deallocate@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AAEXXZ 2a69b55f23d4da86
 @ static:__ehhandler$?_Tidy_init@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AAEXXZ 181c3af07ec6dfac
 @ static:__ehhandler$?conv_error_category@jsoncons@@YAABVerror_category@std@@XZ 7c89924b3103d654
+@ static:__ehhandler$?lround@@YAJM@Z 181c3af07ec6dfac
 @ static:__ehhandler$?message@conv_error_category_impl@detail@jsoncons@@UBE?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@H@Z 32bae3fe61cd8606
 @ static:__ehhandler$_RoPlugin_Init 8e9a4b9979536fb1
 @ static:__unwindfunclet$??$?HDU?$char_traits@D@std@@V?$allocator@D@1@@std@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@0@$$QAV10@QBD@Z$0 32bae3fe61cd8606

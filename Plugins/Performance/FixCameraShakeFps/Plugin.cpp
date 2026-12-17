@@ -2,6 +2,9 @@
 // removes the previous displacement before Smooth so it cannot feed back into camera
 // follow. The displaced camera stays intact between updates for rendering and picking.
 #include "RoPlugin.h"
+#include "../../System/GameControl/GameControlApi.h"
+#include <cwchar>
+#include <iterator>
 #include "OptimizeSwitchApi.h"
 #include "Contents/Camera/Camera.h"
 #include "Utility/Math/AffineMatrix.h"
@@ -12,6 +15,21 @@
 namespace {
   constexpr const char* kName = "FixCameraShakeFps";
   unsigned g_rate;
+  unsigned initialRate;
+  bool timedShake = true;
+  const gamecontrol::PanelControl controls[] = {
+    {L"Frame-independent shake", gamecontrol::ControlKind::Toggle, nullptr, 0, 1,
+     [](CGameMode&) { return int(timedShake); }, [](CGameMode&, int v) { timedShake = v != 0; }},
+    {L"Reference rate (FPS)", gamecontrol::ControlKind::Range, nullptr, 15, 240,
+     [](CGameMode&) { return int(g_rate); }, [](CGameMode&, int v) { g_rate = unsigned(v); }},
+    {L"Restore startup values", gamecontrol::ControlKind::Action, nullptr, 0, 0, nullptr,
+     [](CGameMode&, int) { timedShake = true; g_rate = initialRate; }},
+  };
+  const gamecontrol::ExtensionPanel panel = {L"Shake", L"Adjust the rhythm during screen shake, not the frame rate.",
+    controls, unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+      swprintf_s(text, size, L"%ls", !OptimizeSwitch_Enabled() ? L"Original shake (/optimize off)" :
+                 timedShake ? L"Timed shake" : L"Original shake");
+    }};
   decltype(&CView::Update) g_update;
   decltype(&CView::Apply) g_apply;
 
@@ -46,7 +64,7 @@ namespace {
     }
 
     void ApplyDetour() {
-      if (!shake.enabled || !OptimizeSwitch_Enabled()) {
+      if (!shake.enabled || !timedShake || !OptimizeSwitch_Enabled()) {
         (this->*g_apply)();
         return;
       }
@@ -72,9 +90,12 @@ namespace {
   };
 }
 
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return &panel; }
+
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) return false;
   g_rate = static_cast<unsigned>(host->SettingInt(kName,"ReferenceFps"));
+  initialRate = g_rate;
   host->Log("%s: %u FPS reference; /optimize off restores original shake",kName,g_rate);
   return ro::HookVirtual<&CView::Update>(host,&ViewHook::UpdateDetour,g_update,kName) &&
          ro::Hook(host,&CView::Apply,&ViewHook::ApplyDetour,g_apply,kName);

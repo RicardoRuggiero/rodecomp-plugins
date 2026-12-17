@@ -3,7 +3,7 @@
 ?ExecuteTalkType@CGameMode@@QAEXHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 39d5ce4ba5c40044
 ?GetTalkType@CSession@@QAEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z e6916dabb8aafd36
 ?SendNotice@UIWindowMgr@@QAEHHHHHHH@Z 419b3ede2da61589
-# source b14a2f8e91ab1007
+# source 4a99200f0f8db62b
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$Address@P8CGameMode@@AEXHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z@ro@@YAPAXP8CGameMode@@AEXHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z@Z 93e56a5b52f24625
 @ ??$Address@P8CSession@@AEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z@ro@@YAPAXP8CSession@@AEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z@Z 93e56a5b52f24625
@@ -142,17 +142,30 @@
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
+@ _GameControl_GetPanelV1 c3f3701d95c03984
 @ _OptimizeSwitch_Enabled 645eb154feaecd78
 @ _OptimizeSwitch_Generation 9f66a1bd6e4e10ab
-@ _RoPlugin_Init e46ec2a18434f7af
+@ _RoPlugin_Init 985a1a8d4f762c5d
+@ ___local_stdio_printf_options a431d737766799e3
+@ __vswprintf_s_l 97d6eecb9302d0fb
+@ _swprintf_s 017f670c5eb16381
 @ _wmemcpy 5bcc5c06d718b520
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_05e94ddf_1@@CAHAAVCGameMode@@@Z e05fc5a3063ba5bd
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_05e94ddf_2@@CAXAAVCGameMode@@H@Z 1a555bca28fc4abf
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_05e94ddf_3@@CAXAAVCGameMode@@PA_WI@Z 13670a39e33c02be
 @ static:??$Hook@P8CGameMode@@AEXHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@ZP8GameModeHook@?A@@AEXH0@Z@ro@@YA_NPBURoHostApi@@P8CGameMode@@AEXHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@ZP8GameModeHook@?A@@AEXH1@ZAAP82@AEXH1@ZPBD@Z bf1e15ab2fb76d08
 @ static:??$Hook@P8CSession@@AEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@ZP8SessionHook@?A@@AEH012@Z@ro@@YA_NPBURoHostApi@@P8CSession@@AEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@ZP8SessionHook@?A@@AEH123@ZAAP82@AEH123@Z1@Z bf1e15ab2fb76d08
+@ static:??B_Closure_wrapper_05e94ddf_1@@QBEP6AHAAVCGameMode@@@ZXZ b66b4e7ae6c4a441
+@ static:??B_Closure_wrapper_05e94ddf_2@@QBEP6AXAAVCGameMode@@H@ZXZ 43f24ce974c5b12f
+@ static:??R<lambda_2>@?A@@QBE@AAVCGameMode@@@Z 0a5c7355044bd6cd
+@ static:??R<lambda_3>@?A@@QBE@AAVCGameMode@@H@Z 70a9ade6e9026ac7
+@ static:??R<lambda_4>@?A@@QBE@AAVCGameMode@@PA_WI@Z a47331df510e003a
 @ static:??__Eg_bound@?A@@YAXXZ ec61d4c9c9663221
-@ static:?ExecuteTalkTypeDetour@GameModeHook@?A@@QAEXHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 14fb04fb13f93601
+@ static:?ExecuteTalkTypeDetour@GameModeHook@?A@@QAEXHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 6f8d941df74418a9
 @ static:?GetTalkTypeDetour@SessionHook@?A@@QAEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 21d9d6ba79273dce
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?PushLine@?A@@YAXPBD@Z be627ef7a2db575f
+@ static:?SetEnabled@?A@@YAX_N@Z 6650a2981db383d0
 @ static:__ehhandler$??$_Deallocate@$07$0A@@std@@YAXPAXI@Z 181c3af07ec6dfac
 @ static:__ehhandler$??0bad_alloc@std@@AAE@QBD@Z c224bd148281feab
 @ static:__ehhandler$??0bad_alloc@std@@QAE@ABV01@@Z 1e676d94890876ae

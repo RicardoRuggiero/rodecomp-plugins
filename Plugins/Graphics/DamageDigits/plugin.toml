@@ -1,6 +1,6 @@
 name = "DamageDigits"
 category = "Graphics"
-version = "1.2.2"
+version = "1.3.0"
 description = "Style damage digits, K and M. Optionally style healing in By hit type mode."
 
 [settings.Style]

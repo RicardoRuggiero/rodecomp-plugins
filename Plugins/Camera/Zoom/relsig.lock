@@ -4,7 +4,7 @@
 ?InitializeCamera@CGameMode@@QAEXXZ 312b1a346e4eeff3
 ?ProcessMouseWheel@CGameMode@@QAEXH@Z c0e611ad991d164e
 ?ProcessRightButtonDrag@CGameMode@@QAEXXZ 7f864ab45f9c41fa
-# source 793850a98e5c8ff3
+# source e98d0912cdc14699
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$Address@P8CGameMode@@AEXH@Z@ro@@YAPAXP8CGameMode@@AEXH@Z@Z 93e56a5b52f24625
 @ ??$Address@P8CGameMode@@AEXXZ@ro@@YAPAXP8CGameMode@@AEXXZ@Z 93e56a5b52f24625
@@ -106,20 +106,38 @@
 @ ?message@conv_error_category_impl@detail@jsoncons@@UBE?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@H@Z 911f2b88af864aa7
 @ ?move@?$_Char_traits@DH@std@@SAPADQADQBDI@Z 09c5a94a1667395b
 @ ?name@conv_error_category_impl@detail@jsoncons@@UBEPBDXZ f680dd51a44f082e
+@ ?round@@YAMM@Z 47493483e0810111
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init 4e6f27d90f2109e6
+@ _GameControl_GetPanelV1 2ce8fc850fb6da82
+@ _RoPlugin_Init 11bf1b561951bf14
+@ ___local_stdio_printf_options a431d737766799e3
+@ __vswprintf_s_l 97d6eecb9302d0fb
+@ _swprintf_s 017f670c5eb16381
 @ _wmemcpy 5bcc5c06d718b520
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_99707573_1@@CAHAAVCGameMode@@@Z a782dc9646476d03
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_99707573_2@@CAXAAVCGameMode@@H@Z 02d45b778577aa3c
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_99707573_3@@CAXAAVCGameMode@@H@Z 2da39d96f97e5c19
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_99707573_4@@CAXAAVCGameMode@@PA_WI@Z 96a500d2d8283f05
 @ static:??$Hook@P8CGameMode@@AEXH@ZP8GameModeHook@?A@@AEXH@Z@ro@@YA_NPBURoHostApi@@P8CGameMode@@AEXH@ZP8GameModeHook@?A@@AEXH@ZAAP82@AEXH@ZPBD@Z bf1e15ab2fb76d08
 @ static:??$Hook@P8CGameMode@@AEXXZP8GameModeHook@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8CGameMode@@AEXXZP8GameModeHook@?A@@AEXXZAAP82@AEXXZPBD@Z bf1e15ab2fb76d08
 @ static:??0ScopedCaps@?A@@QAE@XZ 1826ee318c50b760
 @ static:??1ScopedCaps@?A@@QAE@XZ 922882eaca2b0d15
+@ static:??B_Closure_wrapper_99707573_1@@QBEP6AHAAVCGameMode@@@ZXZ c74a5a6967c281fc
+@ static:??B_Closure_wrapper_99707573_2@@QBEP6AXAAVCGameMode@@H@ZXZ a12ef18f6a86e01d
+@ static:??B_Closure_wrapper_99707573_3@@QBEP6AXAAVCGameMode@@H@ZXZ 9b8c1c59fec03b6e
+@ static:??R<lambda_2>@?A@@QBE@AAVCGameMode@@@Z 4762f90f0a4c9f15
+@ static:??R<lambda_3>@?A@@QBE@AAVCGameMode@@H@Z be9fa954c5fb3ad6
+@ static:??R<lambda_4>@?A@@QBE@AAVCGameMode@@H@Z 3a759b38a6daee16
+@ static:??R<lambda_5>@?A@@QBE@AAVCGameMode@@PA_WI@Z 2ad516ecb7d1e790
 @ static:??__Eg_bound@?A@@YAXXZ ec61d4c9c9663221
-@ static:?InitializeCamera@GameModeHook@?A@@QAEXXZ 151227d45a6d56c5
+@ static:?CanZoom@?A@@YA_NAAVCGameMode@@@Z 070bffb2c0d2b38e
+@ static:?InitializeCamera@GameModeHook@?A@@QAEXXZ 0dd0343b9f4f695d
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?ProcessMouseWheel@GameModeHook@?A@@QAEXH@Z ac2cf9d3329fde3c
 @ static:?ProcessRightButtonDrag@GameModeHook@?A@@QAEXXZ 9f85f31a2b86398e
+@ static:?SetDistance@?A@@YAXAAVCGameMode@@M@Z 038d38688cc80af9
 @ static:__ehhandler$??$_Deallocate@$07$0A@@std@@YAXPAXI@Z 181c3af07ec6dfac
 @ static:__ehhandler$??0bad_alloc@std@@AAE@QBD@Z c224bd148281feab
 @ static:__ehhandler$??0bad_alloc@std@@QAE@ABV01@@Z 1e676d94890876ae

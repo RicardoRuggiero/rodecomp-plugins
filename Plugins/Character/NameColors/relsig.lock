@@ -2,7 +2,7 @@
 # relsig-id v2-msvc14.29.30133-4f775cfb8364
 ?PlaceWindowAtActor@CGameMode@@QAEXPAVUIWindow@@PAVCRenderObject@@@Z 6f9ab2ca0dfbe0e5
 ?SendMsg@CGameActor@@UAEXPAVCGameObject@@_J111111@Z c4f9f998cfce37c2
-# source 24dc6b748f31b020
+# source 6a8ee3ce2e8fa665
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?8DU?$char_traits@D@std@@V?$allocator@D@1@@std@@YA_NABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@0@QBD@Z 5144e286e5834d27
 @ ??$Address@P8CGameActor@@AEXPAVCGameObject@@_J111111@Z@ro@@YAPAXP8CGameActor@@AEXPAVCGameObject@@_J111111@Z@Z 93e56a5b52f24625
@@ -117,16 +117,35 @@
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init 14bfa9ab14d3fe20
+@ _GameControl_GetPanelV1 696c675ed9bde601
+@ _RoPlugin_Init 850aa2ff7b240d4f
+@ ___local_stdio_printf_options a431d737766799e3
+@ __vswprintf_s_l 97d6eecb9302d0fb
+@ _swprintf_s 017f670c5eb16381
 @ _wmemcpy 5bcc5c06d718b520
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_6441e2f7_1@@CAHAAVCGameMode@@@Z ec00cd33fdeb7480
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_6441e2f7_2@@CAXAAVCGameMode@@H@Z 1bdc4b4a0d975767
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_6441e2f7_3@@CAHAAVCGameMode@@@Z 8f933f1373839fee
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_6441e2f7_4@@CAXAAVCGameMode@@H@Z e16060f68401e096
+@ static:?<lambda_invoker_cdecl>@_Closure_wrapper_6441e2f7_5@@CAXAAVCGameMode@@PA_WI@Z cb4a4bcee5260be5
 @ static:??$Hook@P8CGameMode@@AEXPAVUIWindow@@PAVCRenderObject@@@ZP8ModeHook@?A@@AEX01@Z@ro@@YA_NPBURoHostApi@@P8CGameMode@@AEXPAVUIWindow@@PAVCRenderObject@@@ZP8ModeHook@?A@@AEX12@ZAAP82@AEX12@ZPBD@Z bf1e15ab2fb76d08
 @ static:??$HookVirtual@$MP8CGameActor@@AEXPAVCGameObject@@_J111111@Z1??_91@$B7AEP8ActorHook@?A@@AEX01111111@Z@ro@@YA_NPBURoHostApi@@P8ActorHook@?A@@AEXPAVCGameObject@@_J222222@ZAAP8CGameActor@@AEX12222222@ZPBD@Z d69109fed360561e
+@ static:??B_Closure_wrapper_6441e2f7_1@@QBEP6AHAAVCGameMode@@@ZXZ bd5499caca8e5db8
+@ static:??B_Closure_wrapper_6441e2f7_2@@QBEP6AXAAVCGameMode@@H@ZXZ 816c479f17c24af5
+@ static:??B_Closure_wrapper_6441e2f7_3@@QBEP6AHAAVCGameMode@@@ZXZ bd5499caca8e5db8
+@ static:??B_Closure_wrapper_6441e2f7_4@@QBEP6AXAAVCGameMode@@H@ZXZ 816c479f17c24af5
+@ static:??B_Closure_wrapper_6441e2f7_5@@QBEP6AXAAVCGameMode@@PA_WI@ZXZ b8890496bce22f19
+@ static:??R<lambda_2>@?A@@QBE@AAVCGameMode@@@Z 460c05c264e08e41
+@ static:??R<lambda_3>@?A@@QBE@AAVCGameMode@@H@Z ea067fd4faa7e13e
+@ static:??R<lambda_4>@?A@@QBE@AAVCGameMode@@@Z f2b494f5e88dfcfb
+@ static:??R<lambda_5>@?A@@QBE@AAVCGameMode@@H@Z a5db2397ee125412
+@ static:??R<lambda_6>@?A@@QBE@AAVCGameMode@@PA_WI@Z 0289350b660ae9e9
 @ static:??__Eg_bound@?A@@YAXXZ ec61d4c9c9663221
 @ static:?HasColor@?A@@YA_NI@Z 565661ffb2596c9b
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
 @ static:?ParseColor@?A@@YA_NPBDAAI@Z 2b93ef87759eeb9f
-@ static:?PlaceWindowAtActorDetour@ModeHook@?A@@QAEXPAVUIWindow@@PAVCRenderObject@@@Z 43f93b42bef850fa
-@ static:?SendMsgDetour@ActorHook@?A@@QAEXPAVCGameObject@@_J111111@Z 305f0a699e68498b
+@ static:?PlaceWindowAtActorDetour@ModeHook@?A@@QAEXPAVUIWindow@@PAVCRenderObject@@@Z 7f6df743db4459a3
+@ static:?SendMsgDetour@ActorHook@?A@@QAEXPAVCGameObject@@_J111111@Z 155ccde61772e18e
 @ static:__ehhandler$??$_Deallocate@$07$0A@@std@@YAXPAXI@Z 181c3af07ec6dfac
 @ static:__ehhandler$??0bad_alloc@std@@AAE@QBD@Z c224bd148281feab
 @ static:__ehhandler$??0bad_alloc@std@@QAE@ABV01@@Z 1e676d94890876ae
@@ -143,7 +162,7 @@
 @ static:__ehhandler$?_Tidy_init@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AAEXXZ 181c3af07ec6dfac
 @ static:__ehhandler$?conv_error_category@jsoncons@@YAABVerror_category@std@@XZ 7c89924b3103d654
 @ static:__ehhandler$?message@conv_error_category_impl@detail@jsoncons@@UBE?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@H@Z 32bae3fe61cd8606
-@ static:__ehhandler$_RoPlugin_Init 969e93362ebdbeda
+@ static:__ehhandler$_RoPlugin_Init 75694bcc1303f69d
 @ static:__unwindfunclet$??0bad_alloc@std@@AAE@QBD@Z$0 c224bd148281feab
 @ static:__unwindfunclet$??0bad_alloc@std@@QAE@ABV01@@Z$0 1e676d94890876ae
 @ static:__unwindfunclet$??0bad_array_new_length@std@@QAE@ABV01@@Z$0 34792287f86b0358
@@ -158,4 +177,4 @@
 @ static:__unwindfunclet$??_Gbad_array_new_length@std@@UAEPAXI@Z$1 07e7236f23239636
 @ static:__unwindfunclet$?conv_error_category@jsoncons@@YAABVerror_category@std@@XZ$0 7c89924b3103d654
 @ static:__unwindfunclet$?message@conv_error_category_impl@detail@jsoncons@@UBE?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@H@Z$0 32bae3fe61cd8606
-@ static:__unwindfunclet$_RoPlugin_Init$0 969e93362ebdbeda
+@ static:__unwindfunclet$_RoPlugin_Init$0 75694bcc1303f69d

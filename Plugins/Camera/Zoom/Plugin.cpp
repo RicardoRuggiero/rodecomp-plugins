@@ -7,6 +7,10 @@
 // around the original and restored after, so the Shift+Ctrl pitch-limit check in both also uses it. A Distance below
 // the game's minimum (230, WARP ZoomIn25Percent's 128) lowers g_cameraMinDistance the same way.
 #include "RoPlugin.h"
+#include "../../System/GameControl/GameControlApi.h"
+#include <cmath>
+#include <cwchar>
+#include <iterator>
 
 #include "Client/Mode/CGameMode.h"
 #include "Contents/Camera/Camera.h"
@@ -18,6 +22,33 @@ namespace {
   constexpr float kGameMaxDistance = 480.0f;  // the exe's option-on cap (ApplyServiceOptionJitterScale, LoadOptionInfo)
 
   float g_maxDistance;
+  float initialDistance;
+
+  bool CanZoom(CGameMode& game) {
+    return game.canRotateView && !game.hasViewParameters && ServiceOptions::Get(TT_EXPAND_SIGHT_ON_OFF);
+  }
+
+  void SetDistance(CGameMode& game, float distance) {
+    g_cameraDistance = distance;
+    game.camera->camera.distance = game.camera->camera.desiredDistance = distance;
+  }
+
+  const gamecontrol::PanelControl controls[] = {
+    {L"Maximum distance", gamecontrol::ControlKind::Range, nullptr, 100, 2400,
+     [](CGameMode&) { return int(std::round(g_maxDistance)); }, [](CGameMode& game, int v) {
+       g_maxDistance = float(v);
+       if (CanZoom(game)) SetDistance(game, g_maxDistance);
+     }},
+    {L"Restore startup values", gamecontrol::ControlKind::Action, nullptr, 0, 0, nullptr, [](CGameMode& game, int) {
+       g_maxDistance = initialDistance;
+       if (CanZoom(game)) SetDistance(game, g_maxDistance);
+     }},
+  };
+  const gamecontrol::ExtensionPanel panel = {L"Zoom", L"Preview full zoom outdoors with /zoom on. Edges may go black past 1127.",
+    controls, unsigned(std::size(controls)), [](CGameMode& game, wchar_t* text, unsigned size) {
+      swprintf_s(text, size, L"Distance %.1f  |  %ls", game.camera->camera.desiredDistance,
+                 CanZoom(game) ? L"Zoom enabled" : game.hasViewParameters || !game.canRotateView ? L"Fixed map view" : L"/zoom off");
+    }};
 
   void (CGameMode::*g_originalInitializeCamera)();
   void (CGameMode::*g_originalProcessMouseWheel)(int);
@@ -52,7 +83,7 @@ namespace {
   struct GameModeHook : CGameMode {
     void InitializeCamera() {
       (this->*g_originalInitializeCamera)();
-      if (!this->canRotateView || this->hasViewParameters || !ServiceOptions::Get(TT_EXPAND_SIGHT_ON_OFF)) {
+      if (!CanZoom(*this)) {
         return;
       }
       float distance = g_outdoorCameraDistance;
@@ -63,9 +94,7 @@ namespace {
       if (distance > g_maxDistance) {
         distance = g_maxDistance;
       }
-      g_cameraDistance = distance;
-      this->camera->camera.distance = distance;
-      this->camera->camera.desiredDistance = distance;
+      SetDistance(*this, distance);
     }
 
     void ProcessMouseWheel(int requireControl) {
@@ -80,12 +109,17 @@ namespace {
   };
 }
 
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() {
+  return g_originalProcessRightButtonDrag ? &panel : nullptr;
+}
+
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
     host->Log("%s: needs RoPluginHost API 6 for settings, found %u", kName, host->version);
     return false;
   }
   g_maxDistance = static_cast<float>(host->SettingFloat(kName, "Distance"));
+  initialDistance = g_maxDistance;
   if (g_maxDistance == kGameMaxDistance) {
     host->Log("%s: distance is the game's %.0f, nothing to do", kName, kGameMaxDistance);
     return true;

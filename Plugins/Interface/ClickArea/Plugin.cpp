@@ -9,11 +9,16 @@
 #include "Contents/Actors/Item.h"
 #include "Contents/Actors/Skill.h"
 #include "Render/Renderer.h"
+#include "../../System/GameControl/GameControlApi.h"
+
+#include <cstdio>
+#include <iterator>
 
 namespace {
   constexpr const char* kName = "ClickArea";
 
   int g_shift;
+  int g_startShift;
   struct Pending {
     bool active;
     float left, top, right, bottom;
@@ -64,7 +69,22 @@ namespace {
   struct SkillHook : CSkill {
     void Detour(const float* bounds, float x, float y) { Scope scope(bounds, 34.0f); (this->*g_skillInfo)(bounds, x, y); }
   };
+
+  const wchar_t* const kShifts[] = {L"Game size", L"Half", L"Quarter", L"Eighth", L"Sixteenth"};
+  const gamecontrol::PanelControl controls[] = {
+    {L"Minimum click size", gamecontrol::ControlKind::Choice, kShifts, 0, 4, [](CGameMode&) { return g_shift; },
+     [](CGameMode&, int v) { g_shift = v; }},
+  };
+  const gamecontrol::ExtensionPanel panel = {L"Click area", L"Minimum pick rectangle of actors, items and skills.", controls,
+                                             unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+                                               swprintf_s(text, size, L"Actors %d px, items and skills %d px (startup: %ls)",
+                                                          static_cast<int>(g_renderer->UiScaleX() * 40.0f) >> g_shift,
+                                                          static_cast<int>(g_renderer->UiScaleX() * 34.0f) >> g_shift,
+                                                          kShifts[g_startShift]);
+                                             }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_startShift ? &panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -75,6 +95,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (g_shift == 0) {
     return true;
   }
+  g_startShift = g_shift;
   return ro::Hook(host, &CActorPickNode::AddPickInfo, &PickNodeHook::AddPickInfoDetour, g_addPickInfo, kName) &&
          ro::HookVirtual<&CGameActor::SetRenderInfo>(host, &ActorHook::Detour, g_actorInfo, kName) &&
          ro::HookVirtual<&CItem::SetRenderInfo>(host, &ItemHook::Detour, g_itemInfo, kName) &&

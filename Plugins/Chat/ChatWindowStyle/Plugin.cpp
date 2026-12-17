@@ -12,9 +12,12 @@
 #include "UI/Chat/UIWhisperWnd.h"
 #include "UI/Lists/UITabControl.h"
 #include "UI/Window/UIWindowMgr.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include <cstdint>
 #include <cstdlib>
+#include <cwchar>
+#include <iterator>
 
 namespace {
   constexpr const char* kName = "ChatWindowStyle";
@@ -23,6 +26,8 @@ namespace {
   std::uint32_t g_main;
   std::uint32_t g_detached;
   std::uint32_t g_whisper;
+  std::uint32_t g_startup[3];
+  bool g_styled;
   bool g_inProcessInput;
 
   void (UINewChatWnd::*g_mainDraw)();
@@ -98,7 +103,33 @@ namespace {
       (this->*g_setFocus)(window);
     }
   };
+
+  // Panel: the opacity byte of each background; the colour stays as configured.
+  template <std::uint32_t* Color>
+  constexpr gamecontrol::PanelControl Opacity(const wchar_t* label) {
+    return {label, gamecontrol::ControlKind::Range, nullptr, 0, 255, [](CGameMode&) { return int(*Color >> 24); },
+            [](CGameMode&, int v) { *Color = (*Color & 0xFFFFFF) | (std::uint32_t(v) << 24); }};
+  }
+  const gamecontrol::PanelControl controls[] = {
+    Opacity<&g_main>(L"Main chat opacity"),
+    Opacity<&g_detached>(L"Detached chat opacity"),
+    Opacity<&g_whisper>(L"Whisper opacity"),
+    {L"Restore startup values", gamecontrol::ControlKind::Action, nullptr, 0, 0, nullptr,
+     [](CGameMode&, int) {
+       g_main = g_startup[0];
+       g_detached = g_startup[1];
+       g_whisper = g_startup[2];
+     }},
+  };
+  const gamecontrol::ExtensionPanel panel = {
+    L"Chat style", L"Background opacity of the chat windows, 0 transparent to 255 opaque.", controls,
+    unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+      swprintf_s(text, size, L"Main %u  |  Detached %u  |  Whisper %u  (game: 102)", g_main >> 24, g_detached >> 24,
+                 g_whisper >> 24);
+    }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_styled ? &panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -108,13 +139,18 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_main = Color(host, "MainColor", "MainAlpha");
   g_detached = Color(host, "DetachedColor", "DetachedAlpha");
   g_whisper = Color(host, "WhisperColor", "WhisperAlpha");
+  g_startup[0] = g_main;
+  g_startup[1] = g_detached;
+  g_startup[2] = g_whisper;
   const bool keepFocus = host->SettingBool(kName, "KeepFocus");
-  return (g_main == kDefault ||
-          ro::HookVirtual<&UINewChatWnd::DrawTransBox>(host, &ChatWindowStyleMainHook::DrawTransBoxDetour, g_mainDraw, kName)) &&
-         (g_detached == kDefault ||
-          ro::HookVirtual<&UISubChatHisWnd::DrawTransBox>(host, &DetachedHook::DrawTransBoxDetour, g_detachedDraw, kName)) &&
-         (g_whisper == kDefault ||
-          ro::HookVirtual<&UIWhisperWnd::DrawTransBox>(host, &WhisperHook::DrawTransBoxDetour, g_whisperDraw, kName)) &&
+  // Any custom colour hooks all three windows (a default colour draws exactly as the game does), so the panel can
+  // change each window live.
+  const bool styled = g_main != kDefault || g_detached != kDefault || g_whisper != kDefault;
+  g_styled = styled &&
+             ro::HookVirtual<&UINewChatWnd::DrawTransBox>(host, &ChatWindowStyleMainHook::DrawTransBoxDetour, g_mainDraw, kName) &&
+             ro::HookVirtual<&UISubChatHisWnd::DrawTransBox>(host, &DetachedHook::DrawTransBoxDetour, g_detachedDraw, kName) &&
+             ro::HookVirtual<&UIWhisperWnd::DrawTransBox>(host, &WhisperHook::DrawTransBoxDetour, g_whisperDraw, kName);
+  return (!styled || g_styled) &&
          (!keepFocus || (ro::Hook(host, &CGameMode::ProcessInput, &GameModeHook::ProcessInputDetour, g_processInput, kName) &&
                          ro::Hook(host, &UIWindowMgr::SetFocus, &WindowMgrHook::SetFocusDetour, g_setFocus, kName)));
 }

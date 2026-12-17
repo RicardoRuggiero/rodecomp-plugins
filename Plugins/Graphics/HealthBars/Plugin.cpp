@@ -16,9 +16,14 @@
 #include "Client/Session/Session.h"
 #include "Contents/Actors/ActorEnums.h"
 #include "Contents/Actors/GameActor.h"
+#include "Contents/World/World.h"
 #include "UI/Gauges/UIPcGage.h"
+#include "../../System/GameControl/GameControlApi.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <iterator>
 
 namespace {
   constexpr const char* kName = "HealthBars";
@@ -86,6 +91,70 @@ namespace {
     }
   };
 
+  // Panel: sizes apply at once to the shown player gauge and every monster gauge.
+  Size g_startPlayer;
+  Size g_startMonsters[3];
+
+  void ResizePlayer(CGameMode& game) {
+    if (game.itemWindow) {
+      const int extra = g_session.IsTreeGroupThree(g_session.GetDisplayJob()) ? 4 : 0;
+      Resize(game.itemWindow, g_player.width, g_player.height + extra);
+    }
+  }
+
+  void ResizeMonsters(CGameMode& game) {
+    for (CGameActor* actor : game.scene->actors) {
+      if (actor->hpGaugeWindow) {
+        const Size& size = g_monsters[actor->hpGaugeFlags < 3 ? actor->hpGaugeFlags : 0];
+        Resize(actor->hpGaugeWindow, size.width, size.height);
+      }
+    }
+  }
+
+  using gamecontrol::ControlKind;
+  template<int Size::*field>
+  constexpr gamecontrol::PanelControl PlayerSize(const wchar_t* label, int minimum) {
+    return {label, ControlKind::Range, nullptr, minimum, 255, [](CGameMode&) { return g_player.*field; },
+            [](CGameMode& game, int v) { g_player.*field = v; ResizePlayer(game); }};
+  }
+  template<int kind, int Size::*field>
+  constexpr gamecontrol::PanelControl MonsterSize(const wchar_t* label) {
+    return {label, ControlKind::Range, nullptr, 3, 255, [](CGameMode&) { return g_monsters[kind].*field; },
+            [](CGameMode& game, int v) { g_monsters[kind].*field = v; ResizeMonsters(game); }};
+  }
+  const gamecontrol::PanelControl kPlayerControls[] = {
+    PlayerSize<&Size::width>(L"Player width", 4), PlayerSize<&Size::height>(L"Player height", 3)};
+  const gamecontrol::PanelControl kMonsterControls[] = {
+    MonsterSize<0, &Size::width>(L"Normal width"), MonsterSize<0, &Size::height>(L"Normal height"),
+    MonsterSize<1, &Size::width>(L"Mini-boss width"), MonsterSize<1, &Size::height>(L"Mini-boss height"),
+    MonsterSize<2, &Size::width>(L"Boss width"), MonsterSize<2, &Size::height>(L"Boss height")};
+  // Only the bars whose hooks are installed get controls.
+  gamecontrol::PanelControl g_controls[std::size(kPlayerControls) + std::size(kMonsterControls) + 1];
+  gamecontrol::ExtensionPanel g_panel = {L"HP bars", L"Bar sizes in pixels; monster bars refresh at once.", g_controls, 0,
+                                         [](CGameMode&, wchar_t* text, unsigned size) {
+                                           swprintf_s(text, size, L"Player %dx%d   |   Normal %dx%d, mini-boss %dx%d, boss %dx%d",
+                                                      g_player.width, g_player.height, g_monsters[0].width, g_monsters[0].height,
+                                                      g_monsters[1].width, g_monsters[1].height, g_monsters[2].width,
+                                                      g_monsters[2].height);
+                                         }};
+
+  void BuildPanel(bool player, bool monsters) {
+    unsigned count = 0;
+    if (player) {
+      for (const auto& control : kPlayerControls) g_controls[count++] = control;
+    }
+    if (monsters) {
+      for (const auto& control : kMonsterControls) g_controls[count++] = control;
+    }
+    g_controls[count++] = {L"Restore startup values", ControlKind::Action, nullptr, 0, 0, nullptr, [](CGameMode& game, int) {
+                             g_player = g_startPlayer;
+                             std::copy(std::begin(g_startMonsters), std::end(g_startMonsters), g_monsters);
+                             ResizePlayer(game);
+                             ResizeMonsters(game);
+                           }};
+    g_panel.count = count;
+  }
+
   Size ReadSize(const RoHostApi* host, const char* width, const char* height) {
     return {static_cast<int>(host->SettingInt(kName, width)), static_cast<int>(host->SettingInt(kName, height))};
   }
@@ -94,6 +163,8 @@ namespace {
     return size.width == 60 && size.height == height;
   }
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_panel.count ? &g_panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -109,6 +180,11 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   host->Log("%s: player %dx%d, normal %dx%d, mini-boss %dx%d, boss %dx%d", kName, g_player.width, g_player.height,
             g_monsters[0].width, g_monsters[0].height, g_monsters[1].width, g_monsters[1].height, g_monsters[2].width,
             g_monsters[2].height);
+  g_startPlayer = g_player;
+  std::copy(std::begin(g_monsters), std::end(g_monsters), g_startMonsters);
+  if (player || monsters) {
+    BuildPanel(player, monsters);
+  }
   return (!player ||
           (ro::HookVirtual<&CGameMode::SendMsg>(host, &GameModeHook::SendMsgDetour, g_originalGameModeSendMsg, kName) &&
            ro::Hook(host, &CGameMode::UpdateBalloons, &GameModeHook::UpdateBalloons, g_originalUpdateBalloons, kName))) &&

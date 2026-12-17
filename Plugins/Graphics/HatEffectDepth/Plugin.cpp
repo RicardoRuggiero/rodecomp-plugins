@@ -10,6 +10,10 @@
 #include "Contents/Effects/Particles/Particle.h"
 #include "Render/Primitives/RenderPrimitive.h"
 #include "Render/Primitives/TextureQuad.h"
+#include "../../System/GameControl/GameControlApi.h"
+
+#include <cstdio>
+#include <iterator>
 
 namespace {
   constexpr const char* kName = "HatEffectDepth";
@@ -17,6 +21,8 @@ namespace {
 
   void (CEZ2STRParticle::*g_renderScreen)(EZeffectClip*, EZeffectTransform*, const matrix&, int);
   ParticleSubmit g_submit;  // the particle's own submit while RenderScreen runs
+  bool g_depth = true;      // panel switch; the hook exists only when the setting is on
+  bool g_installed;
 
   void SubmitAtActorDepth(RenderCommand* primitive, int flags) {
     RenderVertex* vertices = primitive->vertices;
@@ -36,7 +42,7 @@ namespace {
 
   struct ParticleHook : CEZ2STRParticle {
     void RenderScreenDetour(EZeffectClip* clip, EZeffectTransform* transform, const matrix& view, int index) {
-      if (this->m_attachToWindow || this->submit == nullptr) {
+      if (!g_depth || this->m_attachToWindow || this->submit == nullptr) {
         (this->*g_renderScreen)(clip, transform, view, index);
         return;
       }
@@ -47,13 +53,28 @@ namespace {
       this->submit = saved;
     }
   };
+
+  const gamecontrol::PanelControl controls[] = {
+    {L"Depth test", gamecontrol::ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g_depth); },
+     [](CGameMode&, int v) { g_depth = v != 0; }},
+  };
+  const gamecontrol::ExtensionPanel panel = {L"Hat depth", L"Off draws screen STR effects over everything.", controls,
+                                             unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+                                               swprintf_s(text, size, g_depth ? L"Hat effects hidden behind walls and actors"
+                                                                              : L"Game's fixed near depth");
+                                             }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_installed ? &panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
     host->Log("%s: needs RoPluginHost API 6 for settings, found %u", kName, host->version);
     return false;
   }
-  return !host->SettingBool(kName, "ActorDepth") ||
-         ro::Hook(host, &CEZ2STRParticle::RenderScreen, &ParticleHook::RenderScreenDetour, g_renderScreen, kName);
+  if (!host->SettingBool(kName, "ActorDepth")) {
+    return true;
+  }
+  g_installed = ro::Hook(host, &CEZ2STRParticle::RenderScreen, &ParticleHook::RenderScreenDetour, g_renderScreen, kName);
+  return g_installed;
 }

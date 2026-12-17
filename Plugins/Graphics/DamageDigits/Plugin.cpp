@@ -16,6 +16,9 @@
 #include "Render/Textures/SpritePixels.h"
 #include "Render/Textures/Texture.h"
 #include "Render/Textures/TextureCache.h"
+#include "../../System/GameControl/GameControlApi.h"
+#include <cstdio>
+#include <iterator>
 #include <vector>
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
@@ -29,6 +32,10 @@ namespace {
   SpriteRleImage g_images[12];
   float g_scale, g_spacing, g_pop;
   bool g_gleam, g_burst;
+  bool g_custom = true;   // panel: false draws the game's digits
+  bool g_installed;
+  float g_startScale, g_startSpacing, g_startPop;
+  bool g_startGleam;
   enum Kind { Hit, Critical, Total, Red, Blue, Heal, Sp, Count };
   constexpr const char* keys[] = {"Hit", "Critical", "Total", "Red", "Blue", "Heal", "Sp"};
   constexpr unsigned gradients[][5] = {
@@ -165,7 +172,7 @@ namespace {
     void RenderDetour(int argument) {
       const Kind kind = Category();
       const unsigned index = render.curMotion;
-      if (kind == Count || index >= 12 || skins[kind].style == Original) {
+      if (!g_custom || kind == Count || index >= 12 || skins[kind].style == Original) {
         (this->*g_render)(argument);
         return;
       }
@@ -261,7 +268,32 @@ namespace {
       }
     }
   };
+
+  using gamecontrol::ControlKind;
+  template<float* value>
+  constexpr gamecontrol::PanelControl Percent(const wchar_t* label, int minimum, int maximum) {
+    return {label,ControlKind::Range,nullptr,minimum,maximum,
+            [](CGameMode&){return int(std::lround(*value*100));},[](CGameMode&,int v){*value=v/100.f;}};
+  }
+  const gamecontrol::PanelControl controls[] = {
+    {L"Custom digits",ControlKind::Toggle,nullptr,0,1,[](CGameMode&){return int(g_custom);},[](CGameMode&,int v){g_custom=v!=0;}},
+    Percent<&g_scale>(L"Size (%)",50,300),
+    Percent<&g_spacing>(L"Spacing (%)",100,160),
+    Percent<&g_pop>(L"Impact bounce (%)",0,100),
+    {L"Moving glint",ControlKind::Toggle,nullptr,0,1,[](CGameMode&){return int(g_gleam);},[](CGameMode&,int v){g_gleam=v!=0;}},
+    {L"Restore startup values",ControlKind::Action,nullptr,0,0,nullptr,[](CGameMode&,int){
+      g_custom=true;g_scale=g_startScale;g_spacing=g_startSpacing;g_pop=g_startPop;g_gleam=g_startGleam;
+    }},
+  };
+  const gamecontrol::ExtensionPanel panel={L"Digits",L"Applies to new and rising numbers. Bounce and glint: impact skins.",controls,unsigned(std::size(controls)),
+    [](CGameMode&,wchar_t* text,unsigned size){
+      static constexpr const wchar_t* names[]={L"Original",L"Prism",L"Inferno",L"Candy",L"Storm"};
+      const auto name=[](Kind kind){const unsigned s=skins[kind].style;return s<std::size(names)?names[s]:L"?";};
+      swprintf_s(text,size,L"Hit %ls, critical %ls, total %ls, heal %ls",name(Hit),name(Critical),name(Total),name(Heal));
+    }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_installed ? &panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) return false;
@@ -316,5 +348,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     if (!ro::Hook(host,&TextureCache::Clear,&CacheHook::Clear,g_clear,kName)) return false;
   }
   host->Log("%s: %s, size %.2f, spacing %.2f", kName,mode,g_scale,g_spacing);
-  return ro::HookVirtual<&CMsgEffect::Render>(host,&EffectHook::RenderDetour,g_render,kName);
+  g_startScale = g_scale; g_startSpacing = g_spacing; g_startPop = g_pop; g_startGleam = g_gleam;
+  g_installed = ro::HookVirtual<&CMsgEffect::Render>(host,&EffectHook::RenderDetour,g_render,kName);
+  return g_installed;
 }

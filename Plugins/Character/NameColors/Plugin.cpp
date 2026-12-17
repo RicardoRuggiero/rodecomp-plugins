@@ -17,14 +17,21 @@
 #include "Contents/Actors/RenderObject.h"
 #include "UI/Text/UINameBalloonText.h"
 #include "UI/Text/UITransBalloonText.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 
 namespace {
   constexpr const char* kName = "NameColors";
 
   std::uint32_t g_colors[10];  // 0x00BBGGRR per font; [0] unused
+  // Panel switches; each only matters when its hook is installed.
+  bool g_footOn = true;
+  bool g_overHeadOn = true;
+  bool g_footHooked;
+  bool g_overHeadHooked;
 
   // "RRGGBB" or "#RRGGBB" -> 0x00BBGGRR; false when malformed.
   bool ParseColor(const char* text, std::uint32_t& out) {
@@ -64,7 +71,7 @@ namespace {
 
   struct ModeHook : CGameMode {
     void PlaceWindowAtActorDetour(UIWindow* window, CRenderObject* actor) {
-      if ((window == this->nameBalloon || window == this->itemNameBalloon) && actor->render.isCharacter) {
+      if (g_footOn && (window == this->nameBalloon || window == this->itemNameBalloon) && actor->render.isCharacter) {
         const std::uint32_t self = g_session.m_aid;
         const unsigned font = actor->render.accountId == self || static_cast<CGameActor*>(actor)->emblemVersion == static_cast<int>(self)
                                 ? static_cast<unsigned char>(g_session.chatFont)
@@ -85,7 +92,7 @@ namespace {
   struct ActorHook : CGameActor {
     void SendMsgDetour(CGameObject* sender, std::int64_t message, std::int64_t b, std::int64_t c, std::int64_t d, std::int64_t e,
                        std::int64_t f, std::int64_t g) {
-      if (message != AM_CHAT) {
+      if (!g_overHeadOn || message != AM_CHAT) {
         (this->*g_actorSendMsg)(sender, message, b, c, d, e, f, g);
         return;
       }
@@ -114,7 +121,27 @@ namespace {
       }
     }
   };
+
+  using gamecontrol::ControlKind;
+  const gamecontrol::PanelControl kFoot = {L"Names", ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return int(g_footOn); },
+                                           [](CGameMode&, int v) { g_footOn = v != 0; }};
+  const gamecontrol::PanelControl kOverHead = {L"New chat bubbles", ControlKind::Toggle, nullptr, 0, 1,
+                                               [](CGameMode&) { return int(g_overHeadOn); },
+                                               [](CGameMode&, int v) { g_overHeadOn = v != 0; }};
+  gamecontrol::PanelControl g_controls[2];
+  gamecontrol::ExtensionPanel g_panel = {L"Name colors", L"Colours by @font; off shows the game's colours.", g_controls, 0,
+                                         [](CGameMode&, wchar_t* text, unsigned size) {
+                                           const unsigned font = static_cast<unsigned char>(g_session.chatFont);
+                                           if (HasColor(font)) {
+                                             const std::uint32_t c = g_colors[font];
+                                             swprintf_s(text, size, L"Your font %u: %02X%02X%02X", font, c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF);
+                                           } else {
+                                             swprintf_s(text, size, L"Your font %u: game colour", font);
+                                           }
+                                         }};
 }
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return g_panel.count ? &g_panel : nullptr; }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) {
@@ -139,11 +166,14 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
 
   bool ok = true;
   if (foot) {
-    ok = ok && ro::Hook(host, &CGameMode::PlaceWindowAtActor, &ModeHook::PlaceWindowAtActorDetour, g_placeWindowAtActor, kName);
+    ok = ok && (g_footHooked = ro::Hook(host, &CGameMode::PlaceWindowAtActor, &ModeHook::PlaceWindowAtActorDetour, g_placeWindowAtActor, kName));
   }
   if (overHead) {
-    ok = ok && ro::HookVirtual<&CGameActor::SendMsg>(host, &ActorHook::SendMsgDetour, g_actorSendMsg,
-                               kName);
+    ok = ok && (g_overHeadHooked = ro::HookVirtual<&CGameActor::SendMsg>(host, &ActorHook::SendMsgDetour, g_actorSendMsg, kName));
+  }
+  if (ok) {
+    if (g_footHooked) g_controls[g_panel.count++] = kFoot;
+    if (g_overHeadHooked) g_controls[g_panel.count++] = kOverHead;
   }
   host->Log("%s: colouring %s", kName, overHead && foot ? "chat bubbles and names" : overHead ? "chat bubbles" : "names");
   return ok;
