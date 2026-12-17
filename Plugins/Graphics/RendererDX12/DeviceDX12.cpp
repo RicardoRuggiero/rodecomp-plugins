@@ -13,6 +13,7 @@
 #include <cstring>
 #include <iterator>
 #include <type_traits>
+#include <xmmintrin.h>
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -3863,37 +3864,61 @@ bool DeviceDX12::SubmitSprites(const Sprite* quads, UINT count, std::uint32_t ke
                                bool paired) {
   const std::lock_guard<RenderLock> lock(m_lock);
   if (!m_fastReady || m_lost || !quads || count == 0 || m_target) return false;
-  const bool compact = std::all_of(quads, quads + count, [](const Sprite& s) { return Billboard(SpriteVertices(s)); });
-  const UINT stride = compact ? sizeof(BillboardInstance) : kSpriteStride;
-  const auto kind = compact ? PsoCacheDX12::Kind::Billboard : PsoCacheDX12::Kind::Sprite;
-  ID3D12PipelineState* pipeline = FastPipeline(key, kind);
-  // Resolve both before recording anything so failure can safely fall back to individual draws.
-  auto* translucent = paired ? FastPipeline(key & ~keyZWrite, kind) : nullptr;
-  if (!pipeline || (paired && !translucent)) return false;
+  // Both layouts' pipelines are resolved before anything is recorded, so a failure still falls back to plain draws.
+  ID3D12PipelineState* const billboardPipeline = FastPipeline(key, PsoCacheDX12::Kind::Billboard);
+  ID3D12PipelineState* const spritePipeline = FastPipeline(key, PsoCacheDX12::Kind::Sprite);
+  ID3D12PipelineState* const billboardTranslucent = paired ? FastPipeline(key & ~keyZWrite, PsoCacheDX12::Kind::Billboard) : nullptr;
+  ID3D12PipelineState* const spriteTranslucent = paired ? FastPipeline(key & ~keyZWrite, PsoCacheDX12::Kind::Sprite) : nullptr;
+  if (!billboardPipeline || !spritePipeline || (paired && (!billboardTranslucent || !spriteTranslucent))) return false;
   // The world batch first: it changes the pipeline, constants and vertex buffer this draw compares against.
   FlushWorld();
   Rebind();
-  const Allocation memory = Allocate(UINT64(count) * stride, 16);
+  // Sized for full sprites, so a batch that turns out not to be all billboards is rewritten in place.
+  const Allocation memory = Allocate(UINT64(count) * kSpriteStride, 16);
   if (!memory.cpu) return false;
   BindTarget();
   BindFastTable();
   const UINT white = FrameSlot(m_white);
-  auto* instances = reinterpret_cast<SpriteInstance*>(memory.cpu);
-  for (UINT i = 0; i < count; ++i) {
-    const SpriteQuad::Vertex* const vertices = SpriteVertices(quads[i]);
-    auto* texture = static_cast<DX12Texture*>(SpriteTexture(quads[i]));
+  // Sorted actors repeat a sprite page: its state and slot are looked up once per run of one texture.
+  const GpuResource* lastTexture = nullptr;
+  UINT lastSlot = white;
+  const auto slotOf = [&](GpuResource* resource) {
+    if (resource == lastTexture) return lastSlot;
+    lastTexture = resource;
+    auto* texture = static_cast<DX12Texture*>(resource);
     if (!texture || !texture->resource) texture = &m_white;
     Transition(*texture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    if (compact) {
-      const BillboardInstance item{vertices[0], vertices[3], texture == &m_white ? white : FrameSlot(*texture), white};
-      std::memcpy(reinterpret_cast<BillboardInstance*>(memory.cpu) + i, &item, sizeof(item));
-      continue;
+    lastSlot = texture == &m_white ? white : FrameSlot(*texture);
+    return lastSlot;
+  };
+  // Sprites read in place lie scattered over the frame's pools: each is tested and written in one pass over its
+  // vertices, with the vertices a few sprites ahead already on their way into the cache.
+  constexpr UINT kAhead = 8;
+  bool compact = true;
+  auto* billboards = reinterpret_cast<BillboardInstance*>(memory.cpu);
+  for (UINT i = 0; i < count; ++i) {
+    if (i + kAhead < count) _mm_prefetch(reinterpret_cast<const char*>(SpriteVertices(quads[i + kAhead])), _MM_HINT_T0);
+    const SpriteQuad::Vertex* const vertices = SpriteVertices(quads[i]);
+    if (!Billboard(vertices)) {
+      compact = false;
+      break;
     }
-    auto& instance = instances[i];
-    std::memcpy(instance.vertices, vertices, sizeof(instance.vertices));
-    instance.textures[0] = texture == &m_white ? white : FrameSlot(*texture);
-    instance.textures[1] = white;
+    const BillboardInstance item{vertices[0], vertices[3], slotOf(SpriteTexture(quads[i])), white};
+    std::memcpy(billboards + i, &item, sizeof(item));
   }
+  if (!compact) {
+    auto* instances = reinterpret_cast<SpriteInstance*>(memory.cpu);
+    for (UINT i = 0; i < count; ++i) {
+      if (i + kAhead < count) _mm_prefetch(reinterpret_cast<const char*>(SpriteVertices(quads[i + kAhead])), _MM_HINT_T0);
+      auto& instance = instances[i];
+      std::memcpy(instance.vertices, SpriteVertices(quads[i]), sizeof(instance.vertices));
+      instance.textures[0] = slotOf(SpriteTexture(quads[i]));
+      instance.textures[1] = white;
+    }
+  }
+  const UINT stride = compact ? sizeof(BillboardInstance) : kSpriteStride;
+  ID3D12PipelineState* const pipeline = compact ? billboardPipeline : spritePipeline;
+  ID3D12PipelineState* const translucent = compact ? billboardTranslucent : spriteTranslucent;
   // The target may have changed state through a texture transition (the scene sampled by nothing here): bound again.
   BindTarget();
   if (pipeline != m_pipeline) {
