@@ -17,7 +17,9 @@
 // CWorld::actors for it (RemoveActor, inlined) before deleting it: a hundred monsters casting at once end some 20,000
 // effect particles within a few frames, each one a walk of the whole actor list. Only that list's members can be
 // found there, so the detour first asks a sorted copy of the list's pointers (rebuilt when the list changed) and
-// walks the list only for an actor, exactly as the original does.
+// walks the list only for an actor, exactly as the original does. While each object updates, the object four nodes
+// ahead (list node and the fields a particle's OnProcess reads first) is prefetched: in a spawn burst the list holds
+// tens of thousands of 64 KB particles, and each update otherwise starts on cache misses. The order is unchanged.
 //
 // Also hooks ServiceOptions::Get, the game's lookup of a /option switch (TT_MIN_EFFECT_ON_OFF, TT_LIGHTMAP_ON_OFF...)
 // in std::unordered_map<int, bool> g_serviceOptions.values: asked many times per actor and effect each frame. The
@@ -57,8 +59,11 @@
 #include "Contents/Movies/BinkMovies.h"
 #include "Contents/Camera/Camera.h"
 #include "Contents/Effects/Core/EffectLists.h"
+#include "Contents/Effects/Primitives/EffectPrim.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <iterator>
 #include <atomic>
 #include <intrin.h>
 #include <windows.h>
@@ -485,6 +490,27 @@ namespace {
     }
   }
 
+  // A spawn burst puts some 35,000 particles in CWorld::objects. Each CEffectPrim is 64 KB, so every update starts
+  // with cache and TLB misses on its list node and on the few state fields OnProcess reads first. The update order
+  // must stay the list's order (a particle reads its effect's position, updated by the effect's own OnProcess), so
+  // the batch is a lookahead: while one object updates, the ones a few nodes ahead are already being fetched.
+  constexpr int kObjectLookahead = 4;
+  constexpr std::size_t kPrimState = offsetof(CEffectPrim, state);
+  constexpr std::size_t kHotOffsets[] = {
+      0,                                                         // vptr, placement
+      kPrimState + offsetof(EffectPrimitiveState, master),
+      kPrimState + offsetof(EffectPrimitiveState, argb),         // argb .. fadeOutCnt: count, pattern, stateCnt, duration
+      kPrimState + offsetof(EffectPrimitiveState, maxAlpha),
+      kPrimState + offsetof(EffectPrimitiveState, alpha),        // alpha, alphaSpeed, longSpeed ...
+      kPrimState + offsetof(EffectPrimitiveState, slots),        // slots[0].life
+  };
+
+  // Prefetches never fault, so the offsets past a smaller object's end are harmless.
+  __forceinline void PrefetchObject(const CGameObject* object) {
+    const auto* base = reinterpret_cast<const char*>(object);
+    for (const std::size_t offset : kHotOffsets) _mm_prefetch(base + offset, _MM_HINT_T0);
+  }
+
   struct WorldProcessHook : CWorld {
     // CWorld::OnProcess, step for step; RemoveActor's walk is skipped for an object that is not in the list.
     void OnProcessDetour() {
@@ -507,6 +533,15 @@ namespace {
       const auto generation = OptimizeSwitch_Generation();
       auto objectEntry = this->objects.begin();
       while (objectEntry != this->objects.end()) {
+        // Walked from the current node before its OnProcess runs, so every node read is still in the list (an
+        // OnProcess may erase or delete other objects). Those nodes were prefetched on earlier steps.
+        auto ahead = objectEntry;
+        int steps = 0;
+        while (steps < kObjectLookahead && ++ahead != this->objects.end()) ++steps;
+        if (steps == kObjectLookahead) {
+          PrefetchObject(*ahead);
+          if (std::next(ahead) != this->objects.end()) _mm_prefetch(reinterpret_cast<const char*>(&*std::next(ahead)), _MM_HINT_T0);
+        }
         if (!(*objectEntry)->OnProcess()) {
           CGameObject* object = *objectEntry;
           if (IsListedActor(*this, object, generation)) {

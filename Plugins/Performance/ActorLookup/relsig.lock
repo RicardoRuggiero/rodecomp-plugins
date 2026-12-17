@@ -111,6 +111,7 @@
 @ ??$_Get_unwrapped@ABV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@std@@@std@@YA?A_TABV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@0@@Z 074ae1766f7197f8
 @ ??$_Get_unwrapped@ABV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@@std@@YA?A_TABV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@0@@Z 93e56a5b52f24625
 @ ??$_Get_unwrapped@ABV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@std@@@std@@YA?A_TABV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@0@@Z 0333a9b25eda7a65
+@ ??$_Get_unwrapped_n@V?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@H@std@@YA?A_T$$QAV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@0@H@Z 074ae1766f7197f8
 @ ??$_Get_unwrapped_n@V?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@H@std@@YA?A_T$$QAV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@0@H@Z 93e56a5b52f24625
 @ ??$_Getvals@_W@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@IAEX_WABV_Locinfo@1@@Z 3e07b547733271d6
 @ ??$_Getvals@_W@?$time_get@_WV?$istreambuf_iterator@_WU?$char_traits@_W@std@@@std@@@std@@IAEX_WABV_Locinfo@1@@Z 3e07b547733271d6
@@ -139,6 +140,7 @@
 @ ??$_Seek_wrapped@V?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@V?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@2@@std@@YAXAAV?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@0@$$QAV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@0@@Z 074ae1766f7197f8
 @ ??$_Seek_wrapped@V?$_List_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@std@@V?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@2@@std@@YAXAAV?$_List_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@0@$$QAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@0@@Z 074ae1766f7197f8
 @ ??$_Seek_wrapped@V?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@V?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@2@@std@@YAXAAV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@0@$$QAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@0@@Z 074ae1766f7197f8
+@ ??$_Seek_wrapped@V?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@V?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@2@@std@@YAXAAV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@0@$$QAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@0@@Z 074ae1766f7197f8
 @ ??$_Seek_wrapped@V?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@std@@AAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@2@@std@@YAXAAV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@0@AAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@0@@Z 074ae1766f7197f8
 @ ??$_Seek_wrapped@V?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@std@@AAPAPBVCGameObject@@@std@@YAXAAV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@0@AAPAPBVCGameObject@@@Z 074ae1766f7197f8
 @ ??$_Sort_heap_unchecked@PAPBVCGameObject@@U?$less@X@std@@@std@@YAXPAPBVCGameObject@@0U?$less@X@0@@Z 7e05ca72884a9524
@@ -175,6 +177,7 @@
 @ ??$addressof@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBH_N@std@@@std@@@std@@@std@@YAPAV?$_List_val@U?$_List_simple_types@U?$pair@$$CBH_N@std@@@std@@@0@AAV10@@Z 93e56a5b52f24625
 @ ??$addressof@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@std@@YAPAV?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@0@AAV10@@Z 93e56a5b52f24625
 @ ??$advance@PAPBVCGameObject@@H@std@@YAXAAPAPBVCGameObject@@H@Z ad71fb80c606c6c0
+@ ??$advance@V?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@H@std@@YAXAAV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@0@H@Z 92cc51eb228657ef
 @ ??$advance@V?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@H@std@@YAXAAV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@0@H@Z 0d42b02864d83f4c
 @ ??$assign@V?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@$0A@@?$vector@PBVCGameObject@@V?$allocator@PBVCGameObject@@@std@@@std@@QAEXV?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@1@0@Z 387a4d42b126803f
 @ ??$binary_search@V?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@std@@PBVCGameObject@@@std@@YA_NV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@0@0ABQBVCGameObject@@@Z a619e481c92631ba
@@ -222,6 +225,7 @@
 @ ??$forward@V?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@@std@@YA$$QAV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@0@AAV10@@Z 93e56a5b52f24625
 @ ??$forward@V?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@std@@@std@@YA$$QAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@0@AAV10@@Z 93e56a5b52f24625
 @ ??$forward@V?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@@std@@YA$$QAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@0@AAV10@@Z 93e56a5b52f24625
+@ ??$forward@V?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@@std@@YA$$QAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@0@AAV10@@Z 93e56a5b52f24625
 @ ??$forward@_N@std@@YA$$QA_NAA_N@Z 93e56a5b52f24625
 @ ??$iter_swap@PAPBVCGameObject@@PAPBV1@@std@@YAXPAPBVCGameObject@@0@Z 997aedaeab4194d3
 @ ??$lower_bound@PAPBVCGameObject@@PBV1@U?$less@X@std@@@std@@YAPAPBVCGameObject@@PAPBV1@QAPBV1@ABQBV1@U?$less@X@0@@Z 8db401ad3a96a77a
@@ -230,8 +234,11 @@
 @ ??$max@I@std@@YAABIABI0@Z 2142e41753cfc293
 @ ??$min@I@std@@YAABIABI0@Z 7f549c6b1d8a1903
 @ ??$move@AAPBVCGameObject@@@std@@YA$$QAPBVCGameObject@@AAPBV1@@Z 93e56a5b52f24625
+@ ??$move@AAV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@@std@@YA$$QAV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@0@AAV10@@Z 93e56a5b52f24625
 @ ??$move@AAV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@@std@@YA$$QAV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@0@AAV10@@Z 93e56a5b52f24625
+@ ??$move@AAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@@std@@YA$$QAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@0@AAV10@@Z 93e56a5b52f24625
 @ ??$next@PAPBVCGameObject@@@std@@YAPAPBVCGameObject@@PAPBV1@H@Z 579cd827a6a88244
+@ ??$next@V?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@@std@@YA?AV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@0@V10@H@Z e49e604b39183b1f
 @ ??$next@V?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@@std@@YA?AV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@0@V10@H@Z 9fbf102897d867fd
 @ ??$sort@V?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@std@@@std@@YAXV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@0@0@Z 36496c30cd8f19ee
 @ ??$sort@V?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@std@@U?$less@X@2@@std@@YAXV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@0@0U?$less@X@0@@Z 4a9a692655339b2f
@@ -260,6 +267,7 @@
 @ ??0?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBH_N@std@@@std@@@std@@U_Iterator_base0@2@@std@@QAE@PAU?$_List_node@U?$pair@$$CBH_N@std@@PAX@1@PBV?$_List_val@U?$_List_simple_types@U?$pair@$$CBH_N@std@@@std@@@1@@Z c0d23861e141edd4
 @ ??0?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@std@@QAE@PAU?$_List_node@IPAX@1@PBV?$_List_val@U?$_List_simple_types@I@std@@@1@@Z c0d23861e141edd4
 @ ??0?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@QAE@PAU?$_List_node@PAVCGameActor@@PAX@1@PBV?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@1@@Z c0d23861e141edd4
+@ ??0?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@QAE@PAU?$_List_node@PAVCGameObject@@PAX@1@PBV?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@1@@Z c0d23861e141edd4
 @ ??0?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@std@@QAE@PAU?$_List_node@PAVCSkill@@PAX@1@PBV?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@1@@Z c0d23861e141edd4
 @ ??0?$_String_val@U?$_Simple_types@D@std@@@std@@QAE@XZ 1f04288bc2f6f591
 @ ??0?$_Uhash_compare@IU?$hash@I@std@@U?$equal_to@I@2@@std@@QAE@XZ ef505ec2e91129c0
@@ -333,14 +341,18 @@
 @ ??E?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@QAEAAV01@XZ 7b1eca0080587260
 @ ??E?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@U_Iterator_base0@2@@std@@QAEAAV01@XZ 7b1eca0080587260
 @ ??E?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@QAEAAV01@XZ 7b1eca0080587260
+@ ??E?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@U_Iterator_base0@2@@std@@QAEAAV01@XZ 7b1eca0080587260
 @ ??E?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@U_Iterator_base0@2@@std@@QAEAAV01@XZ 7b1eca0080587260
 @ ??E?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@std@@QAEAAV01@XZ 7b1eca0080587260
 @ ??E?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@QAEAAV01@XZ 7b1eca0080587260
+@ ??E?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@QAEAAV01@XZ 7b1eca0080587260
 @ ??E?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@std@@QAEAAV01@XZ 7b1eca0080587260
 @ ??F?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@QAEAAV01@XZ c9d569bb078d736a
 @ ??F?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@QAEAAV01@XZ c9d569bb078d736a
 @ ??F?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCItem@@@std@@@std@@@std@@QAEAAV01@XZ c9d569bb078d736a
 @ ??F?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@std@@QAEAAV01@XZ c9d569bb078d736a
+@ ??F?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@U_Iterator_base0@2@@std@@QAEAAV01@XZ c9d569bb078d736a
+@ ??F?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@QAEAAV01@XZ c9d569bb078d736a
 @ ??R<lambda_1>@?1??assign@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAEAAV23@QBDI@Z@QBE@QADI0@Z 7527b0a8c6925fce
 @ ??R?$_Conditionally_enabled_hash@H$00@std@@QBEIABH@Z 05ebb6d742dca282
 @ ??R?$_Conditionally_enabled_hash@I$00@std@@QBEIABI@Z 05ebb6d742dca282
@@ -418,6 +430,7 @@
 @ ?_Release@_Fake_proxy_ptr_impl@std@@QAEXXZ a1e928dac7d269cb
 @ ?_Seek_to@?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@std@@QAEXV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@U_Iterator_base0@2@@2@@Z 318cf4ea943d8fea
 @ ?_Seek_to@?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@QAEXV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@2@@Z 318cf4ea943d8fea
+@ ?_Seek_to@?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@QAEXV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@U_Iterator_base0@2@@2@@Z 318cf4ea943d8fea
 @ ?_Seek_to@?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@std@@QAEXV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@U_Iterator_base0@2@@2@@Z 318cf4ea943d8fea
 @ ?_Seek_to@?$_Vector_const_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@std@@QAEXPBQBVCGameObject@@@Z 318cf4ea943d8fea
 @ ?_Throw_bad_array_new_length@std@@YAXXZ b502460e2902656f
@@ -437,6 +450,7 @@
 @ ?_Unwrapped@?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@QBE?AV?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@U_Iterator_base0@2@@2@XZ 787c5b0f5a5f8401
 @ ?_Unwrapped@?$_List_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@std@@QBE?AV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@I@std@@@std@@@2@XZ 787c5b0f5a5f8401
 @ ?_Unwrapped@?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@std@@QBE?AV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameActor@@@std@@@std@@@2@XZ 787c5b0f5a5f8401
+@ ?_Unwrapped@?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@std@@QBE?AV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCGameObject@@@std@@@std@@@2@XZ 787c5b0f5a5f8401
 @ ?_Unwrapped@?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@std@@QBE?AV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@2@XZ 787c5b0f5a5f8401
 @ ?_Unwrapped@?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBVCGameObject@@@std@@@std@@@std@@QBEPAPBVCGameObject@@XZ afd9af5832996bc9
 @ ?_Xlen_string@std@@YAXXZ d4f96b6931b0c976
@@ -520,7 +534,7 @@
 @ ?value@error_code@std@@QBEHXZ afd9af5832996bc9
 @ ?value@error_condition@std@@QBEHXZ afd9af5832996bc9
 @ ?what@exception@std@@UBEPBDXZ 38bb0eff8d2a3fc6
-@ _RoPlugin_Init a48c0e1320a0bf4c
+@ _RoPlugin_Init 0d5c03e7ca55ec05
 @ _ceilf 3f7ca043c092eda6
 @ _wmemcpy 5bcc5c06d718b520
 @ static:??$?0AAIUDropNodes@?A@@$0A@@?$pair@$$CBIUDropNodes@?A@@@std@@QAE@AAI$$QAUDropNodes@?A@@@Z df39b0a7bb87ac61
@@ -592,7 +606,7 @@
 @ static:??$fill@PAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@@std@@V12@@std@@YAXQAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@@0@0ABV10@@Z 28a799afabd1b12d
 @ static:??$fill@V?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@USlot@?A@@@std@@@std@@@std@@USlot@?A@@@std@@YAXV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@USlot@?A@@@std@@@std@@@0@0ABUSlot@?A@@@Z d048f4c885013956
 @ static:??$find@X@?$_Hash@V?$_Umap_traits@IUDropNodes@?A@@V?$_Uhash_compare@IU?$hash@I@std@@U?$equal_to@I@2@@std@@V?$allocator@U?$pair@$$CBIUDropNodes@?A@@@std@@@4@$0A@@std@@@std@@QAE?AV?$_List_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@@1@ABI@Z d6c0039b338f0a20
-@ static:??$find_if@V?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@std@@V<lambda_1>@?BL@??OnProcessDetour@WorldProcessHook@?A@@QAEXXZ@@std@@YA?AV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@0@V10@V10@V<lambda_1>@?BL@??OnProcessDetour@WorldProcessHook@?A@@QAEXXZ@@Z a05b81049f44797d
+@ static:??$find_if@V?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@std@@V<lambda_1>@?CB@??OnProcessDetour@WorldProcessHook@?A@@QAEXXZ@@std@@YA?AV?$_List_iterator@V?$_List_val@U?$_List_simple_types@PAVCSkill@@@std@@@std@@@0@V10@V10@V<lambda_1>@?CB@??OnProcessDetour@WorldProcessHook@?A@@QAEXXZ@@Z a05b81049f44797d
 @ static:??$forward@AAPAU?$_List_node@U?$pair@$$CBIUDropNodes@?A@@@std@@PAX@std@@@std@@YAAAPAU?$_List_node@U?$pair@$$CBIUDropNodes@?A@@@std@@PAX@0@AAPAU10@@Z 93e56a5b52f24625
 @ static:??$forward@ABQAU?$_List_node@U?$pair@$$CBIUDropNodes@?A@@@std@@PAX@std@@@std@@YAABQAU?$_List_node@U?$pair@$$CBIUDropNodes@?A@@@std@@PAX@0@ABQAU10@@Z 93e56a5b52f24625
 @ static:??$forward@ABV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@@std@@@std@@YAABV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@@0@ABV10@@Z 93e56a5b52f24625
@@ -603,7 +617,7 @@
 @ static:??$move@AAUSlot@?A@@@std@@YA$$QAUSlot@?A@@AAU12@@Z 93e56a5b52f24625
 @ static:??$to_address@USlot@?A@@@std@@YAPAUSlot@?A@@QAU12@@Z 93e56a5b52f24625
 @ static:??$uninitialized_fill@PAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@@std@@V12@@std@@YAXQAV?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@@0@0ABV10@@Z 19390b5d464be47d
-@ static:??0<lambda_1>@?BL@??OnProcessDetour@WorldProcessHook@?A@@QAEXXZ@QAE@ABI@Z 885aaa5cd55a6a4a
+@ static:??0<lambda_1>@?CB@??OnProcessDetour@WorldProcessHook@?A@@QAEXXZ@QAE@ABI@Z 885aaa5cd55a6a4a
 @ static:??0?$_Alloc_construct_ptr@V?$allocator@U?$_List_node@U?$pair@$$CBIUDropNodes@?A@@@std@@PAX@std@@@std@@@std@@QAE@AAV?$allocator@U?$_List_node@U?$pair@$$CBIUDropNodes@?A@@@std@@PAX@std@@@1@@Z 38e3e992b9c11bf4
 @ static:??0?$_Hash@V?$_Umap_traits@IUDropNodes@?A@@V?$_Uhash_compare@IU?$hash@I@std@@U?$equal_to@I@2@@std@@V?$allocator@U?$pair@$$CBIUDropNodes@?A@@@std@@@4@$0A@@std@@@std@@IAE@ABV?$_Uhash_compare@IU?$hash@I@std@@U?$equal_to@I@2@@1@ABV?$allocator@U?$pair@$$CBIUDropNodes@?A@@@std@@@1@@Z 5858063dcc672638
 @ static:??0?$_List_const_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@@std@@QAE@PAU?$_List_node@U?$pair@$$CBIUDropNodes@?A@@@std@@PAX@1@PBV?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@1@@Z c0d23861e141edd4
@@ -651,7 +665,7 @@
 @ static:??E?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@U_Iterator_base0@2@@std@@QAEAAV01@XZ 7b1eca0080587260
 @ static:??E?$_List_unchecked_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@@std@@QAEAAV01@XZ 7b1eca0080587260
 @ static:??F?$_List_unchecked_const_iterator@V?$_List_val@U?$_List_simple_types@U?$pair@$$CBIUDropNodes@?A@@@std@@@std@@@std@@U_Iterator_base0@2@@std@@QAEAAV01@XZ c9d569bb078d736a
-@ static:??R<lambda_1>@?BL@??OnProcessDetour@WorldProcessHook@?A@@QAEXXZ@QBE@PAVCSkill@@@Z 5f546682df741186
+@ static:??R<lambda_1>@?CB@??OnProcessDetour@WorldProcessHook@?A@@QAEXXZ@QBE@PAVCSkill@@@Z 5f546682df741186
 @ static:??__Eg_bound@?A@@YAXXZ ec61d4c9c9663221
 @ static:??__Eg_drops@?A@@YAXXZ ad56667049446047
 @ static:??__Fg_drops@?A@@YAXXZ 2d06fad4c97efed3
@@ -679,7 +693,8 @@
 @ static:?Lookup@?A@@YAPAVCGameActor@@ABVCWorld@@I@Z 9cd7b02447cdf047
 @ static:?MembersFresh@?A@@YA_NABVCWorld@@I@Z 59cb7bf9205bb0ad
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
-@ static:?OnProcessDetour@WorldProcessHook@?A@@QAEXXZ 74c588530ce5c486
+@ static:?OnProcessDetour@WorldProcessHook@?A@@QAEXXZ 2ee76ca1182b2aa1
+@ static:?PrefetchObject@?A@@YAXPBVCGameObject@@@Z f751e260b12a7b38
 @ static:?Rebuild@?A@@YAXABVCWorld@@W4Reason@1@@Z b79478a957c86775
 @ static:?Refresh@?A@@YAXABVCWorld@@@Z db64028faff24d01
 @ static:?RemoveGroundItemDetour@WorldHook@?A@@QAE_NI@Z e87ce68c887fbbd2
