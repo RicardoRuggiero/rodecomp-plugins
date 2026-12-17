@@ -152,7 +152,7 @@ public:
   void DrawSpriteRuns(const std::vector<DepthPrimitive>& entries, bool alphaRef, bool fixed = false);
   SpriteQuad m_sprites[512];
   // Render-thread scratch, consumed only by the two consecutive sorted alpha passes.
-  std::vector<SpriteQuad> m_sortedSprites;
+  std::vector<SpriteSource> m_sortedSprites;
   bool PrepareSortedSprites(const std::vector<DepthPrimitive>& entries);
   void DrawSortedSprites(std::vector<DepthPrimitive>& entries);
   void DrawOpaqueQueues();

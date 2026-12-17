@@ -47,6 +47,8 @@ void RendererDX12_RemovePublishCallback(RendererDX12PublishCallback callback, vo
   }
 }
 
+bool RendererDX12_HasPublishCallbacks() { return !g_publishCallbacks.empty(); }
+
 unsigned RendererDX12_DrawingSequence() {
   return g_device ? g_device->drawing.sequence : 0;
 }

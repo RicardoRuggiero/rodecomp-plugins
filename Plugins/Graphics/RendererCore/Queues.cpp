@@ -596,9 +596,10 @@ void PluginRenderer::DrawQueues(PluginFrameQueues& queues) {
   }
 }
 
-// The depth-writing and blended passes consume exactly the same ordered quads.
-// Resolve textures and gather vertices once. Mixed queues and callback filters
-// still take the general path, and no texture is looked up across frame boundaries.
+// The depth-writing and blended passes consume exactly the same ordered sprites.
+// Resolve textures once and point at each sprite's vertices where the frame keeps them; the backend copies them
+// straight into GPU memory. Mixed queues and callback filters still take the general path, and no texture is
+// looked up across frame boundaries.
 bool PluginRenderer::PrepareSortedSprites(const std::vector<DepthPrimitive>& entries) {
   auto* ext = device->extensions;
   if (!m_queues->batchSprites || entries.size() < 32 || (ext && ext->HasDrawCallbacks())) return false;
@@ -617,21 +618,26 @@ bool PluginRenderer::PrepareSortedSprites(const std::vector<DepthPrimitive>& ent
       resource = Texture(previous);
     }
     if (!resource) return false;
-    auto& quad = m_sortedSprites[i];
-    quad.texture = resource;
-    std::memcpy(quad.vertices, cmd.vertices, sizeof(quad.vertices));
+    static_assert(sizeof(SpriteQuad::Vertex) == sizeof(RenderVertex));
+    m_sortedSprites[i] = {reinterpret_cast<const SpriteQuad::Vertex*>(cmd.vertices), resource};
   }
   return true;
 }
 
+// The fallback when the backend's paired draw is not available: full quads, gathered per batch.
 void PluginRenderer::DrawSortedSprites(std::vector<DepthPrimitive>& entries) {
   if (m_sortedSprites.empty()) return DrawDepthQueue(false, entries);
   for (std::size_t first = 0; first < entries.size();) {
     const auto n = static_cast<UINT>(std::min(entries.size() - first, std::size(m_sprites)));
-    if (device->DrawSprites(m_sortedSprites.data() + first, n)) {
+    for (UINT k = 0; k < n; ++k) {
+      const SpriteSource& source = m_sortedSprites[first + k];
+      std::memcpy(m_sprites[k].vertices, source.vertices, sizeof(m_sprites[k].vertices));
+      m_sprites[k].texture = source.texture;
+    }
+    if (device->DrawSprites(m_sprites, n)) {
       ++g_stages.spriteBatches;
       g_stages.sprites += n;
-      device->state.SetTexture(0, m_sortedSprites[first + n - 1].texture);
+      device->state.SetTexture(0, m_sprites[n - 1].texture);
     } else {
       for (std::size_t i = first; i < first + n; ++i) {
         device->state.SetTexture(0, m_sortedSprites[i].texture);

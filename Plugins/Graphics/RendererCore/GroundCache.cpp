@@ -196,7 +196,34 @@ namespace {
         return;
       }
 
-      const NodeKey key = {this, {rectangle[0], rectangle[1], rectangle[2], rectangle[3]}};
+      // Inclusive leaf bounds share edges. Cache exactly the rectangle of unvisited cells;
+      // a selected quad or an irregular overlap still needs the game's cell-by-cell path.
+      const unsigned frame = g_renderer->frame;
+      int left = rectangle[2], top = rectangle[3], right = rectangle[0], bottom = rectangle[1];
+      unsigned remaining = 0;
+      for (int row = rectangle[1]; row <= rectangle[3]; ++row) {
+        const auto start = static_cast<unsigned>(row) * this->width;
+        for (int column = rectangle[0]; column <= rectangle[2]; ++column) {
+          const auto& cell = this->cells[start + column];
+          if (cell.frame == frame) continue;
+          if ((cell.top && cell.top->selected) || (cell.side1 && cell.side1->selected) ||
+              (cell.side2 && cell.side2->selected)) {
+            (this->*g_drawLit)(matrix, rectangle, clip);
+            return;
+          }
+          left = std::min(left, column);
+          right = std::max(right, column);
+          top = std::min(top, row);
+          bottom = row;
+          ++remaining;
+        }
+      }
+      if (!remaining) return;
+      if (remaining != unsigned(right - left + 1) * unsigned(bottom - top + 1)) {
+        (this->*g_drawLit)(matrix, rectangle, clip);
+        return;
+      }
+      const NodeKey key = {this, {left, top, right, bottom}};
       ColorState state;
       std::memcpy(state.scale, static_cast<float*>(g_weatherEffect.lightColor), sizeof(state.scale));
       auto [it, inserted] = g_nodes.try_emplace(key);
@@ -210,23 +237,10 @@ namespace {
         return;
       }
 
-      // Cells another node already drew this frame keep the game's per-cell deduplication.
-      const unsigned frame = g_renderer->frame;
-      for (int row = rectangle[1]; row <= rectangle[3]; ++row) {
-        for (int column = rectangle[0]; column <= rectangle[2]; ++column) {
-          const auto& cell = this->cells[static_cast<unsigned>(column) + static_cast<unsigned>(row) * static_cast<unsigned>(this->width)];
-          if (cell.frame == frame || (cell.top && cell.top->selected) || (cell.side1 && cell.side1->selected) ||
-              (cell.side2 && cell.side2->selected)) {
-            (this->*g_drawLit)(matrix, rectangle, clip);
-            return;
-          }
-        }
-      }
-
-      if (!node.built) ::Build(node, *this, rectangle);
-      for (int row = rectangle[1]; row <= rectangle[3]; ++row) {
+      if (!node.built) ::Build(node, *this, key.rectangle);
+      for (int row = top; row <= bottom; ++row) {
         const auto start = static_cast<unsigned>(row) * this->width;
-        for (int column = rectangle[0]; column <= rectangle[2]; ++column) this->cells[start + column].frame = frame;
+        for (int column = left; column <= right; ++column) this->cells[start + column].frame = frame;
       }
       if (!node.wet.empty()) {
         float ambient[3];

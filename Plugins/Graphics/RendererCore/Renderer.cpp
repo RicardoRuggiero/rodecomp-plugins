@@ -626,8 +626,13 @@ bool PluginRenderer::Draw() {
   this->Snapshot(q);
   this->ClearFrame();
   // Publishers keep two copies picked by index parity: the frame two back used the copy this publish overwrites, so
-  // it must be drawn first.
-  if (q.sequence >= 2) {
+  // it must be drawn first. Without publishers nothing is overwritten: the slot reused here belongs to the frame
+  // three back, whose packet SubmitPacket already saw finish (at most two are in flight), so the game only waits there.
+  static const auto hasPublishers = [] {
+    const HMODULE dx12 = GetModuleHandleA("RendererDX12.dll");
+    return dx12 ? reinterpret_cast<bool (*)()>(GetProcAddress(dx12, "RendererDX12_HasPublishCallbacks")) : nullptr;
+  }();
+  if (q.sequence >= 2 && (!hasPublishers || hasPublishers())) {
     FenceWaitTimer wait;
     ext->WaitDrawn(q.sequence - 1);
   }

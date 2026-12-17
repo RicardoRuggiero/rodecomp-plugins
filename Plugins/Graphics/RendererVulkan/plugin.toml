@@ -1,11 +1,11 @@
 name = "RendererVulkan"
 category = "Graphics"
-version = "2.1.1"
+version = "3.0.0"
 description = "Adds Vulkan to Settings > Graphics > Graphics API. If Vulkan cannot start, the game uses DirectX 9."
 libs = ["dxgi.lib", "user32.lib"]
 
 [dependencies]
-RendererCore = "^2.3.0"
+RendererCore = "^3.0.0"
 
 [settings.PresentationRate]
 type = "int"

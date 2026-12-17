@@ -219,11 +219,11 @@ void RendererCore_SetAlphaSprites(AlphaSprites draw) {
   alphaSprites = draw;
 }
 
-bool RenderDevice::DrawAlphaSprites(const SpriteQuad* quads, UINT count) {
+bool RenderDevice::DrawAlphaSprites(const SpriteSource* sprites, UINT count) {
   if (!extensions || !alphaSprites || m_lost || Target() || state.textureStage[1][D3DTSS_COLOROP] != D3DTOP_DISABLE)
     return false;
   const auto& derived = Pipeline(false);
-  if (!alphaSprites(fast, quads, count, derived.key, derived.constants)) return false;
+  if (!alphaSprites(fast, sprites, count, derived.key, derived.constants)) return false;
   CountDraw(count * 4, count * 2);
   CountDraw(count * 4, count * 2);
   return true;

@@ -5,7 +5,7 @@
 
 struct RenderCommand;
 // Optional for the extended (DX12) driver. False leaves both passes to the queue fallback.
-using AlphaSprites = bool (*)(FastDraw*, const SpriteQuad*, UINT, std::uint32_t, const DrawConstants&);
+using AlphaSprites = bool (*)(FastDraw*, const SpriteSource*, UINT, std::uint32_t, const DrawConstants&);
 extern "C" RENDERERCORE_API void RendererCore_SetAlphaSprites(AlphaSprites draw);
 inline constexpr UINT MaxTextureDimension = 16384;
 
@@ -146,7 +146,7 @@ public:
   bool fastEnabled = false;
   void DrawWorld(const WorldDraw& draw, GpuResource* texture, GpuResource* lightmap);
   bool DrawSprites(const SpriteQuad* quads, UINT count);
-  bool DrawAlphaSprites(const SpriteQuad* quads, UINT count);
+  bool DrawAlphaSprites(const SpriteSource* sprites, UINT count);
   DeviceStateDX12 state;
   HWND window = nullptr;
   UINT width = 0, height = 0;

@@ -40,6 +40,9 @@ extern "C" RENDERERDX12_API bool RendererDX12_AddFilteredDrawCallback(RendererDX
 extern "C" RENDERERDX12_API void RendererDX12_RemoveDrawCallback(RendererDX12DrawCallback callback, void* user);
 extern "C" RENDERERDX12_API bool RendererDX12_SetWorldFilter(RendererDX12DrawCallback callback, void* user, RendererDX12WorldFilter filter);
 extern "C" RENDERERDX12_API bool RendererDX12_CanCacheWorld(bool ground, CTexture* const* textures, unsigned count);
+// (4.3.0) Whether any plugin subscribed to frame publishing. Subscribers keep two copies of published state picked by
+// the sequence's parity, so a renderer may hand over a third frame only while there are none.
+extern "C" RENDERERDX12_API bool RendererDX12_HasPublishCallbacks();
 extern "C" RENDERERDX12_API bool RendererDX12_AddStageCallback(RendererDX12StageCallback callback, void* user);
 extern "C" RENDERERDX12_API void RendererDX12_RemoveStageCallback(RendererDX12StageCallback callback, void* user);
 extern "C" RENDERERDX12_API bool RendererDX12_TextureSrv(const void* texture, D3D12_CPU_DESCRIPTOR_HANDLE* srv);

@@ -450,8 +450,13 @@ void CSMain(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
   struct BillboardInstance { SpriteQuad::Vertex top, bottom; UINT texture, white; };
   static_assert(sizeof(BillboardInstance) == 72);
 
-  bool Billboard(const SpriteQuad& quad) {
-    const auto& v = quad.vertices;
+  // A sprite's four vertices and texture, from a gathered quad or read in place from the frame.
+  const SpriteQuad::Vertex* SpriteVertices(const SpriteQuad& quad) { return quad.vertices; }
+  const SpriteQuad::Vertex* SpriteVertices(const SpriteSource& source) { return source.vertices; }
+  GpuResource* SpriteTexture(const SpriteQuad& quad) { return quad.texture; }
+  GpuResource* SpriteTexture(const SpriteSource& source) { return source.texture; }
+
+  bool Billboard(const SpriteQuad::Vertex* v) {
     const auto row = [](const auto& a, const auto& b) {
       return a.y == b.y && a.z == b.z && a.rhw == b.rhw && a.diffuse == b.diffuse && a.specular == b.specular && a.v == b.v;
     };
@@ -3853,11 +3858,12 @@ bool DeviceDX12::Sprites(const SpriteQuad* quads, UINT count, std::uint32_t key,
   return SubmitSprites(quads, count, key, constants, false);
 }
 
-bool DeviceDX12::SubmitSprites(const SpriteQuad* quads, UINT count, std::uint32_t key, const DrawConstants& constants,
+template <class Sprite>
+bool DeviceDX12::SubmitSprites(const Sprite* quads, UINT count, std::uint32_t key, const DrawConstants& constants,
                                bool paired) {
   const std::lock_guard<RenderLock> lock(m_lock);
   if (!m_fastReady || m_lost || !quads || count == 0 || m_target) return false;
-  const bool compact = std::all_of(quads, quads + count, Billboard);
+  const bool compact = std::all_of(quads, quads + count, [](const Sprite& s) { return Billboard(SpriteVertices(s)); });
   const UINT stride = compact ? sizeof(BillboardInstance) : kSpriteStride;
   const auto kind = compact ? PsoCacheDX12::Kind::Billboard : PsoCacheDX12::Kind::Sprite;
   ID3D12PipelineState* pipeline = FastPipeline(key, kind);
@@ -3874,17 +3880,17 @@ bool DeviceDX12::SubmitSprites(const SpriteQuad* quads, UINT count, std::uint32_
   const UINT white = FrameSlot(m_white);
   auto* instances = reinterpret_cast<SpriteInstance*>(memory.cpu);
   for (UINT i = 0; i < count; ++i) {
-    const SpriteQuad& quad = quads[i];
-    auto* texture = static_cast<DX12Texture*>(quad.texture);
+    const SpriteQuad::Vertex* const vertices = SpriteVertices(quads[i]);
+    auto* texture = static_cast<DX12Texture*>(SpriteTexture(quads[i]));
     if (!texture || !texture->resource) texture = &m_white;
     Transition(*texture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     if (compact) {
-      const BillboardInstance item{quad.vertices[0], quad.vertices[3], texture == &m_white ? white : FrameSlot(*texture), white};
+      const BillboardInstance item{vertices[0], vertices[3], texture == &m_white ? white : FrameSlot(*texture), white};
       std::memcpy(reinterpret_cast<BillboardInstance*>(memory.cpu) + i, &item, sizeof(item));
       continue;
     }
     auto& instance = instances[i];
-    std::memcpy(instance.vertices, quad.vertices, sizeof(quad.vertices));
+    std::memcpy(instance.vertices, vertices, sizeof(instance.vertices));
     instance.textures[0] = texture == &m_white ? white : FrameSlot(*texture);
     instance.textures[1] = white;
   }
@@ -3920,3 +3926,5 @@ bool DeviceDX12::SubmitSprites(const SpriteQuad* quads, UINT count, std::uint32_
   }
   return true;
 }
+template bool DeviceDX12::SubmitSprites(const SpriteQuad*, UINT, std::uint32_t, const DrawConstants&, bool);
+template bool DeviceDX12::SubmitSprites(const SpriteSource*, UINT, std::uint32_t, const DrawConstants&, bool);
