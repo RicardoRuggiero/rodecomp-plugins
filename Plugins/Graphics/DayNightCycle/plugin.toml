@@ -1,7 +1,7 @@
 name = "DayNightCycle"
 category = "Graphics"
-version = "2.0.0"
-description = "Moves the sun across outdoor maps, changing the light, shadows and water from dawn to night. Choose Real time or Fast cycle to start."
+version = "2.2.1"
+description = "Moves the sun across outdoor maps, changing the light, shadows and water from dawn to night. Choose Real time, Fast cycle or Fixed time to start."
 
 [dependencies]
 GraphicsCore = "^1.0.0"
@@ -10,13 +10,45 @@ GraphicsCore = "^1.0.0"
 type = "enum"
 label = "Time of day"
 description = "Days and nights on outdoor maps: the sun moves, the light and the colours follow it from dawn to night, shadows and water follow the sun, and lamps and lit windows keep their glow in the dark. Every player sees the same hour, taken from each computer's own clock in universal time, so no server is needed; set it the same for everyone who plays together. Indoor maps keep their own light."
-values = ["Off", "RealTime", "Cycle"]
+values = ["Off", "RealTime", "Cycle", "Fixed"]
 default = "Off"
 
 [settings.TimeOfDay.choices]
 Off = { label = "Off", description = "Each map keeps its own light, as in the game." }
 RealTime = { label = "Real time", description = "The real hour in the chosen time zone; nights are longer in winter and shorter in summer." }
 Cycle = { label = "Fast cycle", description = "A full day lasts a set number of real minutes." }
+Fixed = { label = "Fixed time", description = "The sun stays at one hour of the day." }
+
+[settings.FixedTime]
+type = "int"
+label = "Fixed time (minutes after midnight)"
+description = "The hour the sun stays at, in minutes after midnight: 720 is noon, 1140 is 19:00."
+default = 720
+min = 0
+max = 1439
+when = { TimeOfDay = "Fixed" }
+
+[settings.ManualSun]
+type = "bool"
+label = "Set the light direction"
+description = "The light comes from the direction below instead of the sun's place in the sky; the hour still sets the colours."
+default = false
+
+[settings.SunAzimuth]
+type = "int"
+label = "Light direction (degrees)"
+description = "Where the light comes from, turning from the map's south: 0 to 359."
+default = 0
+min = 0
+max = 359
+
+[settings.SunElevation]
+type = "int"
+label = "Light height (degrees)"
+description = "How high above the horizon the light is: 1 is grazing, 89 is straight overhead."
+default = 30
+min = 1
+max = 89
 
 [settings.DayMinutes]
 type = "int"

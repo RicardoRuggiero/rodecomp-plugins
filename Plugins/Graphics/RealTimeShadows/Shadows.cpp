@@ -26,9 +26,11 @@
 //   for GroundLightmapSet::Build; its first 64 bytes are the shadow mask (255 lit, 0 shadowed), which is cleared. The
 //   tile's coloured lighting is untouched. Decided per map load: a map loaded without these shadows keeps its own.
 #include "Shadows.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include "ModelTriangles.h"
 #include "ShadowEffect.h"
+#include "../SmoothTerrain/SmoothTerrainApi.h"
 
 #include "RenderLayerApi.h"
 #include "OptimizeSwitchApi.h"
@@ -90,6 +92,7 @@ namespace enhanced {
       bool unavailable = false;  // the fallback decision is the same for every actor this frame
       const GroundGeometry* ground = nullptr;  // the map the fixed casters were built for
       bool terrainBuilt = false;
+      bool smoothTerrain = false;
       int built = 0;                           // world.models[0, built) are in them
       bool full = false;
       std::vector<ShadowBatch> batches;        // every model's, in model order
@@ -181,7 +184,12 @@ namespace enhanced {
           for (int r = row; r < rowEnd; ++r) {
             for (int c = column; c < columnEnd; ++c) {
               const GroundCell& cell = ground.cells[static_cast<std::size_t>(r) * ground.width + c];
-              add(cell.top, false);
+              if (const auto* patch = TerrainFor(cell.top)) {
+                s.smoothTerrain = true;
+                for (const auto& part : *patch) add(&part, false);
+              } else {
+                add(cell.top, false);
+              }
               add(cell.side1, true);
               add(cell.side2, true);
             }
@@ -207,6 +215,7 @@ namespace enhanced {
       s.built = 0;
       s.full = false;
       s.terrainBuilt = false;
+      s.smoothTerrain = false;
       s.batches.clear();
       s.models.clear();
       s.fixed.reset();
@@ -228,6 +237,15 @@ namespace enhanced {
       const GroundCell& cell = ground.cells[static_cast<std::size_t>(row) * ground.width + column];
       if (!cell.top) return fallback;
       const float u = fx - static_cast<float>(column), v = fz - static_cast<float>(row);
+      if (const auto* patch = TerrainFor(cell.top)) {
+        const int n = patch->divisions;
+        const int right = static_cast<int>(u * n), back = static_cast<int>(v * n);
+        const auto& p = patch->parts[n * back + right].vertices;
+        const float a = u * n - right, b = v * n - back;
+        const float y1 = p[1].position[1], y2 = p[2].position[1];
+        if (a + b <= 1) return (1 - a - b) * p[0].position[1] + a * y1 + b * y2;
+        return (a + b - 1) * p[3].position[1] + (1 - b) * y1 + (1 - a) * y2;
+      }
       const float front = cell.heights[0] + (cell.heights[1] - cell.heights[0]) * u, back = cell.heights[2] + (cell.heights[3] - cell.heights[2]) * u;
       return front + (back - front) * v;
     }
@@ -435,6 +453,10 @@ namespace enhanced {
       out.fixedBatches = s.fixedBatches;
     }
 
+    bool NeedsShadows(unsigned published, unsigned stage) {
+      return stage == RenderLayerStage_Opaque ? g_published[published & 1].inputs.ready : g_drawnIndex == published;
+    }
+
     void Stage(const RenderLayerFrame& frame, RenderLayerStage stage, void*) {
       const PublishedFrame& published = g_published[frame.publishedIndex & 1];
       const FrameInputs& inputs = published.inputs;
@@ -492,6 +514,84 @@ namespace enhanced {
     g_building.frame.cards.push_back(card);
   }
 
+  namespace {
+    // The light is parallel: a visible point is shaded only by what lies on its own ray to the sun, so the depth map
+    // needs to hold the visible receivers' footprint across the light and nothing more. The screen's corners are
+    // traced onto the ground near the camera target (from a little below it to roofs above it), and the square map is
+    // centred on those points' bounds across the light and sized to their widest half (plus the widest penumbra). In
+    // steps of 1/8: the map's texel grid changes only when a step is crossed.
+    void FitDepthMap(ShadowView& out, const RendererViewport& viewport, const vector3d& target) {
+      // view = B p + t (ShadowEffect.h); a world point from a view one is p = B^-1 (view - t).
+      const float* m = out.view;
+      const double b[3][3] = {{m[0], m[3], m[6]}, {m[1], m[4], m[7]}, {m[2], m[5], m[8]}};
+      const double det = b[0][0] * (b[1][1] * b[2][2] - b[1][2] * b[2][1]) - b[0][1] * (b[1][0] * b[2][2] - b[1][2] * b[2][0]) +
+                         b[0][2] * (b[1][0] * b[2][1] - b[1][1] * b[2][0]);
+      const float* l = out.towardsLight;
+      // Light axes as ShadowEffect's Build: right and up across the rays (any orthonormal pair gives the same square
+      // up to rotation; a bound in these axes matches the map's).
+      const float fx = -l[0], fy = -l[1], fz = -l[2];
+      const bool vertical = std::fabs(fy) >= 0.99f;
+      const float hx = vertical ? 1.0f : 0.0f, hy = vertical ? 0.0f : 1.0f;
+      float rx = hy * fz, ry = -hx * fz, rz = hx * fy - hy * fx;
+      const float rl = std::sqrt(rx * rx + ry * ry + rz * rz);
+      const float scale = out.numerator * viewport.scaleX, scaleY = out.numerator * viewport.scaleY;
+      if (std::fabs(det) < 1e-12 || !(rl > 1e-6f) || std::fabs(scale) < 1e-6f || std::fabs(scaleY) < 1e-6f) {
+        out.focus[0] = target.x, out.focus[1] = target.y, out.focus[2] = target.z;
+        out.radius = 1600.0f;
+        return;
+      }
+      rx /= rl, ry /= rl, rz /= rl;
+      const float ux = fy * rz - fz * ry, uy = fz * rx - fx * rz, uz = fx * ry - fy * rx;
+      double inverse[3][3];
+      for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+          const int r0 = (j + 1) % 3, r1 = (j + 2) % 3, c0 = (i + 1) % 3, c1 = (i + 2) % 3;
+          inverse[i][j] = (b[r0][c0] * b[r1][c1] - b[r0][c1] * b[r1][c0]) / det;
+        }
+      }
+      auto toWorld = [&](const double v[3], double p[3]) {
+        for (int i = 0; i < 3; ++i) p[i] = inverse[i][0] * v[0] + inverse[i][1] * v[1] + inverse[i][2] * v[2];
+      };
+      const double origin[3] = {-m[9], -m[10], -m[11]};
+      double eye[3];
+      toWorld(origin, eye);
+      // y grows downwards: roofs up to 80 units above the target, dips down to 20 below.
+      const float planes[2] = {target.y - 80.0f, target.y + 20.0f};
+      const float corners[4][2] = {{0.0f, 0.0f},
+                                   {static_cast<float>(viewport.width), 0.0f},
+                                   {0.0f, static_cast<float>(viewport.height)},
+                                   {static_cast<float>(viewport.width), static_cast<float>(viewport.height)}};
+      float minU = 1e30f, maxU = -1e30f, minV = 1e30f, maxV = -1e30f;
+      for (const auto& corner : corners) {
+        const double v[3] = {(corner[0] - viewport.centerX) / scale, (corner[1] - viewport.centerY) / scaleY, 1.0};
+        double direction[3];
+        toWorld(v, direction);
+        for (const float plane : planes) {
+          // A ray that runs level or away from the plane (towards the horizon) is cut off 2000 units out.
+          double t = 2000.0 / std::sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+          if (std::fabs(direction[1]) > 1e-9) {
+            const double hit = (plane - eye[1]) / direction[1];
+            if (hit > 0.0) t = std::min(t, hit);
+          }
+          const float p[3] = {static_cast<float>(eye[0] + t * direction[0]), static_cast<float>(eye[1] + t * direction[1]),
+                              static_cast<float>(eye[2] + t * direction[2])};
+          const float u = p[0] * rx + p[1] * ry + p[2] * rz, w = p[0] * ux + p[1] * uy + p[2] * uz;
+          minU = std::min(minU, u), maxU = std::max(maxU, u);
+          minV = std::min(minV, w), maxV = std::max(maxV, w);
+        }
+      }
+      // The centre across the light, on the plane through the target along it.
+      const float cu = 0.5f * (minU + maxU), cv = 0.5f * (minV + maxV);
+      const float tu = target.x * rx + target.y * ry + target.z * rz, tv = target.x * ux + target.y * uy + target.z * uz;
+      out.focus[0] = target.x + (cu - tu) * rx + (cv - tv) * ux;
+      out.focus[1] = target.y + (cu - tu) * ry + (cv - tv) * uy;
+      out.focus[2] = target.z + (cu - tu) * rz + (cv - tv) * uz;
+      const float wanted = std::clamp(0.5f * std::max(maxU - minU, maxV - minV) + 6.0f, 100.0f, 1600.0f);
+      constexpr float kStep = 1.125f;
+      out.radius = 100.0f * std::pow(kStep, std::ceil(std::log(wanted / 100.0f) / std::log(kStep)));
+    }
+  }
+
   void FinishShadowFrame(const CView& view, const float towards[3], float strength) {
     Building& s = g_building;
     if (!s.gathering) return;
@@ -529,6 +629,10 @@ namespace enhanced {
     }
 
     ShadowView& out = s.frame.view;
+    // Panel edits fade in over about half a second instead of jumping.
+    static gamecontrol::Eased opacity, softness, radius;
+    const ULONGLONG now = GetTickCount64();
+    out.normalRadius = s.smoothTerrain ? ground.cellSize * radius.Step(g_radius, now, 0.18f) : 0.0f;
     std::copy_n(view.frame.view.values, 12, out.view);
     const RendererViewport& viewport = g_renderer->viewport;
     out.scaleX = viewport.scaleX;
@@ -543,22 +647,15 @@ namespace enhanced {
     // them under the moving sun, and a level map light is given a sun 20 degrees up.
     std::copy_n(towards, 3, out.towardsLight);
     const vector3d& target = view.camera.target;
-    out.focus[0] = target.x, out.focus[1] = target.y, out.focus[2] = target.z;
-    // The depth map covers the ground in view and no more, so its texels stay small on screen: half the view's
-    // width at the target, or its height laid on the ground (the camera looks down at an angle, so that is longer),
-    // with room for what stands just outside and casts into view. In steps: the map's texel grid changes only when
-    // a step is crossed.
-    const float halfWidth = viewport.width * 0.5f / std::fabs(viewport.scaleX * out.numerator);
-    const float halfHeight = viewport.height * 0.5f / std::fabs(viewport.scaleY * out.numerator);
-    const float wanted = std::clamp(view.camera.distance * std::max(halfWidth, 2.0f * halfHeight) * 1.8f, 200.0f, 1600.0f);
-    out.radius = 200.0f * std::pow(1.25f, std::ceil(std::log(wanted / 200.0f) / std::log(1.25f)));
-    out.opacity = g_opacity * strength;
-    out.softness = g_softness;
+    FitDepthMap(out, viewport, target);
+    // The setting's 75% default draws what 50% used to: darkness scales by 2/3.
+    out.opacity = opacity.Step(g_opacity * (2.0f / 3.0f), now, 0.18f) * strength;
+    out.softness = softness.Step(g_softness, now, 0.18f);
 
-    if (!s.fixedBatches || s.selectedGeometry != s.fixed->revision || s.batchesTarget[0] != target.x || s.batchesTarget[1] != target.z ||
+    if (!s.fixedBatches || s.selectedGeometry != s.fixed->revision || s.batchesTarget[0] != out.focus[0] || s.batchesTarget[1] != out.focus[2] ||
         s.batchesRadius != out.radius) {
       s.selectedGeometry = s.fixed->revision;
-      s.batchesTarget[0] = target.x, s.batchesTarget[1] = target.z;
+      s.batchesTarget[0] = out.focus[0], s.batchesTarget[1] = out.focus[2];
       s.batchesRadius = out.radius;
       auto& fixed = *std::find_if(std::begin(g_fixedBatchBuffers), std::end(g_fixedBatchBuffers), [](const auto& buffer) {
         return &buffer != g_published[0].fixedBatches && &buffer != g_published[1].fixedBatches;
@@ -567,7 +664,7 @@ namespace enhanced {
       // A model up to one radius outside the area still reaches into it with its shadow.
       fixed.clear();
       for (const ModelRange& model : s.models) {
-        const float dx = model.x - target.x, dz = model.z - target.z, reach = 2.0f * out.radius + model.radius;
+        const float dx = model.x - out.focus[0], dz = model.z - out.focus[2], reach = 2.0f * out.radius + model.radius;
         if (dx * dx + dz * dz > reach * reach) continue;
         fixed.insert(fixed.end(), s.batches.begin() + model.first, s.batches.begin() + model.first + model.count);
       }
@@ -600,6 +697,7 @@ namespace enhanced {
 
   bool InstallShadows(const RoHostApi* host) {
     PrepareShadowEffect();
+    RenderLayer_SetStageDemand(&Stage, &NeedsShadows);
     return ro::Hook(host, &CGndRes::Lightmap, &GroundResourceHook::LightmapDetour, g_lightmap, kName) &&
            ro::Hook(host, &CRenderObject::DrawQuad, &RenderObjectHook::DrawQuadDetour, g_drawQuad, kName) &&
            ro::Hook(host, &CRenderObject::DrawShadow, &RenderObjectHook::DrawShadowDetour, g_objectShadow, kName) &&

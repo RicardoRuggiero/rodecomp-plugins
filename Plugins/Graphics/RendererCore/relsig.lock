@@ -67,7 +67,7 @@
 ?Width@CTexture@@UAEIXZ 14f7f5722e261c4a
 ?Write@CFile@@QAE_NPBXI@Z 87fefc0dddbbcd29
 ?WriteOptionInteger@CSession@@QAEXAAVCFile@@PBDH@Z f4467a057e133eba
-# source 04f6da2310f03bc7
+# source 3f30648e3bd62b3a
 @ ??$?0$$CB_K_K$0A@@?$pair@$$CB_K_K@std@@QAE@AB_K0@Z 78c647f10f2cb93b
 @ ??$?0$$V@?$_Compressed_pair@U?$default_delete@UPluginFrameQueues@@@std@@PAUPluginFrameQueues@@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 6c36e2d8d3aa11d5
 @ ??$?0$$V@?$_Compressed_pair@U?$default_delete@VPluginTexture@@@std@@PAVPluginTexture@@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 6c36e2d8d3aa11d5
@@ -1999,6 +1999,7 @@
 @ ??R<lambda_1>@?1???$Add@ULightmappedCommand@@@?$Batch@ULightmappedVertex@@@QueueBatch@@QAEXABULightmappedCommand@@@Z@QBE@I@Z f160664ae7646a35
 @ ??R<lambda_1>@?1???$Add@ULightmappedPrimitive@@@?$Batch@ULightmappedVertex@@@QueueBatch@@QAEXABULightmappedPrimitive@@@Z@QBE@I@Z f160664ae7646a35
 @ ??R<lambda_1>@?1???$Add@URenderCommand@@@?$Batch@URenderVertex@@@QueueBatch@@QAEXABURenderCommand@@@Z@QBE@I@Z f160664ae7646a35
+@ ??R<lambda_1>@?1??TerrainFor@@YAPBUTerrainPatch@@PBUGroundQuad@@@Z@QBEP6APBU2@0@ZXZ be9bf31d01418427
 @ ??R<lambda_1>@?1??assign@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAEAAV23@QBDI@Z@QBE@QADI0@Z 7527b0a8c6925fce
 @ ??R?$_Conditionally_enabled_hash@PBVC3dNode@@$00@std@@QBEIABQBVC3dNode@@@Z 05ebb6d742dca282
 @ ??R?$_Conditionally_enabled_hash@_K$00@std@@QBEIAB_K@Z a113d0cebf6038d4
@@ -2188,6 +2189,7 @@
 @ ?StatsNow@@YA_JXZ 20ce80dfa4fc3290
 @ ?StoreWorldVertices@@YA_K$$QAV?$vector@UWorldVertex@@V?$allocator@UWorldVertex@@@std@@@std@@AAPBUWorldVertex@@@Z 0db46050846374a8
 @ ?Stretch@PluginSurface@@UAEXHHHH@Z 36b667069031d3b8
+@ ?TerrainFor@@YAPBUTerrainPatch@@PBUGroundQuad@@@Z 0ea3043b464ae190
 @ ?TestDevice@PluginRenderSystem@@UAEJXZ 9b8673bbe6a27357
 @ ?Texture@PluginRenderer@@QAEPAUGpuResource@@PBVCTexture@@@Z aecbbe1a4ebef111
 @ ?TextureCreated@@YAXII@Z 0a3e42b91a92aa0b
@@ -2961,6 +2963,7 @@
 @ ?begin@?$vector@U?$pair@PBURenderVertex@@PBU1@@std@@V?$allocator@U?$pair@PBURenderVertex@@PBU1@@std@@@2@@std@@QAE?AV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@U?$pair@PBURenderVertex@@PBU1@@std@@@std@@@std@@@2@XZ 787c5b0f5a5f8401
 @ ?begin@?$vector@UDepthPrimitive@@V?$allocator@UDepthPrimitive@@@std@@@std@@QAE?AV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@UDepthPrimitive@@@std@@@std@@@2@XZ 787c5b0f5a5f8401
 @ ?begin@?$vector@V?$shared_ptr@$$BY0A@URenderVertex@@@std@@V?$allocator@V?$shared_ptr@$$BY0A@URenderVertex@@@std@@@2@@std@@QAE?AV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@V?$shared_ptr@$$BY0A@URenderVertex@@@std@@@std@@@std@@@2@XZ 787c5b0f5a5f8401
+@ ?begin@TerrainPatch@@QBEPBUGroundQuad@@XZ afd9af5832996bc9
 @ ?bucket@?$_Hash@V?$_Umap_traits@_KUStored@WorldQueue@@V?$_Uhash_compare@_KU?$hash@_K@std@@U?$equal_to@_K@2@@std@@V?$allocator@U?$pair@$$CB_KUStored@WorldQueue@@@std@@@4@$0A@@std@@@std@@QBEIAB_K@Z ea3d655fa0ffc293
 @ ?bucket@?$_Hash@V?$_Umap_traits@_K_KV?$_Uhash_compare@_KU?$hash@_K@std@@U?$equal_to@_K@2@@std@@V?$allocator@U?$pair@$$CB_K_K@std@@@2@$00@std@@@std@@QBEIAB_K@Z ea3d655fa0ffc293
 @ ?bucket_count@?$_Hash@V?$_Umap_traits@_KUStored@WorldQueue@@V?$_Uhash_compare@_KU?$hash@_K@std@@U?$equal_to@_K@2@@std@@V?$allocator@U?$pair@$$CB_KUStored@WorldQueue@@@std@@@4@$0A@@std@@@std@@QBEIXZ c338ae53330bba68
@@ -3109,6 +3112,7 @@
 @ ?end@?$vector@PBURenderCommand@@V?$allocator@PBURenderCommand@@@std@@@std@@QAE?AV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@PBURenderCommand@@@std@@@std@@@2@XZ 06a1f5823d73868f
 @ ?end@?$vector@U?$pair@PBURenderVertex@@PBU1@@std@@V?$allocator@U?$pair@PBURenderVertex@@PBU1@@std@@@2@@std@@QAE?AV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@U?$pair@PBURenderVertex@@PBU1@@std@@@std@@@std@@@2@XZ 06a1f5823d73868f
 @ ?end@?$vector@UDepthPrimitive@@V?$allocator@UDepthPrimitive@@@std@@@std@@QAE?AV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@UDepthPrimitive@@@std@@@std@@@2@XZ 06a1f5823d73868f
+@ ?end@TerrainPatch@@QBEPBUGroundQuad@@XZ d07ecf9f05bc6d06
 @ ?equivalent@error_category@std@@UBE_NABVerror_code@2@H@Z 05cad28c7b0594e0
 @ ?equivalent@error_category@std@@UBE_NHABVerror_condition@2@@Z e1928fc54a02df56
 @ ?erase@?$vector@IV?$allocator@I@std@@@std@@QAE?AV?$_Vector_iterator@V?$_Vector_val@U?$_Simple_types@I@std@@@std@@@2@V?$_Vector_const_iterator@V?$_Vector_val@U?$_Simple_types@I@std@@@std@@@2@0@Z 7b93eb863f12f0da
@@ -4064,7 +4068,7 @@
 @ static:?AvailableModes@?A@@YA?AV?$vector@UDisplayMode@@V?$allocator@UDisplayMode@@@std@@@std@@HI@Z 6a36d57339e0503d
 @ static:?Blit@NativeRenderer@?A@@UAEXAAUGpuResource@@ABUtagRECT@@1@Z 0dd6ef4dfb1184d7
 @ static:?BoundsVisible@?A@@YA_NABUNodeCache@1@QAY03$$CBM@Z 49622b57ebf51a05
-@ static:?Build@?A@@YAXAAUNodeCache@1@ABVGroundGeometry@@PBH@Z 831fb002d1b6b0f2
+@ static:?Build@?A@@YAXAAUNodeCache@1@ABVGroundGeometry@@PBH@Z 31a0385296abf9cc
 @ static:?Build@?A@@YAXABVC3dNode@@AAUNodeCache@1@_N2@Z 6c604bfc7b2d1e5a
 @ static:?Build@?A@@YAXPAUWorldSpatialTree@@@Z 4e7b025236a6d4dc
 @ static:?Channel@?A@@YAEM@Z ff81af7c35c1c8f6
@@ -4087,7 +4091,7 @@
 @ static:?DrawDetour@NodeV1Hook@?A@@QAEXPBME_NE@Z 91cb75b1fbc569a9
 @ static:?DrawDetour@NodeV2Hook@?A@@QAEXPBME_NE@Z 621b28b82397f060
 @ static:?DrawLegacy@?A@@YAXABVC3dNode@@ABUNodeCache@1@E_NE2@Z a61e0893d270f94c
-@ static:?DrawLitDetour@GroundHook@?A@@QAEXPBMPBH_N@Z bd0e50f80cd7a111
+@ static:?DrawLitDetour@GroundHook@?A@@QAEXPBMPBH_N@Z 6fa7661c474e399a
 @ static:?DrawTextureRuns@@YAXAAVPluginRenderer@@ABV?$vector@PAURenderCommand@@V?$allocator@PAURenderCommand@@@std@@@std@@@Z afe14d6d0b5cfda2
 @ static:?DwordBits@?A@@YAKM@Z 93e56a5b52f24625
 @ static:?Expand5@?A@@YAII@Z 910c558c39f64d1c
@@ -4862,7 +4866,7 @@
 @ static:__ehhandler$?BackBufferSurface@PluginRenderSystem@@UAE?AV?$shared_ptr@VCSurface@@@std@@XZ af1c357a8ce49ffa
 @ static:__ehhandler$?BackBufferTexture@PluginRenderSystem@@UAEPAVCTexture@@XZ 3118e1ad1cc68b8c
 @ static:__ehhandler$?Blit@NativeRenderer@?A@@UAEXAAUGpuResource@@ABUtagRECT@@1@Z 69810e7b478ae5ba
-@ static:__ehhandler$?Build@?A@@YAXAAUNodeCache@1@ABVGroundGeometry@@PBH@Z be435d4178b33c86
+@ static:__ehhandler$?Build@?A@@YAXAAUNodeCache@1@ABVGroundGeometry@@PBH@Z b1784598812c1e22
 @ static:__ehhandler$?Build@?A@@YAXABVC3dNode@@AAUNodeCache@1@_N2@Z 651eb3b89f1c6b87
 @ static:__ehhandler$?Capture@WorldQueue@@QAEXAAUWorldFrame@@@Z a3daae016f424075
 @ static:__ehhandler$?CaptureBackBuffer@PluginRenderer@@UAEXXZ 6cf0ef42b48654d1
@@ -4915,6 +4919,7 @@
 @ static:__ehhandler$?Snapshot@PluginRenderer@@QAEXAAUPluginFrameQueues@@@Z 4dd6d66e818e4cf5
 @ static:__ehhandler$?SortByDepth@?A@@YAXABUPluginFrameQueues@@AAV?$vector@UDepthPrimitive@@V?$allocator@UDepthPrimitive@@@std@@@std@@AAVRenderDevice@@@Z dc24e47e493db49f
 @ static:__ehhandler$?StoreWorldVertices@@YA_K$$QAV?$vector@UWorldVertex@@V?$allocator@UWorldVertex@@@std@@@std@@AAPBUWorldVertex@@@Z b7030664d6209c45
+@ static:__ehhandler$?TerrainFor@@YAPBUTerrainPatch@@PBUGroundQuad@@@Z 0e7277445b0e2bc4
 @ static:__ehhandler$?TimedSprite@SpriteTimer@?A@@QAEXH_NM@Z 2fcf546dad2cc7a6
 @ static:__ehhandler$?TimedWindows@WindowTimer@?A@@QAEXXZ 2fcf546dad2cc7a6
 @ static:__ehhandler$?UploadTexture@NativeRenderer@?A@@UAEXAAUGpuResource@@PBIIIIII@Z cb934b171b17e14a
@@ -5613,7 +5618,8 @@
 @ static:__unwindfunclet$?BackBufferTexture@PluginRenderSystem@@UAEPAVCTexture@@XZ$1 3118e1ad1cc68b8c
 @ static:__unwindfunclet$?BackBufferTexture@PluginRenderSystem@@UAEPAVCTexture@@XZ$2 3118e1ad1cc68b8c
 @ static:__unwindfunclet$?Blit@NativeRenderer@?A@@UAEXAAUGpuResource@@ABUtagRECT@@1@Z$1 69810e7b478ae5ba
-@ static:__unwindfunclet$?Build@?A@@YAXAAUNodeCache@1@ABVGroundGeometry@@PBH@Z$0 be435d4178b33c86
+@ static:__unwindfunclet$?Build@?A@@YAXAAUNodeCache@1@ABVGroundGeometry@@PBH@Z$0 b1784598812c1e22
+@ static:__unwindfunclet$?Build@?A@@YAXAAUNodeCache@1@ABVGroundGeometry@@PBH@Z$1 b1784598812c1e22
 @ static:__unwindfunclet$?Build@?A@@YAXABVC3dNode@@AAUNodeCache@1@_N2@Z$0 651eb3b89f1c6b87
 @ static:__unwindfunclet$?Build@?A@@YAXABVC3dNode@@AAUNodeCache@1@_N2@Z$1 651eb3b89f1c6b87
 @ static:__unwindfunclet$?Capture@WorldQueue@@QAEXAAUWorldFrame@@@Z$0 a3daae016f424075
@@ -5756,6 +5762,7 @@
 @ static:__unwindfunclet$?StoreWorldVertices@@YA_K$$QAV?$vector@UWorldVertex@@V?$allocator@UWorldVertex@@@std@@@std@@AAPBUWorldVertex@@@Z$0 b7030664d6209c45
 @ static:__unwindfunclet$?StoreWorldVertices@@YA_K$$QAV?$vector@UWorldVertex@@V?$allocator@UWorldVertex@@@std@@@std@@AAPBUWorldVertex@@@Z$1 b7030664d6209c45
 @ static:__unwindfunclet$?StoreWorldVertices@@YA_K$$QAV?$vector@UWorldVertex@@V?$allocator@UWorldVertex@@@std@@@std@@AAPBUWorldVertex@@@Z$2 b7030664d6209c45
+@ static:__unwindfunclet$?TerrainFor@@YAPBUTerrainPatch@@PBUGroundQuad@@@Z$0 0e7277445b0e2bc4
 @ static:__unwindfunclet$?TimedSprite@SpriteTimer@?A@@QAEXH_NM@Z$0 2fcf546dad2cc7a6
 @ static:__unwindfunclet$?TimedWindows@WindowTimer@?A@@QAEXXZ$0 2fcf546dad2cc7a6
 @ static:__unwindfunclet$?UploadTexture@NativeRenderer@?A@@UAEXAAUGpuResource@@PBIIIIII@Z$1 cb934b171b17e14a

@@ -1,0 +1,4 @@
+name = "SmoothTerrain"
+category = "Graphics"
+version = "2.0.1"
+description = "Rounds natural slopes and shorelines without changing where you can walk. Turn off to use the original terrain."

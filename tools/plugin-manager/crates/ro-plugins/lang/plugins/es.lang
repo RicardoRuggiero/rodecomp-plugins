@@ -574,7 +574,7 @@ DamageDigits.Sp.label=Prisma — Recuperación de SP
 DamageNumbers.description=Los números flotantes de daño y curación muestran su valor completo en lugar de quedarse en 999999 cuando la visualización de daño extendida del juego está desactivada.
 
 # DayNightCycle
-DayNightCycle.description=El sol recorre los mapas exteriores y cambia la luz, las sombras y el agua desde el amanecer hasta la noche. Elige la hora real o el ciclo rápido para empezar.
+DayNightCycle.description=Mueve el sol por los mapas exteriores y cambia la luz, las sombras y el agua del amanecer a la noche. Elige Tiempo real, Ciclo rápido u Hora fija para empezar.
 DayNightCycle.TimeOfDay.label=Hora del día
 DayNightCycle.TimeOfDay.description=Días y noches en los mapas exteriores: el sol se mueve, la luz y los colores lo siguen desde el amanecer hasta la noche, las sombras y el agua siguen al sol, y las lámparas y ventanas iluminadas conservan su brillo en la oscuridad. Todos los jugadores ven la misma hora, tomada del reloj de cada ordenador en tiempo universal, así que no hace falta servidor; configúrala igual para todos los que juegan juntos. Los mapas interiores conservan su propia luz.
 DayNightCycle.TimeOfDay.Off.label=Desactivado
@@ -583,6 +583,16 @@ DayNightCycle.TimeOfDay.RealTime.label=Hora real
 DayNightCycle.TimeOfDay.RealTime.description=La hora real en la zona horaria elegida; las noches son más largas en invierno y más cortas en verano.
 DayNightCycle.TimeOfDay.Cycle.label=Ciclo rápido
 DayNightCycle.TimeOfDay.Cycle.description=Un día completo dura un número fijo de minutos reales.
+DayNightCycle.TimeOfDay.Fixed.label=Hora fija
+DayNightCycle.TimeOfDay.Fixed.description=El sol se queda en una hora del día.
+DayNightCycle.FixedTime.label=Hora fija (minutos desde medianoche)
+DayNightCycle.FixedTime.description=La hora en la que se queda el sol, en minutos desde medianoche: 720 es mediodía, 1140 son las 19:00.
+DayNightCycle.ManualSun.label=Fijar la dirección de la luz
+DayNightCycle.ManualSun.description=La luz llega desde la dirección de abajo en lugar de la posición del sol; la hora sigue marcando los colores.
+DayNightCycle.SunAzimuth.label=Dirección de la luz (grados)
+DayNightCycle.SunAzimuth.description=De dónde llega la luz, girando desde el sur del mapa: de 0 a 359.
+DayNightCycle.SunElevation.label=Altura de la luz (grados)
+DayNightCycle.SunElevation.description=A qué altura sobre el horizonte está la luz: 1 es rasante, 89 justo encima.
 DayNightCycle.DayMinutes.label=Duración del día (minutos)
 DayNightCycle.DayMinutes.description=Cuántos minutos reales duran un día y una noche completos.
 DayNightCycle.UtcOffset.label=Zona horaria (horas desde UTC)
@@ -625,9 +635,27 @@ DisableEffects.Hallucination.label=Sin pantalla de alucinación
 DisableEffects.Hallucination.description=La alucinación ya no hace que tu pantalla ondule y se ponga boca abajo. Los números de daño siguen mostrando valores alterados.
 
 # EnhancedWater
-EnhancedWater.description=Añade olas, reflejos, profundidad y espuma en las orillas. Activado por defecto.
+EnhancedWater.description=Añade olas, reflejos, profundidad, espuma en la orilla, estelas, barcos flotantes y plantas marinas que se mecen al agua. Activado por defecto.
 EnhancedWater.Water.label=Agua
 EnhancedWater.Water.description=Olas suaves, reflejos y espuma en la orilla. La luz del sol baila sobre el fondo en aguas poco profundas y las aguas tropicales pasan del turquesa al azul profundo. Ajusta la intensidad del efecto o elige 0 para usar el agua original del juego.
+EnhancedWater.Foam.label=Espuma en la orilla (%)
+EnhancedWater.Foam.description=Cuánta espuma dejan las olas al romper en la playa; 100 es la cantidad prevista.
+EnhancedWater.Ripples.label=Ondulaciones (%)
+EnhancedWater.Ripples.description=La fuerza de las pequeñas ondulaciones de la superficie; 100 es la prevista.
+EnhancedWater.Refraction.label=Refracción (%)
+EnhancedWater.Refraction.description=Cuánto deforman las olas la vista del fondo; 100 es lo previsto.
+EnhancedWater.Reflections.label=Reflejo del cielo (%)
+EnhancedWater.Reflections.description=Cuánto cielo refleja la superficie; 100 es lo previsto.
+EnhancedWater.Caustics.label=Luz del sol en el fondo (%)
+EnhancedWater.Caustics.description=El brillo de la luz del sol que baila en el fondo poco profundo; 100 es lo previsto.
+EnhancedWater.Glints.label=Destellos del sol (%)
+EnhancedWater.Glints.description=El brillo de los destellos del sol en las olas; 100 es lo previsto.
+EnhancedWater.Wakes.label=Estelas (%)
+EnhancedWater.Wakes.description=Con qué fuerza los personajes que caminan por el agua envían ondas a su alrededor y la agitan hasta volverla blanca; 100 es la cantidad prevista, 0 deja el agua tranquila.
+EnhancedWater.Floating.label=Barcos flotantes (%)
+EnhancedWater.Floating.description=Cuánto suben, bajan y se balancean los barcos con las olas; 100 es el movimiento completo, 0 los deja quietos.
+EnhancedWater.SeaPlants.label=Plantas marinas que se mecen (%)
+EnhancedWater.SeaPlants.description=Cuánto se mecen con las olas los corales y las algas del agua; 100 es la cantidad prevista, 0 los deja quietos.
 
 # FixMissInitialScale
 FixMissInitialScale.description=El sprite «Miss» aparece a tamaño normal desde el primer fotograma de un ataque fallido.
@@ -742,11 +770,13 @@ PostProcessing.GradeStrength.label=Intensidad de la gradación de color
 PostProcessing.GradeStrength.description=Cuánto se aplica la gradación de color: 1 es el efecto completo.
 
 # RealTimeShadows
-RealTimeShadows.description=Sustituye las sombras del juego por sombras suaves del terreno, edificios, árboles y personajes en DirectX 9 y 12. Usa la luz del mapa o sigue al sol y a la luna con DayNightCycle. Activado por defecto al habilitar el complemento.
+RealTimeShadows.description=Sustituye las sombras del juego por sombras suaves del terreno, edificios, árboles y personajes, en los renderizadores compatibles con efectos gráficos. Usa la luz del mapa o sigue al sol y a la luna con DayNightCycle. Activado por defecto al habilitar el complemento.
 RealTimeShadows.Shadows.label=Sombras
 RealTimeShadows.Shadows.description=El suelo (colinas y acantilados), los edificios, los árboles, los personajes y los monstruos proyectan sombras reales desde el sol del mapa sobre el suelo, los edificios y los personajes: nítidas donde tocan el suelo, más suaves a medida que se alejan. Sustituyen a las sombras del propio juego: la redonda bajo los personajes y las pintadas en el suelo (a partir del siguiente mapa cargado). Con el ajuste Mostrar sombras del juego desactivado no se dibuja ninguna sombra, ni siquiera las redondas del juego. El valor indica lo oscuras que son las sombras; 0 mantiene las sombras del propio juego.
 RealTimeShadows.ShadowSoftness.label=Suavidad de las sombras
 RealTimeShadows.ShadowSoftness.description=Lo rápido que se difumina el borde de una sombra al alejarse de lo que la proyecta: 0 es de bordes duros, 1 es natural.
+RealTimeShadows.NormalRadius.label=Suavizado de sombras en pendientes
+RealTimeShadows.NormalRadius.description=Qué área de suelo suaviza el borde de la sombra en pendientes curvas, como parte de una casilla: más alto oculta la cuadrícula del suelo con el sol bajo. Necesita SmoothTerrain.
 RealTimeShadows.ShadowQuality.label=Calidad de las sombras
 RealTimeShadows.ShadowQuality.description=Lo finas que se dibujan las sombras. Cuanto más baja, más rápido, con bordes de sombra algo más toscos y granulados. Baja por defecto, por velocidad.
 RealTimeShadows.ShadowQuality.High.label=Alta
@@ -817,6 +847,11 @@ SmoothMapAnimations.SmoothAnimations.description=Los objetos animados del mapa (
 SmoothSprites.description=Suaviza las animaciones de personajes y monstruos con fotogramas adicionales. Activado por defecto.
 SmoothSprites.SmoothSprites.label=Animaciones de personajes fluidas
 SmoothSprites.SmoothSprites.description=Los monstruos, los NPC y los personajes de los jugadores se mueven pasando por imágenes intermedias adicionales generadas a partir de los fotogramas de su propia animación, de modo que sus animaciones se ven varias veces más fluidas; los fotogramas dibujados no se tocan y las imágenes intermedias solo usan los colores del propio sprite. Las animaciones cuyos fotogramas son demasiado distintos para enlazarse mantienen la animación del juego. Activado por defecto.
+
+# SmoothTerrain
+SmoothTerrain.description=Suaviza las pendientes naturales y las orillas sin cambiar por dónde puedes caminar. Desactívalo para usar el terreno original.
+
+# TorchFire
 TorchFire.description=Vuelve a dibujar las antorchas de los mapas en los renderizadores compatibles con efectos gráficos: una llama viva en lugar de la mancha roja borrosa del juego, un suave resplandor en el aire a su alrededor y una luz cálida y parpadeante sobre el suelo y las paredes. Activado por defecto.
 TorchFire.Torches.label=Antorchas nuevas
 TorchFire.Torches.description=Las antorchas de los mapas dibujadas de nuevo: una llama que arde y se mece en lugar de la gota borrosa del juego, un suave resplandor en el aire a su alrededor en lugar de la mancha roja, y una luz cálida y parpadeante sobre el suelo y las paredes. Activado por defecto.
@@ -1656,7 +1691,7 @@ ExtraDlls.Dlls.description=Se cargan en este orden una vez arrancado el juego. E
 
 # GameControl
 GameControl.description=Herramienta de desarrollo para pruebas automatizadas. Permite controlar el juego con herramientas locales sin hacer clic ni escribir. Desactivada por defecto.
-GameControl.Enabled.label=Activar el control del juego
+GameControl.Enabled.label=Activar el control del juego y el panel de la tecla Pausa
 GameControl.Enabled.description=Permite que los programas de este equipo envíen comandos al juego mediante MCP. Actívalo solo en un cliente de pruebas.
 GameControl.Port.label=Puerto local
 GameControl.Port.description=Las herramientas se conectan a http://127.0.0.1:<port>/mcp. Si el puerto está ocupado, se usa el primero libre de los nueve siguientes.
@@ -1672,6 +1707,9 @@ LuaOverrides.LoadBefore.label=Archivos cargados antes
 LuaOverrides.LoadBefore.description=Original=Extra, ambos bajo Lua Files\\ sin extensión: el archivo extra se carga justo antes del original.
 LuaOverrides.LoadAfter.label=Archivos cargados después
 LuaOverrides.LoadAfter.description=Original=Extra, ambos bajo Lua Files\\ sin extensión: el archivo extra se carga justo después del original. Un nombre que empieza por \\ se toma de la carpeta data, p. ej. \\system\\OngoingQuestInfoList_True=\\system\\MyQuests para misiones personalizadas.
+
+# MapDebug
+MapDebug.description=Inspecciona el terreno, las texturas, el agua, la iluminación y los objetos con GameControl. Pulsa Ctrl+Mayús+F8 para alternar las capas del mapa. Al inicio están ocultas.
 
 # RelaunchOnRestart
 RelaunchOnRestart.description=Cuando un cambio en Game Settings necesita reiniciar (resolución, modo ventana) y pulsas OK, el cliente se vuelve a iniciar con los mismos argumentos en lugar de abrir la dirección web de reinicio.

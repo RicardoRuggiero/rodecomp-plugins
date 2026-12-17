@@ -17,6 +17,7 @@ namespace enhanced {
   constexpr const char* kName = "RealTimeShadows";
   extern const RoHostApi* g_host;
   extern float g_opacity, g_softness;
+  extern float g_radius;
   extern bool g_verify;  // rebuild the sprite cards the plain way each frame and log differences
   // Hooks CRenderObject::DrawQuad (which sprite is being drawn) and DrawShadow (the game's round shadow) and
   // CGndRes::Lightmap (the painted ground shadows); registers with RenderLayer's stages (the shadow passes once the

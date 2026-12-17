@@ -43,7 +43,7 @@ uniform float4 MapV;     // view -> map v
 uniform float4 MapZ;     // view -> map depth
 uniform float4 Map;      // one map texel (uv), depth bias, blocker search radius (uv), largest depth slope per uv
 uniform float4 Shade;    // the colour of the shade
-uniform float4 History; // previous visibility weight and maximum retained difference
+uniform float4 History; // previous visibility weight, maximum retained difference, terrain normal radius in world units
 texture PreviousTexture { Format = R32F; };
 sampler Previous { Texture = PreviousTexture; AddressU = CLAMP; AddressV = CLAMP; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 
@@ -121,6 +121,15 @@ ScreenOut VSScreen(float2 position : TEXCOORD0) {
   o.uv = float2(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5);
   return o;
 }
+// Estimate a tangent over a fraction of a ground cell rather than a single triangle. Reject
+// depth jumps so a roof or cliff can't pull the receiver normal towards the background.
+float3 ReceiverOffset(float2 uv, float2 delta, float3 view) {
+  float z = tex2Dlod(Depth, float4(uv + delta, 0.0, 0.0)).r;
+  float depth = Decode.x / max(1.0 - z / Decode.y, 0.000001);
+  float2 pixel = (uv + delta) * Screen.zw - 0.5;
+  float3 offset = float3(pixel * Ray.xz + Ray.yw, 1.0) * depth - view;
+  return float3(dot(MapU.xyz, offset), dot(MapV.xyz, offset), dot(MapZ.xyz, offset));
+}
 float4 PSReceive(float4 pixelPosition : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
   // The pixel back in view space, then in the light's.
   float z = tex2Dlod(Depth, float4(uv, 0.0, 0.0)).r;
@@ -133,6 +142,31 @@ float4 PSReceive(float4 pixelPosition : SV_Position, float2 uv : TEXCOORD0) : SV
   // the receiver's own plane, so a slope does not shadow itself (receiver-plane depth bias).
   float3 dx = ddx(light), dy = ddy(light);
   float det = dx.x * dy.y - dx.y * dy.x;
+  // Use the same footprint for blocker bias and grazing visibility. Mixing a triangle-local
+  // slope with a filtered incidence leaves triangular steps along low-angle shore shadows.
+  if (History.z > 0.0) {
+    float2 radius = clamp(History.z / (abs(Ray.xz) * depth), 1.0, 80.0) * Screen.xy;
+    float3 left = ReceiverOffset(uv, float2(-radius.x, 0.0), view.xyz);
+    float3 right = ReceiverOffset(uv, float2(radius.x, 0.0), view.xyz);
+    float3 up = ReceiverOffset(uv, float2(0.0, -radius.y), view.xyz);
+    float3 down = ReceiverOffset(uv, float2(0.0, radius.y), view.xyz);
+    // A bend in one axis must not drop both tangents back to a single
+    // triangle. Use the inner footprint when the outer one crosses a ledge.
+    float3 west = ReceiverOffset(uv, float2(-radius.x * 0.4, 0.0), view.xyz);
+    float3 east = ReceiverOffset(uv, float2(radius.x * 0.4, 0.0), view.xyz);
+    float3 north = ReceiverOffset(uv, float2(0.0, -radius.y * 0.4), view.xyz);
+    float3 south = ReceiverOffset(uv, float2(0.0, radius.y * 0.4), view.xyz);
+    float3 metric = float3(1.0, 1.0, Shade.w) * History.w;
+    float2 outer = float2(length((left+right)*metric), length((up+down)*metric));
+    float2 inner = float2(length((west+east)*metric), length((north+south)*metric)) * 2.5;
+    float2 wide = 1.0 - smoothstep(0.65, 1.6, outer);
+    float2 valid = 1.0 - smoothstep(0.75, 1.8, inner);
+    float3 tx = lerp((east-west)*2.5, right-left, wide.x * 0.75);
+    float3 ty = lerp((south-north)*2.5, down-up, wide.y * 0.75);
+    dx = lerp(dx, tx * (0.5 * Screen.x / radius.x), valid.x);
+    dy = lerp(dy, ty * (0.5 * Screen.y / radius.y), valid.y);
+    det = dx.x * dy.y - dx.y * dy.x;
+  }
   float2 slope = abs(det) > 1e-12 ? float2(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det : float2(0.0, 0.0);
   slope = clamp(slope, -Map.w, Map.w);
   float reference = light.z - Map.y;
@@ -284,6 +318,7 @@ technique Sprites {
       bool failed = false;
       Program casters, receive, sprites;
       RenderLayerTarget* history[2] = {};
+      bool historyCleared = false;  // history[0] holds numbers (new textures may hold NaNs a zero weight keeps)
       unsigned width = 0, height = 0;
       ShadowView previous = {};
       ULONGLONG tick = 0;
@@ -345,6 +380,7 @@ technique Sprites {
         g_state.width = frame.width;
         g_state.height = frame.height;
         g_state.tick = 0;
+        g_state.historyCleared = false;
         for (auto& target : g_state.history) {
           RenderLayer_DestroyTarget(frame.device, target);
           target = RenderLayer_CreateTarget(frame.device, frame.width, frame.height, format::r32_float, false);
@@ -664,6 +700,7 @@ technique Sprites {
     // Before anything is bound: a renderer may need the depth buffer out of its role to read it.
     const resource_view depth = RenderLayer_ReadDepth(frame);
     if (depth == 0) return false;
+    RenderLayer_MarkGpu(frame, "before shadows");
     if (g_state.fixedRevision != fixed.revision || !g_state.fixedUploaded) {
       g_state.tick = 0;
       const size_t bytes = fixed.vertices.size() * sizeof(ShadowVertex);
@@ -680,6 +717,8 @@ technique Sprites {
                        view.offset == last.offset && view.numerator == last.numerator && Dot(view.towardsLight, last.towardsLight) > 0.999f;
     rows.r[kHistory][0] = reuse ? std::exp(-static_cast<float>(std::max<ULONGLONG>(1, now - g_state.tick)) / 65.0f) : 0.0f;
     rows.r[kHistory][1] = 0.35f;
+    rows.r[kHistory][2] = view.normalRadius;
+    rows.r[kHistory][3] = view.normalRadius > 0 ? 2 * view.radius / view.normalRadius : 0;
     g_state.previous = view;
     g_state.tick = now;
     Fill(g_state.casters, rows);
@@ -697,18 +736,21 @@ technique Sprites {
     if (p.textures[kDepth] >= 0) textures[p.textures[kDepth]] = depth;
     if (p.textures[kShadowMap] >= 0) textures[p.textures[kShadowMap]] = RenderLayer_TargetTexture(frame, g_state.map);
     static constexpr float quad[8] = {-1, 1, 1, 1, -1, -1, 1, -1};
-    if (!reuse) {
+    // Without reuse the history's weight is 0: its values only need to be numbers, so it is cleared once, not at every
+    // camera move.
+    if (!g_state.historyCleared) {
       const float empty[4] = {};
       RenderLayer_ClearTarget(frame, g_state.history[0], empty, 1.0f);
+      g_state.historyCleared = true;
     }
     textures[p.textures[kPrevious]] = RenderLayer_TargetTexture(frame, g_state.history[0]);
     RenderLayer_BindPassTo(p.program, frame, 0, g_state.history[1], p.uniforms.data(), textures);
     RenderLayer_Draw(frame, quad, 4, 2 * sizeof(float));
-    RenderLayer_MarkGpu(frame, "shadow receive");
     std::swap(g_state.history[0], g_state.history[1]);
     textures[p.textures[kPrevious]] = RenderLayer_TargetTexture(frame, g_state.history[0]);
     RenderLayer_BindPass(p.program, frame, 1, p.uniforms.data(), textures);
     RenderLayer_Draw(frame, quad, 4, 2 * sizeof(float));
+    RenderLayer_MarkGpu(frame, "shadow receive");
     return true;
   }
 
@@ -721,6 +763,7 @@ technique Sprites {
     resource_view textures[kTextures] = {};
     if (p.textures[kShadowMap] >= 0) textures[p.textures[kShadowMap]] = RenderLayer_TargetTexture(frame, g_state.spriteMap);
     // Multiplied onto the target where the sprite is the nearest thing drawn, and once per pixel: the stencil counts.
+    RenderLayer_MarkGpu(frame, "before sprite shadows");
     if (!RenderLayer_BindPassDepth(p.program, frame, 0, p.uniforms.data(), textures)) return;
     const void* boundTexture = nullptr;
     const unsigned available = static_cast<unsigned>(casters.receivers.size());
@@ -733,6 +776,7 @@ technique Sprites {
       }
       RenderLayer_Draw(frame, casters.receivers.data() + batch.first, batch.count, sizeof(ShadowReceiverVertex));
     }
+    RenderLayer_MarkGpu(frame, "sprite shadows");
   }
 
   void SetShadowQuality(int quality) {

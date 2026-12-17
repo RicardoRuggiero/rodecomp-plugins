@@ -1,4 +1,5 @@
 // Enabled: CGameMode::Update and CLoginMode::Update handle MCP commands before each mode's frame work.
+// WindowProc toggles the developer panel with Pause/Break. The same updates service its controls.
 // CGameMode::ReceiveBroadcast observes the map server's @monsterignore confirmation for game_character.
 //
 // Game tools run on the game thread between frames and end in the call a player's click or key ends in
@@ -910,6 +911,8 @@ namespace {
     }
     if (request.tool == Tool::CloseDialogs) return CloseDialogs(request);
     if (g_windowMgr.Top()) throw std::runtime_error("Resolve the open dialog first with game_dialog and game_dialog_answer.");
+    if (request.tool == Tool::Extension) return RunExtension(*game, request.arguments);
+    if (request.tool == Tool::Panels || request.tool == Tool::PanelSet) return RunPanels(request.tool, request.arguments, *game);
     if (request.tool == Tool::Chat) Chat(*game, request.text);
     else if (request.tool == Tool::Respawn) Respawn(*game);
     else return RunAction(request.tool, request.arguments, *game);
@@ -938,6 +941,7 @@ namespace {
 
   void RunPending(CGameMode* game, CLoginMode* login) {
     UpdateRegistry(game, login);
+    UpdatePanel(GameReady(game) ? game : nullptr, RealTickCount64());
     if (!TryAcquireSRWLockShared(&g_lock)) return;
     const auto request = g_pending && !g_pending->done ? g_pending : nullptr;
     ReleaseSRWLockShared(&g_lock);
@@ -1117,5 +1121,5 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
          ro::Hook(host, &CGameMode::ReceiveBroadcast, &GameHook::ReceiveBroadcastDetour, g_receiveBroadcast, kName) &&
          ro::HookVirtual<&CGameMode::Update>(host, &GameHook::UpdateDetour, g_gameUpdate, kName) &&
          ro::HookVirtual<&CLoginMode::Update>(host, &LoginHook::UpdateDetour, g_loginUpdate, kName) &&
-         StartServer(static_cast<int>(host->SettingInt(kName, "Port")), host);
+         InstallPanel(host) && StartServer(static_cast<int>(host->SettingInt(kName, "Port")), host);
 }

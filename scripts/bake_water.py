@@ -10,9 +10,11 @@ OUT = Path(__file__).resolve().parents[1] / 'Plugins/Graphics/EnhancedWater'
 SIZE, FRAMES, RAYS = 256, 64, 1024
 
 
-def caustics():
+def caustics(surface):
     # One repeat spans 16 world units. Restrict the spectrum to small ripples:
     # the long visible swells have very little focusing power in shallow water.
+    # surface: the same ripples' slopes are appended to it, one frame each, as the animated sea texture (Ripples.rg8):
+    # the surface the player sees is the very one whose light dances on the bed.
     rng = np.random.default_rng(128)
     z, x = np.indices((RAYS, RAYS), dtype=np.float32)
     kz = fft.fftfreq(RAYS, 1/RAYS)[:, None]
@@ -36,6 +38,7 @@ def caustics():
         dx = fft.irfft2(spectrum)
         spectrum[iz, ix] = 1j * kz[iz, 0] * wave
         dz = fft.irfft2(spectrum)
+        surface.append((dx, dz))
         # Snell refraction for overhead sunlight, normal (-dx,1,-dz)/length.
         # Intersect the transmitted vector with the plane 6 units below mean water.
         cos_i = 1/np.sqrt(1 + dx*dx + dz*dz)
@@ -60,6 +63,13 @@ def caustics():
 
 
 def foam():
+    # Shore foam seen from above is a sheet, not separate bubbles: the breaker leaves a continuous white raft that the
+    # backwash tears into lace, holes of many sizes opening, growing and joining until only threads and islands are
+    # left, with foam piled brighter along each hole's edge. The holes follow a domain-warped noise at two scales, so
+    # they are rounded and irregular rather than cells or speckle. r: the order in which each texel's foam goes,
+    # equalised so a threshold maps straight to cover (the shader keeps foam where r > 1 - life); g: brightness
+    # variation inside the sheet. Same principle as Yingst, Alford and Parberry 2011 (thresholding the foam's
+    # saturation with a fixed clumpy mask), with a mask shaped like torn foam.
     rng = np.random.default_rng(94)
     size = 512
 
@@ -67,27 +77,34 @@ def foam():
         field = ndimage.gaussian_filter(rng.standard_normal((size, size)), scale, mode='wrap')
         return (field - field.mean()) / field.std()
 
-    # Deform and pack bubbles at several sizes. The interior drains first; adjoining
-    # bubbles leave irregular membranes rather than isolated white rings or speckles.
-    holes = np.zeros((size, size))
-    for count, radius in [(100, 24), (480, 10), (1600, 4)]:
-        y, x = np.mgrid[-radius:radius+1, -radius:radius+1]
-        for _ in range(count):
-            cy, cx = rng.integers(size, size=2)
-            ry, rx = radius * rng.uniform(.44, 1, 2)
-            disk = np.maximum(0, 1 - (x/rx)**2 - (y/ry)**2)
-            loc = (cy+y) % size, (cx+x) % size
-            holes[loc] = np.maximum(holes[loc], disk)
-    y, x = np.indices(holes.shape)
-    holes = ndimage.map_coordinates(holes, [y+2*noise(6), x+2*noise(6)], order=1, mode='grid-wrap')
-    clumps = noise(21)
-    body = .56 + .18*clumps + .12*noise(6) - .35*holes
-    lifetime = .58 + .17*noise(13) - .43*holes
-    bend = .5 + .18*noise(42) + .05*noise(12)
-    bubbles = .95 - .87*holes + .08*noise(3)
-    return np.rint(np.stack([body, lifetime, bend, bubbles], axis=-1)*255).clip(0, 255).astype('u1')
+    y, x = np.indices((size, size)).astype(float)
+    warp_y, warp_x = noise(18) * 9, noise(18) * 9
+
+    def warped(scale):
+        return ndimage.map_coordinates(noise(scale), [y + warp_y, x + warp_x], order=1, mode='grid-wrap')
+
+    field = 0.62 * warped(11) + 0.38 * warped(5)
+    order = np.argsort(np.argsort(field.ravel())).reshape(size, size) / (field.size - 1)
+    shade = np.clip(0.5 + 0.22 * noise(1.6) + 0.12 * noise(4), 0, 1)
+    # Independent low-frequency fields for gusts and uneven wave arrival. Keep the lace channels unchanged.
+    flow = [np.clip(0.5 + 0.17 * noise(33) + 0.06 * noise(11), 0, 1) for _ in range(2)]
+    return np.rint(np.stack([order, shade, *flow], axis=-1) * 255).astype('u1')
+
+
+def ripples(surface):
+    # The sea's animated texture, like the game's own 32-frame water but a physical one: the caustic ripples' slopes,
+    # 1024 rays down to 128 texels, unit rms per axis, 64 frames that loop in time and tile in space.
+    dx, dz = (np.stack(c) for c in zip(*surface))
+    step = dx.shape[1] // 128
+    shrink = lambda v: v.reshape(v.shape[0], 128, step, 128, step).mean(axis=(2, 4))
+    dx, dz = shrink(dx), shrink(dz)
+    rms = np.sqrt(np.mean(dx*dx + dz*dz) / 2)
+    encode = lambda v: np.rint((np.clip(v / rms, -4, 4) / 8 + 0.5) * 255).clip(0, 255)
+    return np.stack([encode(dx), encode(dz)], axis=-1).astype('u1')
 
 
 if __name__ == '__main__':
     foam().tofile(OUT / 'Wash.rgba')
-    np.stack(list(caustics())).tofile(OUT / 'Sunlight.rg8')
+    surface = []
+    np.stack(list(caustics(surface))).tofile(OUT / 'Sunlight.rg8')
+    ripples(surface).tofile(OUT / 'Ripples.rg8')

@@ -4,6 +4,7 @@
 // Water cells, cell frame stamps and the fallback path stay the game's own.
 #include "WorldQueue.h"
 #include "FrameStats.h"
+#include "../SmoothTerrain/SmoothTerrainApi.h"
 
 #include "Contents/Effects/Primitives/EffectPrim.h"
 #include "Contents/Ground/GroundGeometry.h"
@@ -159,7 +160,11 @@ namespace {
       for (int column = rectangle[0]; column <= rectangle[2]; ++column) {
         const GroundCell& cell = ground.cells[static_cast<unsigned>(column) + static_cast<unsigned>(row) * static_cast<unsigned>(ground.width)];
         if (cell.top) {
-          AddQuad(node.meshes, *cell.top, node.state);
+          if (const auto* patch = TerrainFor(cell.top)) {
+            for (const auto& part : *patch) AddQuad(node.meshes, part, node.state);
+          } else {
+            AddQuad(node.meshes, *cell.top, node.state);
+          }
           // BuildWaterPrimitive rejects a cell unless a corner exceeds the instantaneous
           // water level. Only remove cells below the minimum over the whole wave cycle.
           const int partition = ground.waterPartitioned ?

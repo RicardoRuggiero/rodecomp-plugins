@@ -32,7 +32,9 @@ namespace gamecontrol {
     // Host.cpp: off the game thread.
     PluginList, PluginSet, PluginEnable, PluginDisable, ClientRestart, ClientLaunch, Instances,
     // Internal: the game's own quit (MM_QUIT), used by client_restart.
-    Quit,
+    Quit, Extension,
+    // Panel.cpp: extension panels (game thread, world ready).
+    Panels, PanelSet,
   };
 
   // What the instance registry records about the game (written by the game thread on change).
@@ -45,6 +47,13 @@ namespace gamecontrol {
   Json Call(Tool tool, const Json& arguments);
   bool StartServer(int port, const RoHostApi* host);
   int ServerPort();
+  bool InstallPanel(const RoHostApi* host);
+  void UpdatePanel(CGameMode* game, ULONGLONG now);
+  void LogAction(const char* tool, bool failed, ULONGLONG elapsed);
+  // Validate every key against plugins\<plugin>.toml, then replace the file once.
+  void SaveSettings(const std::string& plugin, const Json& values);
+  // The installed manifest's category (plugins\<plugin>.toml), or "" when unreadable.
+  std::string PluginCategory(const std::string& plugin);
   // A tool call on another client's GameControl (127.0.0.1:port); its result, or throws its error text.
   Json RemoteTool(int port, const char* tool, const Json& arguments, DWORD timeoutMs);
 
@@ -65,6 +74,8 @@ namespace gamecontrol {
   Json SendGameMessage(const Json& arguments, CMode& mode, CGameMode* game);
   // Game thread only, with the world ready: every tool after SendMsg in Tool.
   Json RunAction(Tool tool, const Json& arguments, CGameMode& game);
+  Json RunExtension(CGameMode& game, const Json& request);
+  Json RunPanels(Tool tool, const Json& arguments, CGameMode& game);
   Json RunForm(Tool tool, const Json& arguments);
 }
 

@@ -1,12 +1,12 @@
 name = "GameControl"
 category = "System"
-version = "1.7.0"
+version = "1.13.0"
 description = "Development tool for automated testing. Lets local tools control the game without clicking or typing. Off by default."
-libs = ["ws2_32.lib", "crypt32.lib", "winmm.lib"]
+libs = ["ws2_32.lib", "crypt32.lib", "winmm.lib", "user32.lib", "gdi32.lib"]
 
 [settings.Enabled]
 type = "bool"
-label = "Enable game control"
+label = "Enable game control and the Pause/Break panel"
 description = "Lets programs on this computer issue game commands through MCP. Enable only on a test client."
 default = false
 

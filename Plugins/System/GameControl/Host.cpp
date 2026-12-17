@@ -777,6 +777,37 @@ int CurrentPerfMonitorPort() {
   return PerfMonitorPort();
 }
 
+std::string PluginCategory(const std::string& plugin) {
+  AcquireSRWLockShared(&g_fileLock);
+  std::string category;
+  try { category = Manifest(plugin)["category"].value_or(std::string()); } catch (const std::exception&) {}
+  ReleaseSRWLockShared(&g_fileLock);
+  return category;
+}
+
+void SaveSettings(const std::string& plugin, const Json& values) {
+  if (!values.is_object()) throw std::invalid_argument("Panel settings must be a JSON object.");
+  AcquireSRWLockExclusive(&g_fileLock);
+  try {
+    const std::wstring path = PluginsPath(Wide(plugin) + L".toml");
+    std::string text;
+    if (!ReadText(path, text)) throw std::runtime_error("plugins\\" + plugin + ".toml is missing.");
+    const toml::table manifest = Manifest(plugin);
+    for (const auto& member : values.object_range()) {
+      const std::string key(member.key());
+      const toml::table& declaration = Declaration(manifest, plugin, key);
+      if (const std::string why = CheckValue(declaration, member.value()); !why.empty())
+        throw std::invalid_argument("setting " + key + ": " + why);
+      text = SetValueLine(text, key, "value = " + TomlValue(member.value()));
+    }
+    ReplaceText(path, text);
+  } catch (...) {
+    ReleaseSRWLockExclusive(&g_fileLock);
+    throw;
+  }
+  ReleaseSRWLockExclusive(&g_fileLock);
+}
+
 Json CallHost(Tool tool, const Json& arguments) {
   switch (tool) {
   case Tool::PluginList: return PluginList();

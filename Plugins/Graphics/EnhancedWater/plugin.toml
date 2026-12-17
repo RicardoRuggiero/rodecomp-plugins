@@ -1,11 +1,11 @@
 name = "EnhancedWater"
 category = "Graphics"
-version = "1.3.2"
-description = "Adds waves, reflections, depth and shore foam to water. On by default."
+version = "1.11.0"
+description = "Adds waves, reflections, depth, shore foam, wakes, floating boats and swaying sea plants to water. On by default."
 
 [dependencies]
 GraphicsCore = "^1.0.0"
-RenderLayer = "^0.7.0"
+RenderLayer = "^0.7.1"
 
 [vendor]
 includes = ["ThirdParty/reshade/include"]
@@ -18,3 +18,75 @@ default = 0.8
 min = 0.0
 max = 1.0
 step = 0.05
+
+[settings.Foam]
+type = "int"
+label = "Shore foam (%)"
+description = "How much foam the breaking waves leave on the beach; 100 is the designed amount."
+default = 37
+min = 0
+max = 200
+
+[settings.Ripples]
+type = "int"
+label = "Ripples (%)"
+description = "How strong the small ripples on the surface are; 100 is the designed amount."
+default = 45
+min = 0
+max = 200
+
+[settings.Refraction]
+type = "int"
+label = "Refraction (%)"
+description = "How much the waves bend the view of the bottom; 100 is the designed amount."
+default = 69
+min = 0
+max = 200
+
+[settings.Reflections]
+type = "int"
+label = "Sky reflection (%)"
+description = "How much of the sky the surface reflects; 100 is the designed amount."
+default = 146
+min = 0
+max = 200
+
+[settings.Caustics]
+type = "int"
+label = "Sunlight on the bottom (%)"
+description = "How bright the dancing sunlight on the shallow bottom is; 100 is the designed amount."
+default = 100
+min = 0
+max = 200
+
+[settings.Glints]
+type = "int"
+label = "Sun glints (%)"
+description = "How bright the sparkles of the sun on the waves are; 100 is the designed amount."
+default = 42
+min = 0
+max = 200
+
+[settings.Wakes]
+type = "int"
+label = "Wakes (%)"
+description = "How strongly characters wading through water send ripples out around them and churn it white; 100 is the designed amount, 0 leaves the water undisturbed."
+default = 143
+min = 0
+max = 200
+
+[settings.Floating]
+type = "int"
+label = "Floating boats (%)"
+description = "How much boats rise, sink and rock with the waves; 100 is the full movement, 0 keeps them still."
+default = 65
+min = 0
+max = 200
+
+[settings.SeaPlants]
+type = "int"
+label = "Swaying sea plants (%)"
+description = "How much corals and seaweed in the water sway with the waves; 100 is the designed amount, 0 keeps them still."
+default = 100
+min = 0
+max = 200

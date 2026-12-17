@@ -67,6 +67,7 @@ namespace enhanced {
     float radius;           // world half-size of the area that receives shadows
     float opacity;          // 0..1
     float softness;         // penumbra scale; 1 is natural
+    float normalRadius;     // terrain receiver normal footprint, zero without SmoothTerrain
   };
 
   // RenderLayerStage_Opaque, with this frame's readable depth requested: draws the shadows onto frame.target. False

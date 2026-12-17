@@ -1,11 +1,11 @@
 name = "RealTimeShadows"
 category = "Graphics"
-version = "3.1.1"
-description = "Replaces the game's shadows with soft shadows from terrain, buildings, trees and characters on DirectX 9 and 12. Uses the map's light or follows the sun and moon with DayNightCycle. On by default when enabled."
+version = "3.3.0"
+description = "Replaces the game's shadows with soft shadows from terrain, buildings, trees and characters, on renderers that support graphics effects. Uses the map's light or follows the sun and moon with DayNightCycle. On by default when enabled."
 
 [dependencies]
 GraphicsCore = "^1.0.0"
-RenderLayer = "^0.7.0"
+RenderLayer = "^0.7.3"
 OptimizeSwitch = "^2.0.0"
 
 [vendor]
@@ -28,6 +28,15 @@ default = 0.3
 min = 0.0
 max = 2.0
 step = 0.1
+
+[settings.NormalRadius]
+type = "float"
+label = "Shadow smoothing on slopes"
+description = "How wide an area of ground smooths the shadow's edge on curved slopes, as a share of a ground cell: higher hides the ground's grid in low sunlight. Needs SmoothTerrain."
+default = 0.75
+min = 0.0
+max = 1.5
+step = 0.05
 
 [settings.ShadowQuality]
 type = "enum"

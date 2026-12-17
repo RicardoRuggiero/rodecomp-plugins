@@ -1,6 +1,7 @@
 // Every client computes the same hour from UTC. RealTime follows daylight in a fixed time zone; Cycle counts
 // DayMinutes-long days from 1970-01-01. The sun's elevation sets the light, sky and shadows together.
 #include "GraphicsCoreApi.h"
+#include "../../System/GameControl/GameControlApi.h"
 #include "RoPlugin.h"
 
 #include "Client/Mode/CGameMode.h"
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <type_traits>
 
@@ -25,6 +27,9 @@ namespace daynight {
     struct {
       bool realTime;
       int dayMinutes;
+      int fixedMinutes = -1;  // Fixed: the visual hour never moves
+      bool manual;            // ManualSun: light from azimuth/elevation instead of the hour's sun
+      int azimuth, elevation;
       float utcOffset;  // hours
       SummerTime summer;
       float latitude, longitude;  // degrees: where RealTime's sunrise and sunset are taken
@@ -184,6 +189,7 @@ namespace daynight {
     }
 
     float CurrentHour() {
+      if (g_config.fixedMinutes >= 0) return g_config.fixedMinutes / 60.0f;
       const double utc = UtcSeconds();
       if (g_config.realTime) return RealHour(utc);
       const double day = g_config.dayMinutes * 60.0;
@@ -211,21 +217,132 @@ namespace daynight {
       return up;
     }
 
+    // The panel's preview. preset 0 follows the configured mode; manual starts as configured.
+    struct Preview {
+      int preset = 0, minutes = 720, azimuth = 0, elevation = 30;
+      bool manual = false;
+    } preview, saved;
+    bool configured;
+    float visualHour;
+    constexpr const wchar_t* presets[] = {L"Configured",L"Dawn",L"Noon",L"Sunset",L"Night",L"Custom"};
+    constexpr int hours[] = {0,5,12,19,0};
+    using gamecontrol::ControlKind;
+    const gamecontrol::PanelControl controls[] = {
+      {L"Outdoor light",ControlKind::Choice,presets,0,5,
+       [](CGameMode&){return preview.preset;}, [](CGameMode&,int i){
+         preview.preset=i;
+         preview.manual=false;
+         if(i>0 && i<5) preview.minutes=60*hours[i];
+       }},
+      {L"Time of day",ControlKind::Time,nullptr,0,1439,
+       [](CGameMode&){return preview.preset || !configured?preview.minutes:int(visualHour*60)%1440;},
+       [](CGameMode&,int v){preview.preset=5;preview.minutes=v;}},
+      {L"Manual light direction",ControlKind::Toggle,nullptr,0,1,
+       [](CGameMode&){return int(preview.manual);}, [](CGameMode&,int v){preview.manual=v!=0;}},
+      {L"Azimuth (degrees from +Z)",ControlKind::Range,nullptr,0,359,
+       [](CGameMode&){return preview.azimuth;}, [](CGameMode&,int v){preview.azimuth=v;preview.manual=true;}},
+      {L"Elevation (degrees)",ControlKind::Range,nullptr,1,89,
+       [](CGameMode&){return preview.elevation;}, [](CGameMode&,int v){preview.elevation=v;preview.manual=true;}},
+      {L"Restore saved sky",ControlKind::Action,nullptr,0,0,nullptr,[](CGameMode&,int){preview=saved;}},
+    };
+    const gamecontrol::ExtensionPanel panel={L"Sky",L"Outdoor maps. Changes fade in; Save keeps the time and light direction.",controls,unsigned(std::size(controls)),
+      [](CGameMode& game,wchar_t* text,unsigned size){
+        if(!game.canRotateView) swprintf_s(text,size,L"Indoor map: original lighting");
+        else if(!configured && !preview.preset && !preview.manual) swprintf_s(text,size,L"Map lighting");
+        else {
+          float light[3]; enhanced::GraphicsCore_SunTowards(light,-0.55f);
+          const int minutes=preview.preset?preview.minutes:int(visualHour*60)%1440;
+          swprintf_s(text,size,L"%02d:%02d  |  Shadow direction %.2f, %.2f, %.2f",minutes/60,minutes%60,light[0],light[1],light[2]);
+        }
+      }};
+
+    // Shown values ease towards the target over about half a second, so a preset or a slider fades instead of
+    // jumping. A frame after a gap (another map, indoors, the first one) starts at the target.
+    struct {
+      enhanced::SkyFrame frame;
+      ULONGLONG at;
+    } g_shown;
+
+    void Ease(enhanced::SkyFrame& sky) {
+      const ULONGLONG now = GetTickCount64();
+      const ULONGLONG gap = now - g_shown.at;
+      g_shown.at = now;
+      if (gap > 1000) {
+        g_shown.frame = sky;
+        return;
+      }
+      const float k = 1.0f - std::exp(-static_cast<float>(gap) / 180.0f);
+      auto& shown = g_shown.frame;
+      const auto* to = reinterpret_cast<const float*>(&sky.look);
+      auto* look = reinterpret_cast<float*>(&shown.look);
+      for (int i = 0; i < kLookFloats; ++i) look[i] += (to[i] - look[i]) * k;
+      float length = 0;
+      for (int i = 0; i < 3; ++i) {
+        shown.towards[i] += (sky.towards[i] - shown.towards[i]) * k;
+        length += shown.towards[i] * shown.towards[i];
+      }
+      length = std::sqrt(length);
+      if (length > 1e-4f) for (float& v : shown.towards) v /= length;
+      else std::copy_n(sky.towards, 3, shown.towards);
+      shown.shadowScale += (sky.shadowScale - shown.shadowScale) * k;
+      shown.night += (sky.night - shown.night) * k;
+      sky = shown;
+    }
+
     bool UpdateSky(enhanced::SkyFrame& sky) {
       // Indoor maps (the fixed camera) keep their light.
       const CGameMode* mode = g_modeMgr.GetGameMode();
       if (!mode || !mode->canRotateView) return false;
 
-      const float hour = CurrentHour();
+      if (!configured && !preview.preset && !preview.manual) return false;
+      const float hour = preview.preset ? preview.minutes/60.f : configured ? CurrentHour() : 12.f;
+      visualHour = hour;
       const float up = SunAt(hour, sky.towards);
+      if (preview.manual) {
+        const float a=preview.azimuth*kDegree, e=preview.elevation*kDegree;
+        sky.towards[0]=std::sin(a)*std::cos(e);
+        sky.towards[1]=-std::sin(e);
+        sky.towards[2]=std::cos(a)*std::cos(e);
+      }
       const float elevation = std::asin(std::clamp(up, -1.0f, 1.0f)) / kDegree;
-      const float lit = std::fabs(elevation);
-      sky.shadowScale = Smooth(1.0f, 5.0f, lit) * (0.75f + 0.25f * Smooth(5.0f, 20.0f, lit)) * (up >= 0.0f ? 1.0f : 0.10f);
+      const float lit = preview.manual ? float(preview.elevation) : std::fabs(elevation);
+      // The sun still casts at dawn and sunset (GraphicsCore keeps its direction at least 33 degrees up), and the
+      // moon casts faint shadows all night. Sun and moon meet at the horizon with the same strength, so the switch
+      // from one to the other doesn't flash.
+      sky.shadowScale = preview.manual || up >= 0.0f ? 0.35f + 0.65f * Smooth(0.0f, 20.0f, lit)
+                                                     : 0.22f + 0.13f * (1.0f - Smooth(0.0f, 6.0f, lit));
       sky.night = 1.0f - Smooth(-0.06f, 0.12f, up);
       sky.look = hour < 12.0f ? Blend(kMorning, elevation) : Blend(kEvening, elevation);
+      Ease(sky);
       return true;
     }
   }
+}
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return &daynight::panel; }
+
+// A preset or a moved time becomes the Fixed time of day; Configured keeps the mode. The light direction is kept
+// either way.
+RO_PLUGIN_EXPORT const char* GameControl_PanelSettingsV1(bool written) {
+  using namespace daynight;
+  static char text[192];
+  if (written) {
+    if (preview.preset) {
+      g_config.realTime = false;
+      g_config.dayMinutes = 0;
+      g_config.fixedMinutes = preview.minutes;
+      configured = true;
+    }
+    preview.preset = 0;
+    saved = preview;
+    return text;
+  }
+  int used = 0;
+  if (preview.preset) used = std::snprintf(text, sizeof(text), "{\"TimeOfDay\":\"Fixed\",\"FixedTime\":%d,", preview.minutes);
+  else used = std::snprintf(text, sizeof(text), "{");
+  std::snprintf(text + used, sizeof(text) - used, "\"ManualSun\":%s,\"SunAzimuth\":%d,\"SunElevation\":%d}",
+                preview.manual ? "true" : "false", preview.azimuth, preview.elevation);
+  return text;
 }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
@@ -249,10 +366,23 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   } else if (std::strcmp(mode, "Cycle") == 0) {
     g_config.dayMinutes = static_cast<int>(std::clamp(host->SettingInt(kName, "DayMinutes"), 1ll, 1440ll));
     host->Log("%s: time of day: a %d-minute day, the same on every client", kName, g_config.dayMinutes);
+  } else if (std::strcmp(mode, "Fixed") == 0) {
+    g_config.fixedMinutes = static_cast<int>(std::clamp(host->SettingInt(kName, "FixedTime"), 0ll, 1439ll));
+    host->Log("%s: time of day: always %02d:%02d", kName, g_config.fixedMinutes / 60, g_config.fixedMinutes % 60);
   } else {
     host->Log("%s: time of day off", kName);
-    return true;
   }
+  g_config.manual = host->SettingBool(kName, "ManualSun");
+  g_config.azimuth = static_cast<int>(std::clamp(host->SettingInt(kName, "SunAzimuth"), 0ll, 359ll));
+  g_config.elevation = static_cast<int>(std::clamp(host->SettingInt(kName, "SunElevation"), 1ll, 89ll));
+  if (g_config.manual) host->Log("%s: light from azimuth %d, elevation %d", kName, g_config.azimuth, g_config.elevation);
+  // The panel's hour starts at FixedTime (the plugin manager's default) when no mode drives the sky.
+  saved.minutes = static_cast<int>(std::clamp(host->SettingInt(kName, "FixedTime"), 0ll, 1439ll));
+  saved.manual = g_config.manual;
+  saved.azimuth = g_config.azimuth;
+  saved.elevation = g_config.elevation;
+  preview = saved;
+  configured = g_config.realTime || g_config.dayMinutes > 0 || g_config.fixedMinutes >= 0;
   if (!enhanced::GraphicsCore_RegisterSky(UpdateSky)) {
     host->Log("%s: another sky provider is already registered", kName);
     return false;

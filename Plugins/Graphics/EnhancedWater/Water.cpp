@@ -1,7 +1,7 @@
 // Water. GroundGeometry::DrawWaterCell (hooked) builds one quad per water cell and submits it; the shared
 // CRenderer::Submit hook hands it to OnWaterSubmit.
-// - Continuous waves, every renderer: GroundGeometry::UpdateWater (hooked) advances the wave's phase once per game tick
-//   (60 a second); each frame draws the phase between the last two ticks.
+// - CWorld::InitializeSpatial: include the water plane in terrain culling before the first visibility query.
+// - GroundGeometry::UpdateWater (hooked) timestamps the native wave for interpolation on the fallback path.
 // - DirectX 9 and 12 (RenderLayer): the quad is remembered with its corners in the world. RenderLayer's draw callback
 //   runs for each command the renderer's queues draw: a remembered quad is drawn by the water pass instead
 //   (WaterEffect.h), in the game's own order among the sprites, so a character standing in the water is seen through
@@ -9,8 +9,10 @@
 // - When the pass is unavailable: ripples drift across the game's water (its texture coordinates and colour move with
 //   two waves). DirectX 7 keeps the game's water.
 #include "Water.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include "WaterEffect.h"
+#include "../SmoothTerrain/SmoothTerrainApi.h"
 
 #include "GraphicsCoreApi.h"
 #include "RenderLayerApi.h"
@@ -20,6 +22,7 @@
 #include "Client/Mode/CGameMode.h"
 #include "Client/Mode/ModeMgr.h"
 #include "Contents/Ground/GroundGeometry.h"
+#include "Contents/World/World.h"
 #include "Contents/World/WorldModelLoading.h"
 #include "Render/Primitives/RenderPrimitive.h"
 #include "Render/Primitives/RenderQueues.h"
@@ -41,6 +44,56 @@ namespace enhanced {
     // A run of water quads starts with a copy of the picture; sprites drawn between two runs must be in the next
     // one's. Past this many runs in a frame the rest is drawn as the game's water.
     constexpr int kMaxRuns = 32;
+
+    decltype(&CWorld::InitializeSpatial) g_initializeSpatial;
+
+    // DrawLit only submits water for visible leaves. A submerged leaf's bed can be below the
+    // viewport while its water is still visible. Cover the entire wet quad, including shared
+    // cells that straddle a leaf boundary, without changing the cell ranges or terrain heights.
+    bool IncludeWater(WorldSpatialTree& node, int depth) {
+      bool changed = false;
+      const auto include = [&](int axis, float low, float high) {
+        // ModelsAt uses the X/Z centres as split planes. Grow symmetrically around them.
+        const float radius = std::max(node.center[axis] - low, high - node.center[axis]);
+        if (radius <= node.halfSize[axis]) return;
+        node.halfSize[axis] = radius;
+        node.minimum[axis] = node.center[axis] - radius;
+        node.maximum[axis] = node.center[axis] + radius;
+        changed = true;
+      };
+      if (depth == 5) {
+        const auto& ground = *node.ground;
+        const auto& rect = node.groundCells;
+        for (int row = rect[1]; row <= rect[3]; ++row) {
+          for (int col = rect[0]; col <= rect[2]; ++col) {
+            const auto& cell = ground.cells[row * ground.width + col];
+            if (!cell.top) continue;
+            const float level = ground.WaterLevel(col, row);
+            for (const auto& vertex : cell.top->vertices) {
+              if (vertex.position[1] <= level) continue;
+              include(0, cell.corners[0][0], cell.corners[3][0]);
+              include(1, level, level);
+              include(2, cell.corners[0][2], cell.corners[3][2]);
+              break;
+            }
+          }
+        }
+      } else {
+        for (auto* child : node.children) {
+          if (!IncludeWater(*child, depth + 1)) continue;
+          for (int axis = 0; axis < 3; ++axis) include(axis, child->minimum[axis], child->maximum[axis]);
+        }
+      }
+      return changed;
+    }
+
+    struct WorldHook : CWorld {
+      void InitializeSpatialDetour() {
+        (this->*g_initializeSpatial)();
+        // Both RSW-supplied and runtime-computed bounds are final here. RendererCore hasn't cached them yet.
+        if (g_water > 0.0f) IncludeWater(spatial, 0);
+      }
+    };
 
     void (GroundGeometry::*g_update)();
     void (GroundGeometry::*g_draw)(int, int, GroundCell&, const float*, const float*);
@@ -75,7 +128,12 @@ namespace enhanced {
           const int i = y * w + x;
           const auto& cell = ground.cells[i];
           const auto& z = cell.heights;
-          const float d = (z[0] + z[1] + z[2] + z[3]) * 0.25f - ground.WaterLevel(x, y);
+          const auto* patch = TerrainFor(cell.top);
+          // The adaptive grid always contains the exact centre knot. Use it
+          // for the centre-distance field regardless of subdivision density.
+          const float bed = patch ? patch->parts[(patch->divisions/2)*(patch->divisions+1)].vertices[0].position[1]
+                                  : (z[0] + z[1] + z[2] + z[3]) * 0.25f;
+          const float d = bed - ground.WaterLevel(x, y);
           distance[i] = cell.top && d > 0 ? 8.0f : -8.0f;
         }
       }
@@ -121,6 +179,7 @@ namespace enhanced {
       WaterFrame water;
       int runs;
       bool refused;  // past kMaxRuns, or the pass failed
+      WakeImage wake;
     } g_published[2];
 
     // Draw and release report device failures to the next frame built on the game thread.
@@ -180,15 +239,22 @@ namespace enhanced {
         }
         auto& surface = waterSurfaces[partition];
         const float phase = surface.phase;
-        // Sample between the last two native phases. Subtract the actual step instead of lerping
-        // wrapped angles: +179 -> -179 must move two degrees, not spin backwards a full turn.
-        surface.phase = phase - (1.0f - g_clock.fraction) * surface.parameters.speed * g_water;
+        const float amplitude = surface.parameters.height;
+        if (g_building.useRipples) {
+          // Subtract the step rather than interpolating across the native angle wrap.
+          surface.phase = phase - (1.0f - g_clock.fraction) * surface.parameters.speed * g_water;
+        } else {
+          // DrawWaterCell tests visibility and writes the corners with the same diagonal sine.
+          // Use its level-only path for both so cells don't pop on and off as the tide passes.
+          surface.parameters.height = 0.0f;
+        }
         const CellScope scope{column, row, surface.texture, &cell, width + 1};
         const auto* previous = g_cell;
         g_cell = &scope;
         (this->*g_draw)(column, row, cell, matrix, ambient);
         g_cell = previous;
         surface.phase = phase;
+        surface.parameters.height = amplitude;
       }
     };
 
@@ -280,7 +346,7 @@ namespace enhanced {
       const float direct = daylight * std::clamp((sun[0] - 0.25f) * 1.34f, 0.0f, 1.0f);
       frame.tint = frame.strength * water.tint * (0.62f + 0.38f * direct);
       // Modulate around unit irradiance so the bright folds don't overpower the painted bed.
-      frame.caustics = 0.45f * frame.strength * water.sun * direct;
+      frame.caustics = 0.30f * frame.strength * water.sun * direct;
       frame.glints = frame.strength * (0.12f + 0.88f * direct * water.sun);
       for (int i = 0; i < 3; ++i) {
         const float illumination = 0.14f + 0.55f * sky[i] + 0.46f * daylight;
@@ -299,6 +365,12 @@ namespace enhanced {
       // The sun or moon of the time of day, else the map's own light, kept above the horizon.
       GraphicsCore_SunTowards(frame.towardsLight, -0.34f);
       frame.numerator = g_projectionDepthNumerator;
+      std::copy_n(m, 12, frame.view);
+      const auto& viewport = g_renderer->viewport;
+      frame.viewport[0] = viewport.scaleX;
+      frame.viewport[1] = viewport.scaleY;
+      frame.viewport[2] = static_cast<float>(viewport.centerX);
+      frame.viewport[3] = static_cast<float>(viewport.centerY);
       // Project() multiplies view x,y by viewport scale * numerator / view z.
       for (int i = 0; i < 3; ++i) {
         frame.right[i] = m[3 * i] / (g_renderer->viewport.scaleX * frame.numerator);
@@ -317,6 +389,19 @@ namespace enhanced {
       frame.strength = g_water;
       frame.tile = g_building.tile;
       Reflections(frame);
+      // Panel edits fade in over about half a second instead of jumping.
+      static gamecontrol::Eased eased[9];
+      const ULONGLONG now = GetTickCount64();
+      const auto step = [&](int i, int percent) { return eased[i].Step(percent / 100.f, now, 0.18f); };
+      frame.caustics *= step(0, g_preview.caustics);
+      frame.foamScale = step(1, g_preview.foam);
+      frame.rippleScale = step(2, g_preview.ripples);
+      frame.bendScale = step(3, g_preview.refraction);
+      frame.reflectionScale = step(4, g_preview.reflections);
+      frame.highlightScale = step(5, g_preview.glints);
+      frame.wakeScale = step(6, g_preview.wakes);
+      frame.floatScale = step(7, g_preview.floating);
+      frame.swayScale = step(8, g_preview.swaying);
       // Fog is per vertex, in the specular colour's alpha. DX9's ApplyFog also disables it on unsupported devices.
       frame.fog = g_renderer->fog.enabled == 1 && g_renderer->fog.supported;
       frame.fogColor[0] = ((g_worldOverlayColor >> 16) & 255) / 255.0f;
@@ -332,7 +417,11 @@ namespace enhanced {
       published.quads.swap(g_building.quads);
       g_building.quads.clear();
       g_building.frame.reset();
-      if (!published.quads.empty()) published.water = CaptureFrame();
+      if (!published.quads.empty()) {
+        published.water = CaptureFrame();
+        PublishWakes(published.wake, published.water.wakeScale, published.water.floatScale, published.water.swayScale);
+        published.water.wake = &published.wake;
+      }
       published.runs = 0;
       published.refused = false;
     }
@@ -354,9 +443,9 @@ namespace enhanced {
       const auto& corners = published.quads.find(original)->second;
       WaterVertex quad[4];
       for (int i = 0; i < 4; ++i) {
-        const RenderVertex& v = command->vertices[i];
-        const float* p = corners.world[i];
-        quad[i] = {v.x, v.y, v.z, v.rhw, v.diffuse, v.specular, v.u, v.v, p[0], p[1], p[2], corners.shore[i]};
+        const auto& v = command->vertices[i];
+        const auto& p = corners.world[i];
+        quad[i] = {p[0], p[1], p[2], corners.shore[i], v.diffuse, v.specular, v.u, v.v};
       }
       if (DrawWaterQuad(draw, published.water, quad)) return true;
       published.refused = true;
@@ -364,6 +453,17 @@ namespace enhanced {
       return false;
     }
 
+    // RENDERERDX12_GPUTIME=1 only: the end of the alpha queues the water quads were drawn in ("before water" is marked
+    // by the frame's first quad), so the span covers the water and the sprites between its quads.
+    bool GpuTiming() {
+      char flag[4] = {};
+      return GetEnvironmentVariableA("RENDERERDX12_GPUTIME", flag, sizeof(flag)) && flag[0] == '1';
+    }
+
+    void MarkWater(const RenderLayerFrame& frame, RenderLayerStage stage, void*) {
+      const auto& published = g_published[frame.publishedIndex & 1];
+      if (stage == RenderLayerStage_Alpha && published.runs > 0) RenderLayer_MarkGpu(frame, "water and alpha queues");
+    }
 
     void Release(reshade::api::device* device, void*) {
       ReleaseWaterEffect(device);
@@ -374,7 +474,7 @@ namespace enhanced {
   void OnWaterSubmit(CRenderer&, RenderCommand* command, int flags) {
     if (!g_cell || flags != RSF_ALPHA || command->vertexCount != 4 || command->texture != g_cell->texture) return;
     if (!g_building.useRipples) {
-      // BuildWaterPrimitive projected these corners (their heights are the cell's wave).
+      // BuildWaterPrimitive projected these corners at the partition's water level.
       Corners corners;
       const int start = g_cell->row * g_cell->stride + g_cell->column;
       for (int i = 0; i < 4; ++i) {
@@ -409,11 +509,14 @@ namespace enhanced {
     if (!QueryPerformanceFrequency(&frequency)) return false;
     g_secondsPerCount = 1.0 / frequency.QuadPart;
     PrepareWaterEffect();
-    return GraphicsCore_RegisterCleanup(ForgetShore) &&
+    return GraphicsCore_RegisterCleanup(ForgetShore) && InstallWakes(host) &&
+           ro::Hook(host, &CWorld::InitializeSpatial, &WorldHook::InitializeSpatialDetour, g_initializeSpatial, kName) &&
            ro::HookVirtual<&GroundGeometry::UpdateWater>(host, &GroundHook::UpdateDetour, g_update, kName) &&
            ro::Hook(host, &GroundGeometry::DrawWaterCell, &GroundHook::DrawDetour, g_draw, kName) &&
            // Both ground paths still call DrawWaterCell; no opaque geometry belongs to water.
-           RenderLayer_AddPublishCallback(&Publish, nullptr) && RenderLayer_AddDrawCallback(&DrawQuad, nullptr, &IsQuad) &&
+           RenderLayer_AddPublishCallback(&Publish, nullptr) && RenderLayer_AddScopedDraw(&DrawQuad, nullptr, &IsQuad,
+               [](bool, CTexture* const*, unsigned) { return true; }) &&
+           (!GpuTiming() || RenderLayer_AddStageCallback(&MarkWater, nullptr)) &&
            RenderLayer_AddReleaseCallback(&Release, nullptr);
   }
 }

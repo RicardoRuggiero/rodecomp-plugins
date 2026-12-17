@@ -574,7 +574,7 @@ DamageDigits.Sp.label=Prism — SP recovery
 DamageNumbers.description=Floating damage and heal numbers show their full value instead of stopping at 999999 when the game's extended damage display is off.
 
 # DayNightCycle
-DayNightCycle.description=Moves the sun across outdoor maps, changing the light, shadows and water from dawn to night. Choose Real time or Fast cycle to start.
+DayNightCycle.description=Moves the sun across outdoor maps, changing the light, shadows and water from dawn to night. Choose Real time, Fast cycle or Fixed time to start.
 DayNightCycle.TimeOfDay.label=Time of day
 DayNightCycle.TimeOfDay.description=Days and nights on outdoor maps: the sun moves, the light and the colours follow it from dawn to night, shadows and water follow the sun, and lamps and lit windows keep their glow in the dark. Every player sees the same hour, taken from each computer's own clock in universal time, so no server is needed; set it the same for everyone who plays together. Indoor maps keep their own light.
 DayNightCycle.TimeOfDay.Off.label=Off
@@ -583,6 +583,16 @@ DayNightCycle.TimeOfDay.RealTime.label=Real time
 DayNightCycle.TimeOfDay.RealTime.description=The real hour in the chosen time zone; nights are longer in winter and shorter in summer.
 DayNightCycle.TimeOfDay.Cycle.label=Fast cycle
 DayNightCycle.TimeOfDay.Cycle.description=A full day lasts a set number of real minutes.
+DayNightCycle.TimeOfDay.Fixed.label=Fixed time
+DayNightCycle.TimeOfDay.Fixed.description=The sun stays at one hour of the day.
+DayNightCycle.FixedTime.label=Fixed time (minutes after midnight)
+DayNightCycle.FixedTime.description=The hour the sun stays at, in minutes after midnight: 720 is noon, 1140 is 19:00.
+DayNightCycle.ManualSun.label=Set the light direction
+DayNightCycle.ManualSun.description=The light comes from the direction below instead of the sun's place in the sky; the hour still sets the colours.
+DayNightCycle.SunAzimuth.label=Light direction (degrees)
+DayNightCycle.SunAzimuth.description=Where the light comes from, turning from the map's south: 0 to 359.
+DayNightCycle.SunElevation.label=Light height (degrees)
+DayNightCycle.SunElevation.description=How high above the horizon the light is: 1 is grazing, 89 is straight overhead.
 DayNightCycle.DayMinutes.label=Day length (minutes)
 DayNightCycle.DayMinutes.description=How many real minutes a full day and night take.
 DayNightCycle.UtcOffset.label=Time zone (hours from UTC)
@@ -625,9 +635,27 @@ DisableEffects.Hallucination.label=No hallucination screen
 DisableEffects.Hallucination.description=Hallucination no longer makes your screen wave and turn upside down. Damage numbers still show scrambled values.
 
 # EnhancedWater
-EnhancedWater.description=Adds waves, reflections, depth and shore foam to water. On by default.
+EnhancedWater.description=Adds waves, reflections, depth, shore foam, wakes, floating boats and swaying sea plants to water. On by default.
 EnhancedWater.Water.label=Water
 EnhancedWater.Water.description=Gentle waves, reflections and shore foam. Sunlight dances on the bottom in clear shallows, and tropical waters turn from turquoise to deep blue. Adjust the strength of the effect, or set it to 0 for the game's water.
+EnhancedWater.Foam.label=Shore foam (%)
+EnhancedWater.Foam.description=How much foam the breaking waves leave on the beach; 100 is the designed amount.
+EnhancedWater.Ripples.label=Ripples (%)
+EnhancedWater.Ripples.description=How strong the small ripples on the surface are; 100 is the designed amount.
+EnhancedWater.Refraction.label=Refraction (%)
+EnhancedWater.Refraction.description=How much the waves bend the view of the bottom; 100 is the designed amount.
+EnhancedWater.Reflections.label=Sky reflection (%)
+EnhancedWater.Reflections.description=How much of the sky the surface reflects; 100 is the designed amount.
+EnhancedWater.Caustics.label=Sunlight on the bottom (%)
+EnhancedWater.Caustics.description=How bright the dancing sunlight on the shallow bottom is; 100 is the designed amount.
+EnhancedWater.Glints.label=Sun glints (%)
+EnhancedWater.Glints.description=How bright the sparkles of the sun on the waves are; 100 is the designed amount.
+EnhancedWater.Wakes.label=Wakes (%)
+EnhancedWater.Wakes.description=How strongly characters wading through water send ripples out around them and churn it white; 100 is the designed amount, 0 leaves the water undisturbed.
+EnhancedWater.Floating.label=Floating boats (%)
+EnhancedWater.Floating.description=How much boats rise, sink and rock with the waves; 100 is the full movement, 0 keeps them still.
+EnhancedWater.SeaPlants.label=Swaying sea plants (%)
+EnhancedWater.SeaPlants.description=How much corals and seaweed in the water sway with the waves; 100 is the designed amount, 0 keeps them still.
 
 # FixMissInitialScale
 FixMissInitialScale.description=The Miss sprite appears at its normal size from the first frame of a missed attack.
@@ -742,11 +770,13 @@ PostProcessing.GradeStrength.label=Colour grade strength
 PostProcessing.GradeStrength.description=How much of the colour grade is applied: 1 is the full look.
 
 # RealTimeShadows
-RealTimeShadows.description=Replaces the game's shadows with soft shadows from terrain, buildings, trees and characters on DirectX 9 and 12. Uses the map's light or follows the sun and moon with DayNightCycle. On by default when enabled.
+RealTimeShadows.description=Replaces the game's shadows with soft shadows from terrain, buildings, trees and characters, on renderers that support graphics effects. Uses the map's light or follows the sun and moon with DayNightCycle. On by default when enabled.
 RealTimeShadows.Shadows.label=Shadows
 RealTimeShadows.Shadows.description=The ground (hills and cliffs), buildings, trees, characters and monsters cast real shadows from the map's sun onto the ground, the buildings and the characters: sharp where they touch the ground, softer further away. They replace the game's own shadows: the round one under characters, and those painted on the ground (from the next map loaded). With the game's Shadow Display setting off, no shadows are drawn at all, not even the game's round ones. The value is how dark the shadows are; 0 keeps the game's own shadows.
 RealTimeShadows.ShadowSoftness.label=Shadow softness
 RealTimeShadows.ShadowSoftness.description=How quickly the edge of a shadow blurs with distance from what casts it: 0 is hard-edged, 1 is natural.
+RealTimeShadows.NormalRadius.label=Shadow smoothing on slopes
+RealTimeShadows.NormalRadius.description=How wide an area of ground smooths the shadow's edge on curved slopes, as a share of a ground cell: higher hides the ground's grid in low sunlight. Needs SmoothTerrain.
 RealTimeShadows.ShadowQuality.label=Shadow quality
 RealTimeShadows.ShadowQuality.description=How finely shadows are drawn. Lower is faster, with slightly coarser and noisier shadow edges. Low by default, for speed.
 RealTimeShadows.ShadowQuality.High.label=High
@@ -817,6 +847,9 @@ SmoothMapAnimations.SmoothAnimations.description=Animated map objects (windmills
 SmoothSprites.description=Smooths character and monster animations with extra frames. On by default.
 SmoothSprites.SmoothSprites.label=Smooth character animations
 SmoothSprites.SmoothSprites.description=Monsters, NPCs and player characters move through extra in-between images generated from their own animation frames, so their animations look several times smoother; the drawn frames are untouched and the in-betweens use only the sprite's own colours. Animations whose frames are too different to connect keep the game's animation. On by default.
+
+# SmoothTerrain
+SmoothTerrain.description=Rounds natural slopes and shorelines without changing where you can walk. Turn off to use the original terrain.
 
 # TorchFire
 TorchFire.description=Draws the torches on the maps anew on renderers that support graphics effects: a live flame instead of the game's blurred red blotch, a soft glow in the air around it, and a warm flickering light on the ground and the walls. On by default.
@@ -1658,7 +1691,7 @@ ExtraDlls.Dlls.description=Loaded in this order once the game has started. The g
 
 # GameControl
 GameControl.description=Development tool for automated testing. Lets local tools control the game without clicking or typing. Off by default.
-GameControl.Enabled.label=Enable game control
+GameControl.Enabled.label=Enable game control and the Pause/Break panel
 GameControl.Enabled.description=Lets programs on this computer issue game commands through MCP. Enable only on a test client.
 GameControl.Port.label=Local port
 GameControl.Port.description=Tools connect to http://127.0.0.1:<port>/mcp. If the port is taken, the first free one of the next nine is used.
@@ -1674,6 +1707,9 @@ LuaOverrides.LoadBefore.label=Files loaded before
 LuaOverrides.LoadBefore.description=Original=Extra, both under Lua Files\\ without extension: the extra file is loaded right before the original.
 LuaOverrides.LoadAfter.label=Files loaded after
 LuaOverrides.LoadAfter.description=Original=Extra, both under Lua Files\\ without extension: the extra file is loaded right after the original. A name starting with \\ is taken from the data folder instead, e.g. \\system\\OngoingQuestInfoList_True=\\system\\MyQuests for custom quests.
+
+# MapDebug
+MapDebug.description=Inspect terrain, textures, water, lighting and objects through GameControl. Press Ctrl+Shift+F8 to cycle map overlays. The overlay starts off.
 
 # RelaunchOnRestart
 RelaunchOnRestart.description=When a Game Settings change needs a restart (resolution, window mode) and you press OK, the client starts itself again with the same arguments instead of opening the restart web address.
