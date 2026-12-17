@@ -138,33 +138,93 @@ namespace {
   };
 
   // The tail of one block and the prefix of the next form a single committed range.
-  // Retire a fully idle slab as a unit, keeping one warm for the next burst.
+  // A launch touches all four pages. Fault them in ahead of the game thread during
+  // bursts, and keep an emptied slab as a spare (or release it on a worker) so the
+  // game thread never waits on VirtualAlloc or VirtualFree mid-burst.
   struct FlashSlab {
     std::uint8_t* base;
     void* free;
     unsigned available;
+    FlashSlab* next;
+    FlashSlab* prev;
   };
   SRWLOCK g_flashLock = SRWLOCK_INIT;
   FlashSlab g_flash[kMaxChunks];
   FlashSlab* g_flashUnits[1u << (32 - kUnitShift)];
   unsigned g_flashCount, g_flashPeak;
 
-  bool PrepareFlash(FlashSlab& slab) {
+  FlashSlab* g_ready;
+  constexpr unsigned kSpareLimit = 4;  // 4 MB committed, 16 MB reserved
+  std::uint8_t* g_spares[kSpareLimit];
+  unsigned g_spareCount;
+  bool g_filling;
+
+  std::uint8_t* PrepareFlash() {
     auto* base = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, kChunkBytes, MEM_RESERVE, PAGE_READWRITE));
-    if (!base) return false;
+    if (!base) return nullptr;
     for (unsigned i = 0; i <= kPerChunk; ++i) {
       auto* boundary = base + i * kBlock;
       const auto tail = i ? kPage : 0;
       if (!VirtualAlloc(boundary - tail, tail + (i < kPerChunk ? kPrefix : 0), MEM_COMMIT, PAGE_READWRITE)) {
         VirtualFree(base, 0, MEM_RELEASE);
-        return false;
+        return nullptr;
       }
     }
-    slab = {base, nullptr, kPerChunk};
-    for (unsigned i = kPerChunk; i-- > 0;) {
+    for (unsigned i = 0; i < kPerChunk; ++i) {
       auto* block = base + i * kBlock;
-      *reinterpret_cast<void**>(block) = slab.free;
-      slab.free = block;
+      *reinterpret_cast<void**>(block) = i + 1 < kPerChunk ? block + kBlock : nullptr;
+    }
+    return base;
+  }
+
+  // Only private, unpublished reservations are touched here. Owner entries and
+  // the list of partially occupied slabs belong to the allocating thread.
+  DWORD WINAPI FillFlash(void*) {
+    for (;;) {
+      auto* base = PrepareFlash();
+      if (base) {
+        for (unsigned i = 0; i < kPerChunk; ++i) {
+          volatile auto* block = base + i * kBlock;
+          for (unsigned p = kPage; p < kPrefix; p += kPage) block[p] = 0;
+          block[kTail] = 0;
+        }
+      }
+      AcquireSRWLockExclusive(&g_flashLock);
+      // GiveFlash may have refilled the spares from emptied slabs meanwhile.
+      std::uint8_t* surplus = nullptr;
+      if (base && g_spareCount < kSpareLimit) g_spares[g_spareCount++] = base;
+      else std::swap(surplus, base);
+      g_filling = base && g_spareCount < kSpareLimit && g_flashCount + g_spareCount < kMaxChunks;
+      const bool done = !g_filling;
+      ReleaseSRWLockExclusive(&g_flashLock);
+      if (surplus) VirtualFree(surplus, 0, MEM_RELEASE);
+      if (done) return 0;
+    }
+  }
+
+  DWORD WINAPI ReleaseFlash(void* base) {
+    VirtualFree(base, 0, MEM_RELEASE);
+    return 0;
+  }
+
+  void LinkFlash(FlashSlab& slab) {
+    slab.next = g_ready;
+    slab.prev = nullptr;
+    if (g_ready) g_ready->prev = &slab;
+    g_ready = &slab;
+  }
+
+  void UnlinkFlash(FlashSlab& slab) {
+    if (slab.prev) slab.prev->next = slab.next;
+    else g_ready = slab.next;
+    if (slab.next) slab.next->prev = slab.prev;
+  }
+
+  void PublishFlash(FlashSlab& slab, std::uint8_t* base) {
+    slab = {base, base, kPerChunk};
+    LinkFlash(slab);
+    for (unsigned i = 0; i < kPerChunk; ++i) {
+      auto* block = base + i * kBlock;
       const auto unit = reinterpret_cast<std::uintptr_t>(block) >> kUnitShift;
       g_flashUnits[unit] = &slab;
       g_owner[unit] = kFlashOwner;
@@ -176,23 +236,27 @@ namespace {
         g_host->Log("%s: flash capacity %u, %u MB committed", kName, g_flashCount * kPerChunk,
                     unsigned((g_flashCount * kPerChunk * (kPrefix + kPage)) >> 20));
     }
-    return true;
   }
 
   void* TakeFlash() {
     AcquireSRWLockExclusive(&g_flashLock);
-    FlashSlab* empty = nullptr;
-    FlashSlab* ready = nullptr;
-    for (auto& slab : g_flash) {
-      if (slab.free) { ready = &slab; break; }
-      if (!slab.base && !empty) empty = &slab;
+    if (!g_ready && g_flashCount < kMaxChunks) {
+      auto* base = g_spareCount ? g_spares[--g_spareCount] : PrepareFlash();
+      if (base) {
+        for (auto& slab : g_flash) {
+          if (!slab.base) { PublishFlash(slab, base); break; }
+        }
+        // A single slab covers ordinary effects. Only prefetch for a crowd.
+        if (g_flashCount > 1 && g_spareCount <= kSpareLimit / 2 && !g_filling &&
+            g_flashCount + g_spareCount < kMaxChunks)
+          g_filling = QueueUserWorkItem(FillFlash, nullptr, WT_EXECUTEDEFAULT) != FALSE;
+      }
     }
-    if (!ready && empty && PrepareFlash(*empty)) ready = empty;
     void* block = nullptr;
-    if (ready) {
-      block = ready->free;
-      ready->free = *static_cast<void**>(block);
-      --ready->available;
+    if (g_ready) {
+      block = g_ready->free;
+      g_ready->free = *static_cast<void**>(block);
+      if (--g_ready->available == 0) UnlinkFlash(*g_ready);
     }
     ReleaseSRWLockExclusive(&g_flashLock);
     return block;
@@ -203,13 +267,23 @@ namespace {
     auto& slab = *g_flashUnits[reinterpret_cast<std::uintptr_t>(block) >> kUnitShift];
     *static_cast<void**>(block) = slab.free;
     slab.free = block;
-    if (++slab.available == kPerChunk && g_flashCount > 1) {
+    if (slab.available++ == 0) LinkFlash(slab);
+    if (slab.available == kPerChunk && g_flashCount > 1) {
+      UnlinkFlash(slab);
       const auto first = reinterpret_cast<std::uintptr_t>(slab.base) >> kUnitShift;
       for (unsigned i = 0; i < kPerChunk; ++i) {
         g_owner[first + i] = 0;
         g_flashUnits[first + i] = nullptr;
       }
-      VirtualFree(slab.base, 0, MEM_RELEASE);
+      if (g_spareCount < kSpareLimit) {
+        for (unsigned i = 0; i < kPerChunk; ++i) {
+          auto* each = slab.base + i * kBlock;
+          *reinterpret_cast<void**>(each) = i + 1 < kPerChunk ? each + kBlock : nullptr;
+        }
+        g_spares[g_spareCount++] = slab.base;
+      } else if (!QueueUserWorkItem(ReleaseFlash, slab.base, WT_EXECUTEDEFAULT)) {
+        VirtualFree(slab.base, 0, MEM_RELEASE);
+      }
       slab = {};
       --g_flashCount;
     }
