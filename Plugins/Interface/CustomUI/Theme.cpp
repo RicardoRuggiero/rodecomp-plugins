@@ -147,8 +147,11 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .cui-hover, .cui-tooltip, .cui-roundtooltip { box-sizing: border-box; max-width: 96%; width: 340dp;
   max-height: 94%; padding: 9dp 12dp; overflow-x: hidden; overflow-y: auto; word-break: break-word; }
 .cui-tooltip, .cui-roundtooltip { pointer-events: none; }
-.cui-tooltip-title { display: block; font-weight: bold; margin-bottom: 5dp; word-break: break-word; }
-.cui-tooltip-body { display: block; white-space: normal; word-break: break-word; font-size: 13dp; line-height: 18dp; }
+/* Hints size to their text (a one-word hint is a small chip); long ones wrap at the old width. */
+.cui-hover { width: auto; max-width: 340dp; padding: 6dp 10dp; }
+.cui-tooltip-title { display: block; font-weight: bold; word-break: break-word; }
+.cui-tooltip-body { display: block; margin-top: 5dp; white-space: normal; word-break: break-word; font-size: 13dp; line-height: 18dp; }
+.cui-tooltip-body:empty { display: none; }
 .cui-link { color: #155392; text-decoration: underline; cursor: pointer; pointer-events: auto; word-break: break-word; }
 .theme-dark .cui-link { color: #89caff; }
 .cui-link:hover { background-color: #ACCENT44; }

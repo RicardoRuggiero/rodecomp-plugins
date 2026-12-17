@@ -905,9 +905,21 @@ void cui::Hover(const std::string& title, const std::string& body) {
   g_hoverBody = body;
 }
 
-bool cui::Key(unsigned message, std::uintptr_t wParam, std::intptr_t) {
+bool cui::Key(unsigned message, std::uintptr_t wParam, std::intptr_t lParam) {
   if (message != WM_KEYDOWN && message != WM_KEYUP && message != WM_CHAR) return false;
-  if (!Typing() || NativeOverlay()) return false;
+  if (NativeOverlay()) return false;
+  if (!Typing()) {
+    // lParam bit 30: the key was already down, an auto-repeat.
+    if (message != WM_KEYDOWN || (lParam & (1 << 30)) || !g_context) return false;
+    for (int i = g_context->GetNumDocuments() - 1; i >= 0; --i) {
+      Rml::ElementDocument* document = g_context->GetDocument(i);
+      if (!document->IsVisible()) continue;
+      for (Document& d : g_documents) {
+        if (d.document == document && d.shown && d.window->OnKey(static_cast<unsigned>(wParam))) return true;
+      }
+    }
+    return false;
+  }
   if (message == WM_KEYDOWN && wParam == VK_ESCAPE) {
     g_context->GetFocusElement()->Blur();
     return true;

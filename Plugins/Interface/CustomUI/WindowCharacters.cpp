@@ -18,7 +18,9 @@
 #include "UI/Login/UISelCharForUServerWnd.h"
 #include "UI/Window/UIEnums.h"
 #include "UI/Window/WindowId.h"
+#include <algorithm>
 #include <cstring>
+#include <vector>
 
 namespace cui {
   // Shared with WindowStyling.cpp (and the equipment window): a crop of a replaced window's painted surface, in that
@@ -119,9 +121,82 @@ namespace {
 
   bool Available(UIButton* button) { return button->geometry.visible && !button->Disabled(); }
 
+  // The game's slot button for an absolute slot of the current page, when the window takes input and it is enabled.
+  UIButton* Slot(UINewSelectCharWnd& w, int slot) {
+    if (w.m_gameStartPending || w.m_navigationBlocked) return nullptr;
+    const int index = slot - w.m_page * w.m_slotsPerPage;
+    if (index < 0 || index >= w.m_slotsPerPage || slot >= w.m_totalSlots) return nullptr;
+    auto* source = static_cast<UIButton*>(w.m_slotButtons2[index]);
+    return Available(source) ? source : nullptr;
+  }
+  // As a click on the slot: the game selects it (an empty one opens the creator).
+  void Select(UINewSelectCharWnd& w, int slot) {
+    if (auto* source = Slot(w, slot)) {
+      w.SendMsg(source, UM_SETSTATE, 0, 0, 0, 0);
+      w.SendMsg(source, UM_COMMAND, ID_SLOT, 0, 0, 0);
+    }
+  }
+  void Enter(UINewSelectCharWnd& w) {
+    if (auto* source = Slot(w, w.m_page * w.m_slotsPerPage + w.m_pageSlot)) w.SendMsg(source, UM_COMMAND, ID_OK, 0, 0, 0);
+  }
+  // The roster's slots in display order: the page's characters, then its first free slot (the create card).
+  std::vector<int> Roster(UINewSelectCharWnd& w) {
+    std::vector<int> slots;
+    int firstFree = -1;
+    for (int i = 0; i < w.m_slotsPerPage; ++i) {
+      const int slot = w.m_page * w.m_slotsPerPage + i;
+      if (slot >= w.m_totalSlots) break;
+      if (Character(slot)) slots.push_back(slot);
+      else if (firstFree < 0 && Available(static_cast<UIButton*>(w.m_slotButtons2[i]))) firstFree = slot;
+    }
+    if (firstFree >= 0) slots.push_back(firstFree);
+    return slots;
+  }
+  // The hovered element's (or an ancestor's) `tip` ("Title|Body") as the shared tooltip.
+  void Tips(const char* key) {
+    auto* doc = FindDocument(key);
+    if (!doc || !doc->GetContext()) return;
+    for (auto* e = doc->GetContext()->GetHoverElement(); e && e != doc; e = e->GetParentNode()) {
+      const auto tip = e->GetAttribute<Rml::String>("tip", "");
+      if (tip.empty()) continue;
+      const auto bar = tip.find('|');
+      Hover(tip.substr(0, bar), bar == tip.npos ? std::string() : Rml::StringUtilities::EncodeRml(tip.substr(bar + 1)));
+      return;
+    }
+  }
+
   class Characters final : public Studio {
   public:
     Characters() : Studio(WID_NEWSELECTCHARWND, "characters", "Character selection", 760) {}
+    void Update(Rml::DataModelHandle h) override {
+      Studio::Update(h);
+      Tips(Key());
+    }
+    // The game's own Up/Down/Enter do not move this window's selection. Up/Down walk the roster, Enter enters the
+    // world (or opens the creator on the free slot); consumed, so the game's Enter handling does not run as well.
+    bool OnKey(unsigned key) override {
+      if (key != VK_UP && key != VK_DOWN && key != VK_RETURN) return false;
+      auto* w = static_cast<UINewSelectCharWnd*>(Lookup(Id()));
+      if (!w || !w->geometry.visible || g_windowMgr.HasModalWindow()) return false;
+      if (key == VK_RETURN) {
+        Defer([] { if (auto* win = static_cast<UINewSelectCharWnd*>(Lookup(WID_NEWSELECTCHARWND))) Enter(*win); });
+        return true;
+      }
+      const int step = key == VK_DOWN ? 1 : -1;
+      Defer([step] {
+        auto* win = static_cast<UINewSelectCharWnd*>(Lookup(WID_NEWSELECTCHARWND));
+        if (!win) return;
+        const auto slots = Roster(*win);
+        if (slots.empty()) return;
+        const int current = win->m_page * win->m_slotsPerPage + win->m_pageSlot;
+        const auto at = std::find(slots.begin(), slots.end(), current);
+        int index = at == slots.end() ? (step > 0 ? -1 : 0) : static_cast<int>(at - slots.begin());
+        index = std::clamp(index + step, 0, static_cast<int>(slots.size()) - 1);
+        // The free slot opens the creator when selected: only Enter goes there from the keyboard.
+        if (slots[index] != current && Character(slots[index])) Select(*win, slots[index]);
+      });
+      return true;
+    }
     void Bind(Rml::DataModelConstructor& model) override {
       Studio::Bind(model);
       model.BindEventCallback("pickSlot", [](Rml::DataModelHandle, Rml::Event& e, const Rml::VariantList& args) {
@@ -132,18 +207,12 @@ namespace {
         if (button != 0 && button != 1) return;
         Defer([slot, button, start] {
           auto* w = static_cast<UINewSelectCharWnd*>(Lookup(WID_NEWSELECTCHARWND));
-          if (!w || w->m_gameStartPending || w->m_navigationBlocked) return;
-          const int index = slot - w->m_page * w->m_slotsPerPage;
-          if (index < 0 || index >= w->m_slotsPerPage || slot >= w->m_totalSlots) return;
-          auto* source = static_cast<UIButton*>(w->m_slotButtons2[index]);
-          if (!Available(source)) return;
-          if (button == 1) source->OnRBtnDown(0, 0);
-          else if (start) {
-            if (index == w->m_pageSlot && Character(slot)) w->SendMsg(source, UM_COMMAND, ID_OK, 0, 0, 0);
-          } else {
-            w->SendMsg(source, UM_SETSTATE, 0, 0, 0, 0);
-            w->SendMsg(source, UM_COMMAND, ID_SLOT, 0, 0, 0);
-          }
+          if (!w) return;
+          if (button == 1) {
+            if (auto* source = Slot(*w, slot)) source->OnRBtnDown(0, 0);
+          } else if (start) {
+            if (slot == w->m_page * w->m_slotsPerPage + w->m_pageSlot && Character(slot)) Enter(*w);
+          } else Select(*w, slot);
         });
       });
     }
@@ -167,15 +236,22 @@ namespace {
       const int base = w.m_page * w.m_slotsPerPage;
       const int selected = base + w.m_pageSlot;
       const auto* info = selected < w.m_totalSlots ? Character(selected) : nullptr;
-      auto button = [&c](const char* cls, const std::string& label, Action action, bool enabled) {
-        return "<div class='cui-button " + std::string(cls) + (enabled ? "'" + c.On("click", std::move(action)) : std::string(" cc-disabled'")) +
-               "><span>" + EncodeRml(label) + "</span></div>";
+      auto icon = [](const char* name) { return std::string("<img class='ro-icon' src='?icon/sel_") + name + "'/>"; };
+      // A labelled button (primary actions) or, with a tip, an icon-only one (secondary actions).
+      auto button = [&](const char* cls, const char* glyph, const std::string& label, Action action, bool enabled, const char* tip = nullptr) {
+        std::string out = "<div class='cui-button " + std::string(cls) + (enabled ? "'" + c.On("click", std::move(action)) : std::string(" cc-disabled'"));
+        if (tip) out += " tip='" + EncodeRml(tip) + "'";
+        out += ">";
+        if (glyph) out += icon(glyph);
+        if (!label.empty()) out += "<span class='ro-label'>" + EncodeRml(label) + "</span>";
+        return out + "</div>";
       };
-      std::string rml = "<div class='ro-top'>" + button("ro-minor", "\xE2\x80\xB9  Back", Command(ID_CANCEL), true);
+      // Slim header: back on the left, paging on the right (only with several pages).
+      std::string rml = "<div class='ro-top'>" + button("ro-minor", "chevron_left", "Back", Command(ID_CANCEL), true);
       if (w.m_pageCount > 1) {
-        rml += "<div class='ro-pager'>" + button("ro-minor", "\xE2\x80\xB9", Command(ID_PREV_PAGE), w.m_page > 0) + "<span class='ro-page'>" +
-               std::to_string(w.m_page + 1) + " / " + std::to_string(w.m_pageCount) + "</span>" +
-               button("ro-minor", "\xE2\x80\xBA", Command(ID_NEXT_PAGE), w.m_page + 1 < w.m_pageCount) + "</div>";
+        rml += "<div class='ro-pager'>" + button("ro-minor ro-square", "chevron_left", {}, Command(ID_PREV_PAGE), w.m_page > 0, "Previous page") +
+               "<span class='ro-page'>" + std::to_string(w.m_page + 1) + " / " + std::to_string(w.m_pageCount) + "</span>" +
+               button("ro-minor ro-square", "chevron_right", {}, Command(ID_NEXT_PAGE), w.m_page + 1 < w.m_pageCount, "Next page") + "</div>";
       }
       rml += "</div><div class='ro-select'><div class='ro-roster'>";
       // The roster: one horizontal card per character (head crop, name, class, level), then a single card for the
@@ -211,25 +287,25 @@ namespace {
         // Selecting an empty slot opens the creator; a right-click there is a slot move's destination.
         const std::string event = "pickSlot(" + std::to_string(firstFree) + ")";
         rml += std::string("<div class='ro-card ro-create") + (firstFree == selected ? " chosen" : "") + "' data-event-mousedown='" + event +
-               "'><span class='ro-plus'>+</span><span class='ro-create-text'>Create character</span></div>";
+               "'><span class='ro-plus'>" + icon("user_plus") + "</span><span class='ro-create-text'>Create character</span></div>";
       }
       if (free || locked) {
         rml += "<span class='ro-free'>" + std::to_string(free) + (free == 1 ? " free slot" : " free slots");
         if (locked) rml += "  \xC2\xB7  " + std::to_string(locked) + " locked";
         rml += "</span>";
       }
-      rml += "</div><div class='ro-stage'>";
+      rml += "<span class='ro-free'>\xE2\x86\x91 \xE2\x86\x93 to choose, Enter to play</span></div><div class='ro-hero'>";
       const bool startable = !w.m_gameStartPending &&
         (info ? !info->deleteDate : selected < w.m_totalSlots && Available(static_cast<UIButton*>(w.m_slotButtons2[w.m_pageSlot])));
       if (info) {
         auto& view = w.m_charSlotInfos[selected];
         // The figure at 1.5x: crop 90x122 from 104 px above the feet, so the feet sit 156 dp from the top, centred at
         // 75 dp. The shadow is three stacked translucent pills centred there (RmlUi has no elliptic radii or blur).
-        rml += "<div class='ro-hero'><div class='ro-figure'><div class='ro-shadow s1'/><div class='ro-shadow s2'/><div class='ro-shadow s3'/>"
+        rml += "<div class='ro-hero-top'><div class='ro-figure'><div class='ro-shadow s1'/><div class='ro-shadow s2'/><div class='ro-shadow s3'/>"
                "<div class='ro-sprite'>" + CharacterPortrait(Id(), view.x - 45, view.y - 104, 90, 122, 135, 183) + "</div></div>";
         rml += "<div class='ro-hero-body'><span class='ro-hero-name'>" + EncodeRml(Name(*info)) + "</span><div class='ro-hero-line'><span class='ro-badge'>Lv " +
                std::to_string(info->level) + "</span><span class='ro-hero-job'>" + EncodeRml(ToUtf8(g_session.GetJobName(info->job, info->sex))) +
-               "</span></div><div class='ro-hero-map'><span class='ro-pin'/><span>" +
+               "</span></div><div class='ro-hero-map'>" + icon("map_pin") + "<span>" +
                EncodeRml(ToUtf8(g_session.GetMapDisplayName(info->mapName))) + "</span></div><div class='ro-stats'>";
         // Stats as bars (max 130 at base level, longer when higher): easier to compare at a glance than numbers.
         constexpr const char* names[] = {"STR", "AGI", "VIT", "INT", "DEX", "LUK"};
@@ -240,37 +316,52 @@ namespace {
           rml += "<div class='ro-stat'><span class='ro-stat-name'>" + std::string(names[i]) + "</span><div class='ro-stat-track'><div class='ro-stat-fill' style='width:" +
                  std::to_string(value * 100 / top) + "%'/></div><span class='ro-stat-value'>" + std::to_string(value) + "</span></div>";
         }
-        rml += "</div><span class='ro-hero-foot'>HP " + Grouped(info->hp) + "   SP " + Grouped(info->sp) + "   EXP " + Grouped(info->exp) +
-               "</span></div></div>";
-        if (info->deleteDate) rml += "<span class='ro-note ro-deleting'>This character is scheduled for deletion.</span>";
-        if (info->nameChangeCount || info->slotChangeCount || w.m_slotMoveSource >= 0) rml += "<span class='ro-note'>Right-click a character to rename or move it.</span>";
+        rml += "</div><div class='ro-vitals'><span class='ro-vital hp' tip='HP'>" + icon("heart") + "<span>" + Grouped(info->hp) +
+               "</span></span><span class='ro-vital sp' tip='SP'>" + icon("droplet") + "<span>" + Grouped(info->sp) +
+               "</span></span><span class='ro-vital' tip='Base experience'>" + icon("star") + "<span>" + Grouped(info->exp) + "</span></span></div></div></div>";
       } else {
-        rml += "<div class='ro-empty'><span class='ro-empty-title'>Empty slot</span><span class='ro-empty-text'>Create a new adventurer to fill it.</span></div>";
+        rml += "<div class='ro-empty'>" + icon("user_plus") + "<span class='ro-empty-title'>Empty slot</span><span class='ro-empty-text'>Create a new adventurer to fill it.</span></div>";
       }
-      if (w.m_slotMoveSource >= 0)
-        rml += "<span class='ro-note'>Moving slot " + std::to_string(w.m_slotMoveSource + 1) + ". Right-click the destination.</span>";
-      rml += button("ro-enter", w.m_gameStartPending ? "Entering\xE2\x80\xA6" : info ? "Enter world" : "Create character", Command(ID_OK), startable);
-      rml += "<div class='ro-actions'>";
+      // Footer of the card: status notes on the left, the quiet management icons on the right.
+      rml += "<div class='ro-foot'><div class='ro-notes'>";
+      if (info && info->deleteDate) rml += "<span class='ro-note ro-deleting'>Scheduled for deletion.</span>";
+      if (w.m_slotMoveSource >= 0) rml += "<span class='ro-note'>Moving slot " + std::to_string(w.m_slotMoveSource + 1) + ": right-click the destination.</span>";
+      rml += "</div><div class='ro-manage'>";
       if (info && !w.m_gameStartPending) {
-        auto deletion = [&](const char* label, UIButton* source, int command) {
-          rml += button("ro-minor ro-danger", label, [selected, gid = info->gid, command](UIWindow& window) {
+        if (info->nameChangeCount || info->slotChangeCount)
+          rml += button("ro-minor ro-square", "ellipsis_vertical", {}, [selected](UIWindow& window) {
+            if (auto* source = Slot(static_cast<UINewSelectCharWnd&>(window), selected)) source->OnRBtnDown(0, 0);
+          }, true, "Rename or move|Rename this character or move it to another slot (also: right-click its card).");
+        auto deletion = [&](const char* glyph, const char* tip, UIButton* source, int command, bool danger) {
+          rml += button(danger ? "ro-minor ro-square ro-danger" : "ro-minor ro-square", glyph, {}, [selected, gid = info->gid, command](UIWindow& window) {
             auto& win = static_cast<UINewSelectCharWnd&>(window);
             if (win.m_page * win.m_slotsPerPage + win.m_pageSlot != selected || win.m_gameStartPending) return;
             auto* current = Character(selected);
             if (!current || current->gid != gid) return;
             UIButton* target = command == ID_DELETE ? win.m_window100 : command == SELECTCHAR_BUTTON_DELETE ? win.m_windowC0 : win.m_windowC4;
             if (Available(target)) win.SendMsg(target, UM_COMMAND, command, 0, 0, 0);
-          }, Available(source));
+          }, Available(source), tip);
         };
         if (info->deleteDate) {
-          deletion("Cancel deletion", w.m_windowC4, SELECTCHAR_BUTTON_CANCEL_DELETE);
-          deletion("Delete permanently", w.m_window100, ID_DELETE);
-        } else deletion("Schedule deletion", w.m_windowC0, SELECTCHAR_BUTTON_DELETE);
+          deletion("undo_2", "Cancel deletion|Keep this character.", w.m_windowC4, SELECTCHAR_BUTTON_CANCEL_DELETE, false);
+          deletion("trash", "Delete permanently|Asks for confirmation.", w.m_window100, ID_DELETE, true);
+        } else deletion("trash", "Schedule deletion|The character is deleted after the server's waiting period; it can be cancelled until then.",
+                        w.m_windowC0, SELECTCHAR_BUTTON_DELETE, true);
       }
-      if (Available(w.m_button416)) rml += button("ro-minor", "Change PIN", Command(SELECTCHAR_BUTTON_CHANGE_SECOND_PASSWORD), true);
-      if (Available(w.m_button417)) rml += button("ro-minor", "Manage PIN", Command(SELECTCHAR_BUTTON_EDIT_SECOND_PASSWORD), true);
-      if (Available(w.m_textButton)) rml += button("ro-minor", "Notices", Command(ID_NOTICE), true);
-      c.Raw(rml + "</div></div></div>");
+      if (Available(w.m_button416))
+        rml += button("ro-minor ro-square", "key_round", {}, Command(SELECTCHAR_BUTTON_CHANGE_SECOND_PASSWORD), true, "Change PIN|Change the account's second password.");
+      if (Available(w.m_button417))
+        rml += button("ro-minor ro-square", "key_round", {}, Command(SELECTCHAR_BUTTON_EDIT_SECOND_PASSWORD), true, "Manage PIN|Set up or remove the account's second password.");
+      if (Available(w.m_textButton)) rml += button("ro-minor ro-square", "bell", {}, Command(ID_NOTICE), true, "Notices|Server notices.");
+      rml += "</div></div>";
+      // The call to action stands alone at the bottom of the card: a two-tone accent bar with a top highlight line,
+      // white glowing label and an accent halo behind it.
+      rml += "<div class='ro-enter-wrap'><div class='ro-enter-glow'/><div class='cui-button ro-enter" +
+             std::string(startable ? "'" + c.On("click", Command(ID_OK)) : std::string(" cc-disabled'")) +
+             "><div class='ro-enter-sheen'/><div class='ro-enter-line'/><div class='ro-enter-content'>" + icon(info ? "play" : "user_plus") +
+             "<span class='ro-label'>" + (w.m_gameStartPending ? "Entering\xE2\x80\xA6" : info ? "Enter world" : "Create character") +
+             "</span></div></div></div>";
+      c.Raw(rml + "</div></div>");
     }
   };
 
@@ -459,12 +550,14 @@ std::string CharacterPortrait(int id, int left, int top, int width, int height) 
   std::unique_ptr<Window> MakeSecondCostume() { return std::make_unique<Costume>(); }
   std::string CharactersSheet() {
     return R"RCSS(
-/* Character selection: roster on the left, the selected character's hero area on the right. */
+/* Character selection: slim header, roster on the left, one hero card on the right. */
+.ro-icon { display:inline-block; width:16dp; height:16dp; image-color:#MUTED; pointer-events:none; vertical-align:middle; }
+.ro-label { display:inline-block; vertical-align:middle; }
 .ro-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:8dp; }
 .ro-pager { display:flex; align-items:center; }
 .ro-page { display:inline-block; margin:0 8dp; color:#MUTED; font-size:12dp; }
 .ro-select { display:flex; align-items:flex-start; }
-.ro-roster { flex:0 0 268dp; max-height:440dp; overflow-y:auto; margin-right:12dp; }
+.ro-roster { flex:0 0 268dp; max-height:460dp; overflow-y:auto; margin-right:12dp; }
 .ro-card { display:flex; align-items:center; position:relative; height:56dp; box-sizing:border-box; padding:0 10dp 0 6dp; margin-bottom:5dp;
   border-radius:8dp; background-color:#ACCENT11; border:1dp #ACCENT11; cursor:pointer; white-space:nowrap; }
 .ro-card:hover { background-color:#ACCENT33; }
@@ -481,13 +574,15 @@ std::string CharacterPortrait(int id, int left, int top, int width, int height) 
 .ro-level { display:block; flex:0 0 28dp; width:28dp; height:28dp; line-height:28dp; padding:0; box-sizing:border-box; border-radius:14dp;
   background-color:#ACCENT; color:#PANEL; font-size:11dp; font-weight:bold; text-align:center; }
 .ro-create { border:1dp #ACCENT44; background-color:transparent; height:44dp; }
-.ro-plus { display:block; flex:0 0 26dp; width:26dp; height:26dp; line-height:26dp; padding:0; box-sizing:border-box; margin:0 10dp 0 4dp;
-  border-radius:13dp; background-color:#ACCENT33; color:#ACCENT; font-size:18dp; font-weight:bold; text-align:center; }
+.ro-plus { display:block; flex:0 0 28dp; width:28dp; height:28dp; padding:6dp; box-sizing:border-box; margin:0 10dp 0 4dp;
+  border-radius:14dp; background-color:#ACCENT33; }
+.ro-plus .ro-icon { display:block; image-color:#ACCENT; }
 .ro-create-text { display:block; color:#ACCENT; font-weight:bold; font-size:13dp; }
-.ro-create:hover .ro-plus { background-color:#ACCENT; color:#PANEL; }
+.ro-create:hover .ro-plus { background-color:#ACCENT; }
+.ro-create:hover .ro-plus .ro-icon { image-color:#PANEL; }
 .ro-free { display:block; margin:4dp 6dp; color:#MUTED; font-size:11dp; }
-.ro-stage { flex:1 1 0dp; min-width:0; }
-.ro-hero { display:flex; align-items:flex-start; padding:10dp 12dp 6dp 4dp; border-radius:10dp; background-color:#ACCENT11; border:1dp #ACCENT33; }
+.ro-hero { flex:1 1 0dp; min-width:0; padding:10dp 12dp 12dp 4dp; border-radius:10dp; background-color:#ACCENT11; border:1dp #ACCENT33; }
+.ro-hero-top { display:flex; align-items:flex-start; }
 .ro-figure { position:relative; flex:0 0 150dp; width:150dp; height:188dp; margin-right:12dp; }
 .ro-sprite { position:absolute; left:7.5dp; top:0; width:135dp; height:183dp; z-index:1; }
 /* A soft ellipse under the feet (156 dp down, 75 dp across): wide faint pill, narrower darker ones on top. */
@@ -502,28 +597,57 @@ std::string CharacterPortrait(int id, int left, int top, int width, int height) 
   color:#PANEL; font-size:12dp; font-weight:bold; }
 .ro-hero-job { display:block; color:#ACCENT; font-size:14dp; }
 .ro-hero-map { display:flex; align-items:center; margin-bottom:10dp; color:#MUTED; font-size:12dp; }
-/* A map pin: a square rounded on three corners, turned so the sharp one points down. */
-.ro-pin { display:block; flex:0 0 9dp; width:9dp; height:9dp; margin:0 7dp 2dp 2dp; border-radius:5dp 5dp 5dp 0; background-color:#ACCENT;
-  transform:rotate(-45deg); }
+.ro-hero-map .ro-icon { width:14dp; height:14dp; margin-right:5dp; image-color:#ACCENT; }
 .ro-stats { display:flex; flex-wrap:wrap; }
 .ro-stat { display:flex; align-items:center; width:50%; box-sizing:border-box; padding-right:12dp; margin-bottom:5dp; }
 .ro-stat-name { width:34dp; color:#MUTED; font-size:12dp; }
 .ro-stat-track { flex:1 1 0dp; height:7dp; border-radius:4dp; background-color:#TRACK; }
 .ro-stat-fill { height:100%; border-radius:4dp; background-color:#ACCENT; }
 .ro-stat-value { width:36dp; text-align:right; font-weight:bold; font-size:12dp; }
-.ro-hero-foot { display:block; margin-top:4dp; color:#MUTED; font-size:12dp; }
-.ro-note { display:block; margin:6dp 2dp 0; color:#MUTED; font-size:12dp; }
-.ro-empty { display:block; padding:60dp 12dp; border-radius:10dp; border:1dp #ACCENT33; text-align:center; }
+.ro-vitals { display:flex; flex-wrap:wrap; margin-top:4dp; }
+.ro-vital { display:flex; align-items:center; margin-right:14dp; color:#MUTED; font-size:12dp; }
+.ro-vital .ro-icon { width:13dp; height:13dp; margin-right:4dp; }
+.ro-vital.hp .ro-icon { image-color:#E0625A; }
+.ro-vital.sp .ro-icon { image-color:#5A9BE0; }
+.ro-empty { display:block; padding:44dp 12dp; text-align:center; }
+.ro-empty .ro-icon { display:block; width:40dp; height:40dp; margin:0 auto 10dp; image-color:#ACCENT; }
 .ro-empty-title { display:block; font-size:20dp; font-weight:bold; margin-bottom:6dp; }
 .ro-empty-text { display:block; color:#MUTED; }
-.cc-body .cui-button.ro-enter { display:block; width:100%; box-sizing:border-box; height:46dp; line-height:46dp; padding:0; margin:10dp 0 6dp;
-  border-radius:8dp; background-color:#ACCENT; color:#PANEL; font-size:17dp; font-weight:bold; text-align:center; }
-.cc-body .cui-button.ro-enter:hover { background-color:#ACCENTDD; }
-.ro-actions { display:flex; flex-wrap:wrap; }
-.cc-body .cui-button.ro-minor { line-height:24dp; padding:0 10dp; margin:0 6dp 4dp 0; font-size:12dp; color:#MUTED; background-color:#ACCENT11; }
-.cc-body .cui-button.ro-minor:hover { color:#TEXT; background-color:#ACCENT44; }
-.cc-body .cui-button.ro-danger { color:#E0625A; }
-.cc-body .cui-button.ro-danger:hover { color:#FFFFFF; background-color:#B8433D; }
+.ro-foot { display:flex; align-items:center; min-height:30dp; margin:8dp 0 0 8dp; padding-top:6dp; border-top:1dp #ACCENT22; }
+.ro-notes { flex:1 1 0dp; min-width:0; }
+.ro-note { display:block; color:#MUTED; font-size:12dp; }
+.ro-manage { display:flex; flex:0 0 auto; }
+/* Quiet secondary buttons: muted icon (and label), accent on hover; destructive ones turn red only on hover. */
+.cc-body .cui-button.ro-minor { display:flex; align-items:center; height:28dp; line-height:28dp; padding:0 10dp; margin:0 0 0 4dp; font-size:12dp;
+  color:#MUTED; background-color:transparent; }
+.cc-body .cui-button.ro-minor .ro-icon { margin-right:4dp; }
+.cc-body .cui-button.ro-square { width:28dp; padding:0 6dp; }
+.cc-body .cui-button.ro-square .ro-icon { margin:0; }
+.cc-body .cui-button.ro-minor:hover { color:#TEXT; background-color:#ACCENT33; }
+.cc-body .cui-button.ro-minor:hover .ro-icon { image-color:#TEXT; }
+.cc-body .cui-button.ro-danger:hover { background-color:#E0625A33; }
+.cc-body .cui-button.ro-danger:hover .ro-icon { image-color:#E0625A; }
+.ro-top .cui-button.ro-minor { margin:0; }
+/* The call to action: accent body, lighter upper half (two-tone instead of a gradient, which the renderer has no
+   shader for), a 1dp highlight line on top and white glowing text (a soft outline halo, the only glow the font
+   engine draws). A wider accent halo (.ro-enter-glow) lights up around it on hover; darker when pressed. */
+.ro-enter-wrap { position:relative; margin:10dp 0 0 8dp; }
+.ro-enter-glow { position:absolute; left:-4dp; right:-4dp; top:-4dp; bottom:-4dp; border-radius:13dp; background-color:#ACCENT22;
+  transition:background-color 0.15s; }
+.cc-body .cui-button.ro-enter { display:block; position:relative; width:auto; height:52dp; line-height:52dp; padding:0; margin:0;
+  overflow:hidden; border-radius:9dp; background-color:#ACCENT; border:1dp #FFFFFF30; text-align:center; transition:transform background-color 0.1s; }
+.ro-enter-sheen { position:absolute; left:0; right:0; top:0; height:50%; background-color:#FFFFFF1C; }
+.ro-enter-line { position:absolute; left:8dp; right:8dp; top:1dp; height:1dp; background-color:#FFFFFF66; }
+.ro-enter-content { position:relative; display:inline-block; }
+.ro-enter .ro-icon { width:20dp; height:20dp; margin-right:10dp; image-color:#FFFFFF; }
+.ro-enter .ro-label { font-size:18dp; font-weight:bold; letter-spacing:2dp; text-transform:uppercase; color:#FFFFFF;
+  font-effect:outline(2dp #FFFFFF38); }
+.ro-enter-wrap:hover .ro-enter-glow { background-color:#ACCENT55; }
+.cc-body .cui-button.ro-enter:hover { background-color:#ACCENTEE; transform:translateY(-1dp); }
+.cc-body .cui-button.ro-enter:hover .ro-enter-sheen { background-color:#FFFFFF2C; }
+.cc-body .cui-button.ro-enter:hover .ro-label { font-effect:outline(3dp #FFFFFF50); }
+.cc-body .cui-button.ro-enter:active { transform:none; }
+.cc-body .cui-button.ro-enter:active .ro-enter-sheen { background-color:#00000030; }
 )RCSS";
   }
 }

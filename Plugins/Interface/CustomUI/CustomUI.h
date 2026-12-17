@@ -49,6 +49,9 @@ namespace cui {
     virtual void OnHide() {}
     // Extra classes for the document body (e.g. "cui-framed" when an inner panel draws the window frame).
     virtual const char* BodyClass() const { return ""; }
+    // A key press (WM_KEYDOWN, not repeats) while no text field has the focus, offered to the shown windows from the
+    // front one back; true consumes it, so the game never sees it.
+    virtual bool OnKey(unsigned) { return false; }
     // Shortcut bars share the game's per-character placement rather than the account-wide layout.
     virtual bool NativePosition() const { return false; }
     virtual bool DropPosition(int& x, int& y) const { x = y = 0; return true; }
