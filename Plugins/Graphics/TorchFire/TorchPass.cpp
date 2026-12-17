@@ -357,9 +357,9 @@ technique Fire {
     const float w = float(frame.width), h = float(frame.height);
     const float k = t.viewportWidth > 0.0f ? w / t.viewportWidth : 1.0f;  // target pixels per vertex pixel
     const float time = static_cast<float>(std::fmod(t.time, 3600.0));
-    const float amount = FlickerAmount(g_settings.flicker);
-    const float strength = 0.4f * std::clamp(g_settings.light, 0, 200) / 100.0f;
-    const float brightness = g_settings.flame ? 0.65f * std::clamp(g_settings.brightness, 0, 200) / 100.0f : 0.0f;
+    const float amount = FlickerAmount(t.settings.flicker);
+    const float strength = 0.4f * std::clamp(t.settings.light, 0, 200) / 100.0f;
+    const float brightness = t.settings.flame ? 0.65f * std::clamp(t.settings.brightness, 0, 200) / 100.0f : 0.0f;
     const auto toTarget = [&](float vx, float vy, float& tx, float& ty) {
       tx = (vx + 0.5f) * k;
       ty = (vy + 0.5f) * k;
@@ -427,7 +427,7 @@ technique Fire {
     const resource_view depth = RenderLayer_ReadDepth(frame);
     if (depth == 0 || !RenderLayer_CopyTarget(frame, s.copy)) return;
     const float constants[12] = {proj.f0, proj.f1, proj.cx, proj.cy, 1.0f / w, 1.0f / h, t.depthOffset, t.depthScale,
-                                 k, time, std::clamp(g_settings.glow, 0, 200) / 100.0f, kRim};
+                                 k, time, std::clamp(t.settings.glow, 0, 200) / 100.0f, kRim};
     for (Program* p : {&s.light, &s.fire}) {
       std::memcpy(p->uniforms.data() + p->k, constants, sizeof(constants));
       p->views[p->depth] = depth;

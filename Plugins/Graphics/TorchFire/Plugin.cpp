@@ -13,8 +13,12 @@
 // GraphicsCore's since it depends on it, draws the flames and glow over the graded picture.
 // A map may place a torch's effect beside or below the brazier or cup it burns in: once the map's models are loaded, each
 // torch is set on the top centre of the model standing right under it, if any (Holders.cpp).
-// Settings: Torches (on/off), Flame, FlameBrightness, Glow, Light, Flicker.
+// Settings: Torches (on/off), Flame, FlameBrightness, Glow, Light, Flicker. GameControl previews them live; each frame
+// hands the pass its own copy (TorchFrame::settings), so the render thread never reads settings being changed.
 #include "RoPlugin.h"
+#include "../../System/GameControl/GameControlApi.h"
+#include <cwchar>
+#include <iterator>
 
 #include "Holders.h"
 #include "TorchPass.h"
@@ -54,6 +58,27 @@ namespace torchfire {
     } g_building;
     TorchFrame g_published[2];
     Keeper g_keeper;
+    Settings startup;
+    using gamecontrol::ControlKind;
+
+    template<int Settings::*field>
+    constexpr gamecontrol::PanelControl Amount(const wchar_t* label, int limit = 200) {
+      return {label, ControlKind::Range, nullptr, 0, limit,
+              [](CGameMode&) { return g_settings.*field; }, [](CGameMode&, int v) { g_settings.*field = v; }};
+    }
+    const gamecontrol::PanelControl controls[] = {
+      {L"New flame", ControlKind::Toggle, nullptr, 0, 1,
+       [](CGameMode&) { return int(g_settings.flame); }, [](CGameMode&, int v) { g_settings.flame = v != 0; }},
+      Amount<&Settings::brightness>(L"New flame brightness (%)"), Amount<&Settings::glow>(L"Glow (%)"),
+      Amount<&Settings::light>(L"Light (%)"), Amount<&Settings::flicker>(L"Flicker (%)", 100),
+      {L"Restore startup values", ControlKind::Action, nullptr, 0, 0, nullptr,
+       [](CGameMode&, int) { g_settings = startup; }},
+    };
+    const gamecontrol::ExtensionPanel panel{L"Torches", L"Map torches only. Brightness applies to the new flame.",
+      controls, unsigned(std::size(controls)), [](CGameMode&, wchar_t* text, unsigned size) {
+        swprintf_s(text, size, L"%s", g_failed ? L"Renderer unavailable: original torches" :
+                   g_settings.flame ? L"New flame" : L"Original flame with custom lighting");
+      }};
 
     double Now() {
       return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -205,6 +230,7 @@ namespace torchfire {
       g_building.flames.clear();
       g_building.seeds.clear();
       if (!current && g_keeper.Empty()) return;
+      out.settings = g_settings;
       out.time = Now();
       g_keeper.Update(out.flames, out.seeds, out.time);
       out.projection = g_building.projection;
@@ -234,6 +260,10 @@ namespace torchfire {
   }
 }
 
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() {
+  return torchfire::g_renderSprites ? &torchfire::panel : nullptr;
+}
+
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   using namespace torchfire;
   if (host->version < 6) {
@@ -252,6 +282,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_settings.flicker = static_cast<int>(std::clamp<long long>(host->SettingInt(kName, "Flicker"), 0, 100));
   host->Log("%s: new flame %s, brightness %d%%, glow %d%%, light %d%%, flicker %d%%", kName, g_settings.flame ? "on" : "off",
             g_settings.brightness, g_settings.glow, g_settings.light, g_settings.flicker);
+  startup = g_settings;
   PrepareTorches();
   enhanced::GraphicsCore_RegisterLightPool();
   return ro::Hook(host, &CEffectPrim::RenderSegmentSprites2, &PrimHook::RenderSegmentSprites2Detour, g_renderSprites, kName) &&

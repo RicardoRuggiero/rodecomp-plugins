@@ -29,8 +29,11 @@ namespace grass {
     bool flowers, dew, thin;
     Mode mode;
     int distance;  // World: ground cells around the camera's target the tufts reach
+    bool shown = true;  // GameControl: hide the grass for this session
   };
   extern Settings g_settings;
+  // Drop the world blades kept so far: they are rebuilt with the current amount and flowers. Game thread.
+  void RebuildGrass();
 
   // Set by the render side when the world blades cannot be drawn on this device: Screen from then on.
   extern std::atomic<bool> g_worldFailed;

@@ -3,6 +3,7 @@
 // Setting: Wind (the grass leans the shared wind's way; off by default).
 #include "RoPlugin.h"
 #include "FoliageApi.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include "Client/Mode/CGameMode.h"
 #include "Client/Mode/ModeMgr.h"
@@ -14,11 +15,14 @@
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <cwchar>
+#include <iterator>
 #include <string>
 
 namespace {
   constexpr const char* kName = "Foliage";
-  bool g_sharedWind;
+  bool g_sharedWind, g_startupWind;
+  int g_windScale = 100;  // GameControl: the wind's strength, percent
   LARGE_INTEGER g_start, g_frequency;
   std::string g_map;
 
@@ -96,7 +100,8 @@ extern "C" {
     FoliageWind w;
     w.x = static_cast<float>(std::cos(angle));
     w.z = static_cast<float>(std::sin(angle));
-    w.strength = static_cast<float>(std::clamp(0.55 + 0.25 * std::sin(t / 53.0) + 0.15 * std::sin(t / 17.3 + 0.7), 0.2, 1.0));
+    w.strength = static_cast<float>(std::clamp(0.55 + 0.25 * std::sin(t / 53.0) + 0.15 * std::sin(t / 17.3 + 0.7), 0.2, 1.0) *
+                                    g_windScale / 100.0);
     return w;
   }
 
@@ -163,11 +168,34 @@ extern "C" {
   }
 }
 
+namespace {
+  void Restore(CGameMode&, int) {
+    g_sharedWind = g_startupWind;
+    g_windScale = 100;
+  }
+  const gamecontrol::PanelControl controls[] = {
+    {L"Wind", gamecontrol::ControlKind::Toggle, nullptr, 0, 1, [](CGameMode&) { return g_sharedWind ? 1 : 0; },
+     [](CGameMode&, int v) { g_sharedWind = v != 0; }},
+    {L"Wind strength (%)", gamecontrol::ControlKind::Range, nullptr, 0, 200, [](CGameMode&) { return g_windScale; },
+     [](CGameMode&, int v) { g_windScale = v; }},
+    {L"Restore startup values", gamecontrol::ControlKind::Action, nullptr, 0, 0, nullptr, Restore},
+  };
+  const gamecontrol::ExtensionPanel panel = {
+    L"Wind", L"The shared wind grass and critters lean with, for this session.", controls, unsigned(std::size(controls)),
+    [](CGameMode&, wchar_t* text, unsigned size) {
+      if (!g_sharedWind) return (void)swprintf_s(text, size, L"Wind off");
+      const FoliageWind w = Foliage_WindAt(Foliage_ShaderTime());
+      swprintf_s(text, size, L"Wind now: strength %.2f toward (%.2f, %.2f)", w.strength, w.x, w.z);
+    }};
+}
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() { return &panel; }
+
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   if (host->version < 6) return false;
   QueryPerformanceFrequency(&g_frequency);
   QueryPerformanceCounter(&g_start);
-  g_sharedWind = host->SettingBool(kName, "Wind");
+  g_sharedWind = g_startupWind = host->SettingBool(kName, "Wind");
   host->Log("%s: shared wind %s", kName, g_sharedWind ? "on" : "off");
   return true;
 }

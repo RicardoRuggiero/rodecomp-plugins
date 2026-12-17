@@ -18,13 +18,62 @@
 #include "RoPlugin.h"
 
 #include "Grass.h"
+#include "../../System/GameControl/GameControlApi.h"
 
 #include <algorithm>
 #include <cstring>
+#include <cwchar>
+#include <iterator>
 
 namespace grass {
   const RoHostApi* g_host;
   Settings g_settings;
+
+  namespace {
+    bool g_installed;
+    Settings g_startup;
+
+    template<bool Settings::*field, bool rebuild>
+    constexpr gamecontrol::PanelControl Toggle(const wchar_t* label) {
+      return {label, gamecontrol::ControlKind::Toggle, nullptr, 0, 1,
+              [](CGameMode&) { return g_settings.*field ? 1 : 0; },
+              [](CGameMode&, int v) {
+                g_settings.*field = v != 0;
+                if (rebuild) RebuildGrass();
+              }};
+    }
+    void Restore(CGameMode&, int) {
+      const bool rebuild = g_settings.amount != g_startup.amount || g_settings.flowers != g_startup.flowers;
+      g_settings = g_startup;
+      if (rebuild) RebuildGrass();
+    }
+    const gamecontrol::PanelControl controls[] = {
+      Toggle<&Settings::shown, false>(L"Grass"),
+      {L"Amount (%)", gamecontrol::ControlKind::Range, nullptr, 1, 100, [](CGameMode&) { return g_settings.amount; },
+       [](CGameMode&, int v) {
+         if (v == g_settings.amount) return;
+         g_settings.amount = v;
+         RebuildGrass();
+       }},
+      {L"Distance (cells)", gamecontrol::ControlKind::Range, nullptr, 16, 96, [](CGameMode&) { return g_settings.distance; },
+       [](CGameMode&, int v) { g_settings.distance = v; }},
+      Toggle<&Settings::flowers, true>(L"Flowers"),
+      Toggle<&Settings::dew, false>(L"Morning dew"),
+      Toggle<&Settings::thin, false>(L"Faster grass"),
+      {L"Restore startup values", gamecontrol::ControlKind::Action, nullptr, 0, 0, nullptr, Restore},
+    };
+    const gamecontrol::ExtensionPanel panel = {
+      L"Grass", L"Grass amount, reach and details for this session.", controls, unsigned(std::size(controls)),
+      [](CGameMode&, wchar_t* text, unsigned size) {
+        const bool world = g_settings.mode == Mode::World && !g_worldFailed.load(std::memory_order_relaxed);
+        swprintf_s(text, size, L"%s, amount %d%%, %s blades", g_settings.shown ? L"Shown" : L"Hidden", g_settings.amount,
+                   world ? L"world" : L"screen");
+      }};
+  }
+}
+
+RO_PLUGIN_EXPORT const gamecontrol::ExtensionPanel* GameControl_GetPanelV1() {
+  return grass::g_installed ? &grass::panel : nullptr;
 }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
@@ -48,5 +97,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   g_settings.distance = static_cast<int>(std::clamp<long long>(host->SettingInt(kName, "Distance"), 16, 96));
   host->Log("%s: %s, amount %d%%%s%s%s", kName, g_settings.mode == Mode::World ? "world blades" : "screen passes", g_settings.amount,
             g_settings.flowers ? ", flowers" : "", g_settings.dew ? ", dew" : "", g_settings.thin ? ", thinned" : "");
-  return InstallGrass(host);
+  g_startup = g_settings;
+  g_installed = InstallGrass(host);
+  return g_installed;
 }

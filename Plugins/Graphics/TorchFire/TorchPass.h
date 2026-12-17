@@ -29,6 +29,7 @@ namespace torchfire {
   // What the game's thread hands the pass for one frame. Flames in the game's vertex pixels (as CRenderObject::DrawQuad
   // writes them), each standing for the game's two effects of its torch.
   struct TorchFrame {
+    Settings settings;  // g_settings as of the frame, read by the render thread
     std::vector<Flame> flames;
     std::vector<uint32_t> seeds;
     Projection projection{};  // vertex pixels

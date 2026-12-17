@@ -14,7 +14,7 @@
 // One wind for the whole world: its way over the ground turns slowly (minutes), its strength comes and goes.
 struct FoliageWind {
   float x, z;      // its way in the world, a unit vector over the ground
-  float strength;  // 0.2..1
+  float strength;  // 0.2..1, scaled 0..2x by the GameControl panel's wind strength
 };
 
 // What a map is like for its plants and small details, by its name.

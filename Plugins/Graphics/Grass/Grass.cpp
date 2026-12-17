@@ -269,6 +269,7 @@ namespace grass {
       std::vector<std::pair<float, int>> wanted;
       std::vector<std::pair<float, ChunkDraw>> draws;
     } g_residency;
+    bool g_rebuild;
 
     constexpr int kBuildsPerFrame = 4;
 
@@ -413,10 +414,14 @@ namespace grass {
       CGameMode* mode = g_modeMgr.GetGameMode();
       CWorld* world = mode ? mode->scene : nullptr;
       const CView* view = mode ? mode->camera : nullptr;
-      if (!world || !view || !world->ground || !g_renderer || !RenderLayer_Active() || !Foliage_GrassGrows()) {
+      if (!g_settings.shown || !world || !view || !world->ground || !g_renderer || !RenderLayer_Active() || !Foliage_GrassGrows()) {
         g_building.tracker.Clear();
         ForgetResidency();
         return;
+      }
+      if (g_rebuild) {
+        g_rebuild = false;
+        ForgetResidency();
       }
       const GroundGeometry& ground = *world->ground;
       if (ground.width <= 0 || ground.cellSize <= 0.0f || ground.cells.size() != static_cast<size_t>(ground.width) * ground.height) return;
@@ -505,6 +510,8 @@ namespace grass {
       ReleaseGrassWorld(device);
     }
   }
+
+  void RebuildGrass() { g_rebuild = true; }
 
   std::atomic<bool> g_worldFailed{false};
   std::atomic<float> g_targetScale{1.0f};
