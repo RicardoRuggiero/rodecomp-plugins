@@ -1532,7 +1532,7 @@ UiDrawCache.Verify.label=Comparar con el juego (diagnóstico)
 UiDrawCache.Verify.description=Envía todas las ventanas y anota cada segundo en RoPluginHost.log cuántos envíos se habrían evitado. Solo para pruebas.
 
 # VSync
-VSync.description=Activa o desactiva la sincronización vertical con DirectX 7, DirectX 9, DirectX 12, OpenGL y Vulkan si el controlador lo permite.
+VSync.description=Activa o desactiva la sincronización vertical, si el renderizador y el controlador lo permiten.
 VSync.Enabled.label=Sincronización vertical
 VSync.Enabled.description=Activada, como en el juego: cada fotograma espera al refresco de la pantalla, así que la tasa de fotogramas se detiene en la frecuencia del monitor. Desactivada: los fotogramas se muestran en cuanto se dibujan, con más fotogramas por segundo y menos retraso de entrada, pero la imagen puede cortarse (tearing).
 
@@ -1552,7 +1552,7 @@ DebugTools.ResourceLog.description=Cada archivo que carga el juego se anota en r
 DebugTools.PacketErrors.label=Avisar de paquetes desconocidos
 DebugTools.PacketErrors.description=Una línea de chat indica cada número de paquete que envía el servidor y que el cliente no conoce, una vez por número.
 DebugTools.Fps.label=Contador de FPS
-DebugTools.Fps.description=Muestra en la esquina inferior derecha los fotogramas que la GPU completa por segundo, incluso con la interfaz oculta. Requiere DirectX 12, Vulkan u OpenGL.
+DebugTools.Fps.description=Muestra en la esquina inferior derecha los fotogramas que la GPU completa por segundo, incluso con la interfaz oculta. Requiere un renderizador capaz de medir la GPU.
 
 # ExtraDlls
 ExtraDlls.description=Carga en el juego las DLL adicionales que elijas cuando arranca.

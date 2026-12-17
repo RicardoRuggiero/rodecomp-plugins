@@ -55,7 +55,7 @@ by a driver; they do not measure displayed frames. The 1% and 0.1% low update ra
 
 ## Graphics effects
 
-On DirectX 9 and 12, `GraphicsCore` shares the rendering hooks and the `/graphics` panel. It does not
+On renderers that support graphics effects, `GraphicsCore` shares the rendering hooks and the `/graphics` panel. It does not
 change the picture by itself. Turn on the effects you want in RO Plugins. The panel saves live changes
 to the corresponding plugin's settings file.
 
