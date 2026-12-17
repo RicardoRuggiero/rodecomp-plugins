@@ -325,7 +325,7 @@ namespace grass {
       }
       const int across = GrassMapAcross(), down = GrassMapDown();
       const float cx = (target.x / ground.cellSize + ground.width / 2) / kChunkCells, cz = (target.z / ground.cellSize + ground.height / 2) / kChunkCells;
-      const float reach = static_cast<float>(g_settings.distance) / kChunkCells;
+      const float reach = std::min(static_cast<float>(g_settings.distance) * ground.cellSize, kTuftReach) / ground.cellSize / kChunkCells;
       // Leave the chunks well behind.
       for (auto it = r.chunks.begin(); it != r.chunks.end();) {
         const float dx = it->first % across + 0.5f - cx, dz = it->first / across + 0.5f - cz;
@@ -366,15 +366,22 @@ namespace grass {
       }
       out.resident = r.list;
       out.residentRevision = r.revision;
-      // In view: the farthest first, each with the blades kept at its nearest point.
+      // In view: the farthest first, each with the tufts kept at its nearest point to the camera's target.
       r.draws.clear();
-      const float scale = g_targetScale.load(std::memory_order_relaxed);
+      out.target[0] = target.x;
+      out.target[1] = target.z;
+      out.reach = std::min(static_cast<float>(g_settings.distance) * ground.cellSize, kTuftReach);
       const auto& list = *r.list;
       for (std::uint32_t i = 0; i < list.size(); ++i) {
         const GrassChunk& chunk = *list[i];
         float nearest, farthest;
         if (!InView(out, chunk.box, nearest, farthest)) continue;
-        const float kept = KeptAt(out.f0, scale, nearest) * out.keep;
+        const float dx = std::max({chunk.box[0] - target.x, 0.0f, target.x - chunk.box[3]});
+        const float dz = std::max({chunk.box[2] - target.z, 0.0f, target.z - chunk.box[5]});
+        const float along = std::sqrt(dx * dx + dz * dz);
+        if (along >= out.reach) continue;
+        // the shader fades each tuft out over a band above its share: those up to 1.25 times it are drawn
+        const float kept = 1.25f * KeptAt(along, kTuftFull) * out.keep;
         if (kept <= 0.0f) continue;
         const size_t blades = static_cast<size_t>(std::upper_bound(chunk.keys.begin(), chunk.keys.end(), kept) - chunk.keys.begin());
         if (!blades) continue;

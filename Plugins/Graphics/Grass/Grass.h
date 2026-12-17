@@ -28,7 +28,7 @@ namespace grass {
     int amount;    // 0..100
     bool flowers, dew, thin;
     Mode mode;
-    int distance;  // World: ground cells around the camera whose blades are kept
+    int distance;  // World: ground cells around the camera's target the tufts reach
   };
   extern Settings g_settings;
 
@@ -37,8 +37,9 @@ namespace grass {
   // The render side's target pixels per game pixel, for the game side's distance thinning.
   extern std::atomic<float> g_targetScale;
 
-  // The share of blades kept at view depth z (the screen passes' thinning: a blade under a pixel would blink).
-  float KeptAt(float f0, float scale, float z);
+  // World: the share of tufts kept `distance` from the camera's target along the ground: all up to `full`, then
+  // falling with the square of the distance (the far tufts drawn wider instead, so the field still covers).
+  float KeptAt(float distance, float full);
 
   // The steps' hold on the blades in a grid over the ground around them (128 x 128, RGBA bytes: the push along x and z
   // halved and the share of the height left, each as 128 + a signed byte -127..127).
@@ -58,11 +59,17 @@ namespace grass {
     unsigned revision = 0;
   };
 
-  // One vertex of a world blade. Every vertex of a blade has its root on the ground and its look; the vertex shader
-  // places the corner and reads the ground's colour under the root from the picture, as the screen passes do.
-  // look = corner << 24 | flower << 16 (b8g8r8a8: .a and .r in the shader): corner 0-2 the stem, 3-8 a flower's head;
-  // flower 255 on a flower's blade. The rest (height, thinning, colour) the shader derives from the root's spot with
-  // the same hashes as the screen passes.
+  // One vertex of a world tuft: three crossed cards, each a picture of many thin blades (GrassWorld.cpp), six corners
+  // a card. Every vertex of a tuft has its root on the ground and its look; the vertex shader places the corner and
+  // reads the ground's colour under the root from the picture, as the screen passes do.
+  // look = corner << 24 | flower << 16 | tall << 8 | key (b8g8r8a8: .a, .r, .g and .b in the shader): corner 0-17;
+  // flower 255 on a tuft with flowers; tall its height, 255 being kTallest units; key its thinning key (0-1 as 0-255). The rest (thinning, colour, lean) the shader
+  // derives from the root's spot with hashes.
+  constexpr float kTuftStep = 0.8f;    // a tuft or none every kTuftStep units each way
+  constexpr float kTallest = 5.2f;     // world units
+  constexpr std::uint32_t kTuftVertices = 18;
+  constexpr float kTuftFull = 45.0f;    // every tuft up to it from the camera's target
+  constexpr float kTuftReach = 160.0f;  // none past it (chunks kept no farther)
   struct BladeVertex {
     float x, y, z;
     std::uint32_t look;
@@ -76,7 +83,7 @@ namespace grass {
     float box[6] = {};                  // lowest x, y, z; highest x, y, z (blades included)
     std::vector<float> keys;            // per blade, ascending
     std::vector<std::uint32_t> ends;    // per blade, the vertices up to and including its own
-    std::vector<BladeVertex> vertices;  // 3 per blade, 9 per flower, in keys' order
+    std::vector<BladeVertex> vertices;  // kTuftVertices per tuft, in keys' order
   };
 
   struct ChunkDraw {
@@ -101,6 +108,8 @@ namespace grass {
     float waterTop;         // no blades below it (up is -y)
     float time;             // seconds within the hour
     float keep;             // World: 1, or less with Thin
+    float target[2];        // World: the camera's target (x, z), the field's thinning centre
+    float reach;            // World: no tufts past it from the target (world units)
     bool thin;
     TrampleGrid trample;
     std::shared_ptr<const CellGrid> cells;

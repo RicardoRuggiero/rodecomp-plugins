@@ -643,7 +643,7 @@ GraphicsCore.description=Renderização partilhada e painel /graphics para efeit
 # Grass
 Grass.description=Folhas de erva crescem do chão verde de campos e cidades, a ondular e a ser pisadas onde as personagens andam. Requer um renderizador que suporte efeitos gráficos. Ativado por predefinição ao ativar o plugin.
 Grass.Grass.label=Relva
-Grass.Grass.description=Folhas curtas de relva crescem no chão verde de campos, cidades e terrenos de castelos, ondulam suavemente, afastam-se e são esmagadas onde personagens e monstros pisam, e ficam onde crescem ao mover a câmara. Nenhuma debaixo de água, na calçada ou em pontes. Ativado por predefinição.
+Grass.Grass.description=Densos tufos de relva de várias alturas crescem no chão verde de campos, cidades e terrenos de castelos, balançam suavemente, afastam-se e são pisados onde personagens e monstros passam, e ficam onde crescem ao mover a câmara. Nenhum debaixo de água, na calçada ou nas pontes. Ativado por predefinição.
 Grass.GrassAmount.label=Quantidade de relva
 Grass.GrassAmount.description=Quão densa cresce a relva. 0 não desenha nenhuma.
 Grass.Flowers.label=Flores

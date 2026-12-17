@@ -643,7 +643,7 @@ GraphicsCore.description=Renderizado compartido y panel /graphics para los efect
 # Grass
 Grass.description=Briznas de hierba crecen del suelo verde de campos y ciudades, se mecen y se aplastan donde caminan los personajes. Requiere un renderizador compatible con efectos gráficos. Activado por defecto al habilitar el complemento.
 Grass.Grass.label=Hierba
-Grass.Grass.description=Briznas cortas de hierba se alzan sobre el suelo verde de campos, ciudades y terrenos de castillos, se mecen suavemente, se apartan y se aplastan donde pisan personajes y monstruos, y se quedan donde crecen al mover la cámara. Nada bajo el agua, sobre pavimento ni sobre puentes. Activado por defecto.
+Grass.Grass.description=Densas matas de hierba de muchas alturas crecen en el suelo verde de campos, ciudades y terrenos de castillos, se mecen suavemente, se apartan y se aplastan donde pisan personajes y monstruos, y se quedan donde crecen al mover la cámara. Nada bajo el agua, sobre el pavimento ni en los puentes. Activado por defecto.
 Grass.GrassAmount.label=Cantidad de hierba
 Grass.GrassAmount.description=Lo densa que crece la hierba. 0 no dibuja ninguna.
 Grass.Flowers.label=Flores

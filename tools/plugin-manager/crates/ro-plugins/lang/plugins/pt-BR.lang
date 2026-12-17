@@ -643,7 +643,7 @@ GraphicsCore.description=Renderização compartilhada e painel /graphics para ef
 # Grass
 Grass.description=Folhas de grama brotam do chão verde de campos e cidades, balançando e sendo pisadas onde os personagens andam. Requer um renderizador que suporte efeitos gráficos. Ativado por padrão ao habilitar o plugin.
 Grass.Grass.label=Grama
-Grass.Grass.description=Folhas curtas de grama crescem no chão verde de campos, cidades e terrenos de castelos, balançam suavemente, se afastam e são amassadas onde personagens e monstros pisam, e ficam onde crescem ao mover a câmera. Nenhuma sob a água, no calçamento ou em pontes. Ativado por padrão.
+Grass.Grass.description=Densos tufos de grama de várias alturas crescem no chão verde de campos, cidades e terrenos de castelos, balançam suavemente, se afastam e são pisados onde personagens e monstros passam, e ficam onde crescem ao mover a câmera. Nenhum debaixo da água, no calçamento ou nas pontes. Ativado por padrão.
 Grass.GrassAmount.label=Quantidade de grama
 Grass.GrassAmount.description=O quanto a grama cresce densa. 0 não desenha nenhuma.
 Grass.Flowers.label=Flores

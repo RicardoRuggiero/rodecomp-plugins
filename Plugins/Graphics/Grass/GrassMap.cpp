@@ -3,6 +3,7 @@
 // on the picture: green over red by 4%, over blue by 15%). A blade stands at each half unit's spot the screen passes
 // would grow one at (the same hashes), on a green part of its cell's texture, above the water; the rest (whether it
 // shows, its colour, height, flower) the vertex shader decides from the picture and the same hashes.
+// World: a tuft of crossed cards every kTuftStep units instead, its height from the field's clumps (value noise).
 #include "Grass.h"
 
 #include "RoPlugin.h"
@@ -94,10 +95,15 @@ namespace grass {
     return Frac((q0 + q1) * q2);
   }
 
-  float KeptAt(float f0, float scale, float z) {
-    const float disc = 0.11f * f0 * scale / std::max(z, 1.0f);
-    const float t = std::clamp((disc - 0.8f) / 0.8f, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
+  float KeptAt(float distance, float full) {
+    if (distance <= full) return 1.0f;
+    const float share = full / distance;
+    return share * share;
+  }
+
+  float ClumpAt(float x, float z) {
+    const float n = ValueNoise(x * 0.085f, z * 0.085f) * 0.65f + ValueNoise(x * 0.2295f + 9.0f, z * 0.2295f + 9.0f) * 0.35f;
+    return std::clamp((n - 0.22f) / 0.56f, 0.0f, 1.0f);
   }
 
   void GrassMapUse(const GroundGeometry* ground, float waterTop) {
@@ -135,12 +141,12 @@ namespace grass {
           }
         if (!g_map.green[at]) continue;
         ++greenChunks;
-        // The blades' room: 2 units up (-y), their lean aside.
-        box[0] -= 2.0f;
-        box[2] -= 2.0f;
-        box[3] += 2.0f;
-        box[5] += 2.0f;
-        box[1] -= 2.5f;
+        // The tufts' room: up (-y), their lean and cards aside.
+        box[0] -= 4.0f;
+        box[2] -= 4.0f;
+        box[3] += 4.0f;
+        box[5] += 4.0f;
+        box[1] -= kTallest * 1.5f;
       }
     g_host->Log("%s: %d of %d ground chunks with green ground (%zu textures read)", kName, greenChunks, g_map.across * g_map.down, g_masks.size());
   }
@@ -158,13 +164,14 @@ namespace grass {
 
   std::shared_ptr<const GrassChunk> GrassMapBuild(int column, int row, std::uint64_t serial, float flowers) {
     const GroundGeometry& ground = *g_map.ground;
-    const float amount = 0.65f * static_cast<float>(g_settings.amount) / 100.0f;
+    const float amount = std::sqrt(static_cast<float>(g_settings.amount) / 100.0f);
     struct Blade {
       float key, x, y, z;
+      std::uint8_t tall;
       bool flower;
     };
     std::vector<Blade> blades;
-    const float half = 0.5f;  // a spot every half unit
+    const float half = kTuftStep;  // a spot for a tuft every kTuftStep units
     for (int r = row * kChunkCells; r < std::min((row + 1) * kChunkCells, ground.height); ++r)
       for (int c = column * kChunkCells; c < std::min((column + 1) * kChunkCells, ground.width); ++c) {
         const GroundCell& cell = ground.cells[static_cast<size_t>(r) * ground.width + c];
@@ -179,7 +186,9 @@ namespace grass {
         for (int j = j0; j < j1; ++j)
           for (int i = i0; i < i1; ++i) {
             const float idx = static_cast<float>(i), idz = static_cast<float>(j);
-            if (Hash12(idx, idz) > amount) continue;
+            // The field's clumps and bald spots: in a clump every spot has a tuft, three of four in a bald spot.
+            const float clump = ClumpAt((idx + 0.5f) * half, (idz + 0.5f) * half);
+            if (Hash12(idx, idz) > amount * (0.75f + 0.25f * clump)) continue;
             const float x = (idx + 0.3f + 0.4f * Hash12(idx + 11.3f, idz + 11.3f)) * half;
             const float z = (idz + 0.3f + 0.4f * Hash12(idx + 5.7f, idz + 5.7f)) * half;
             const float fx = (x - x0) / side, fz = (z - z0) / depth;
@@ -201,7 +210,10 @@ namespace grass {
             const int mv = std::clamp(static_cast<int>(Frac(t) * kMaskSide), 0, kMaskSide - 1);
             if (!mask[mv * kMaskSide + mu]) continue;
             const bool flower = flowers > 0.0f && Hash12(idx + 31.7f, idz + 31.7f) < flowers && ValueNoise(x * 0.07f + 3.3f, z * 0.07f + 3.3f) > 0.72f;
-            blades.push_back({Hash12(idx + 7.7f, idz + 7.7f), x, y, z, flower});
+            // Its height: short in the bald spots, up to almost three times as tall in the clumps.
+            const float tall = (0.7f + 0.3f * Hash12(idx + 2.1f, idz + 2.1f)) * (1.6f + 3.0f * clump * std::sqrt(clump)) * (flower ? 1.1f : 1.0f);
+            const auto tallByte = static_cast<std::uint8_t>(std::clamp(std::lround(tall / kTallest * 255.0f), 1l, 255l));
+            blades.push_back({Hash12(idx + 7.7f, idz + 7.7f), x, y, z, tallByte, flower});
           }
       }
     if (blades.empty()) return nullptr;
@@ -210,14 +222,14 @@ namespace grass {
     chunk->serial = serial;
     chunk->keys.reserve(blades.size());
     chunk->ends.reserve(blades.size());
-    chunk->vertices.reserve(blades.size() * 3);
+    chunk->vertices.reserve(blades.size() * kTuftVertices);
     float* box = chunk->box;
     box[0] = box[1] = box[2] = 1e30f;
     box[3] = box[4] = box[5] = -1e30f;
     for (const Blade& b : blades) {
-      const int corners = b.flower ? 9 : 3;
-      const std::uint32_t flower = b.flower ? 0xFF0000u : 0u;
-      for (int k = 0; k < corners; ++k) chunk->vertices.push_back({b.x, b.y, b.z, static_cast<std::uint32_t>(k) << 24 | flower});
+      const auto key = static_cast<std::uint32_t>(std::clamp(std::lround(b.key * 255.0f), 0l, 255l));
+      const std::uint32_t look = (b.flower ? 0xFF0000u : 0u) | static_cast<std::uint32_t>(b.tall) << 8 | key;
+      for (std::uint32_t k = 0; k < kTuftVertices; ++k) chunk->vertices.push_back({b.x, b.y, b.z, k << 24 | look});
       chunk->keys.push_back(b.key);
       chunk->ends.push_back(static_cast<std::uint32_t>(chunk->vertices.size()));
       box[0] = std::min(box[0], b.x);
@@ -227,11 +239,11 @@ namespace grass {
       box[4] = std::max(box[4], b.y);
       box[5] = std::max(box[5], b.z);
     }
-    box[0] -= 2.0f;
-    box[2] -= 2.0f;
-    box[3] += 2.0f;
-    box[5] += 2.0f;
-    box[1] -= 2.5f;
+    box[0] -= 4.0f;
+    box[2] -= 4.0f;
+    box[3] += 4.0f;
+    box[5] += 4.0f;
+    box[1] -= kTallest * 1.5f;
     return chunk;
   }
 }

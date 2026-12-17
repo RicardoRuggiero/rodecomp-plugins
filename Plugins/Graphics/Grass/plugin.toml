@@ -1,6 +1,6 @@
 name = "Grass"
 category = "Graphics"
-version = "2.1.2"
+version = "2.3.0"
 description = "Grass blades grow out of the green ground of fields and towns, swaying and trodden down where characters walk. Needs a renderer that supports graphics effects. On by default when enabled."
 
 [dependencies]
@@ -13,7 +13,7 @@ includes = ["ThirdParty/reshade/include"]
 [settings.Grass]
 type = "bool"
 label = "Grass"
-description = "Short blades of grass stand on the green ground of fields, towns and castle grounds, sway gently, bend away and are pressed down where characters and monsters step, and stay where they grow as the camera moves. None under water, on paving or on bridges. On by default."
+description = "Dense tufts of grass of many heights stand on the green ground of fields, towns and castle grounds, sway gently, bend away and are pressed down where characters and monsters step, and stay where they grow as the camera moves. None under water, on paving or on bridges. On by default."
 default = true
 
 [settings.GrassAmount]

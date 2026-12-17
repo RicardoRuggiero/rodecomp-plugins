@@ -643,7 +643,7 @@ GraphicsCore.description=Shared rendering and the /graphics panel for visual eff
 # Grass
 Grass.description=Grass blades grow out of the green ground of fields and towns, swaying and trodden down where characters walk. Needs a renderer that supports graphics effects. On by default when enabled.
 Grass.Grass.label=Grass
-Grass.Grass.description=Short blades of grass stand on the green ground of fields, towns and castle grounds, sway gently, bend away and are pressed down where characters and monsters step, and stay where they grow as the camera moves. None under water, on paving or on bridges. On by default.
+Grass.Grass.description=Dense tufts of grass of many heights stand on the green ground of fields, towns and castle grounds, sway gently, bend away and are pressed down where characters and monsters step, and stay where they grow as the camera moves. None under water, on paving or on bridges. On by default.
 Grass.GrassAmount.label=Amount of grass
 Grass.GrassAmount.description=How thick the grass grows. 0 draws none.
 Grass.Flowers.label=Flowers
