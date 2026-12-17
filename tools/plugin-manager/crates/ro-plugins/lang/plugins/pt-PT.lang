@@ -1489,6 +1489,9 @@ EffectParticlePool.description=Reutiliza a memória de efeitos e partículas par
 # FastObsoleteCheck
 FastObsoleteCheck.description=Inicia o jogo vários segundos mais depressa: a verificação de imagens de minimapa obsoletas no data.grf, feita antes de a janela aparecer, só olha para as imagens de minimapa do arquivo em vez de todos os ficheiros. São removidos os mesmos ficheiros.
 
+# FastSoundUpdate
+FastSoundUpdate.description=Poupa uma chamada ao sistema em cada fotograma: quando a música de fundo termina o fade, o jogo deixa de perguntar ao Windows se o fade terminou. A música e os fades funcionam como antes. Use /optimize off para comparar.
+
 # FixCameraShakeFps
 FixCameraShakeFps.description=Mantém o ritmo da vibração da câmara mesmo quando os FPS variam. Respeita a definição de vibração do jogo. Usa /optimize off para comparar.
 FixCameraShakeFps.ReferenceFps.label=Frequência de referência da vibração (FPS)
