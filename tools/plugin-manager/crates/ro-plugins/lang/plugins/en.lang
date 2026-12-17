@@ -818,6 +818,21 @@ SmoothSprites.description=Smooths character and monster animations with extra fr
 SmoothSprites.SmoothSprites.label=Smooth character animations
 SmoothSprites.SmoothSprites.description=Monsters, NPCs and player characters move through extra in-between images generated from their own animation frames, so their animations look several times smoother; the drawn frames are untouched and the in-betweens use only the sprite's own colours. Animations whose frames are too different to connect keep the game's animation. On by default.
 
+# TorchFire
+TorchFire.description=Draws the torches on the maps anew on renderers that support graphics effects: a live flame instead of the game's blurred red blotch, a soft glow in the air around it, and a warm flickering light on the ground and the walls. On by default.
+TorchFire.Torches.label=New torches
+TorchFire.Torches.description=The maps' torches drawn anew: a flame that burns and sways instead of the game's blurred drop, a soft glow in the air around it instead of the red blotch, and a warm flickering light on the ground and the walls. On by default.
+TorchFire.Flame.label=New flame
+TorchFire.Flame.description=A live flame instead of the game's blurred picture: tongues of fire tear upwards and throw sparks, each torch burning its own way. Off: the game's own flame, with the new glow and light around it.
+TorchFire.FlameBrightness.label=Flame brightness (%)
+TorchFire.FlameBrightness.description=How bright and dense the new flame burns: less is softer and more see-through, more is hotter.
+TorchFire.Glow.label=Glow around the fire (%)
+TorchFire.Glow.description=How bright the soft glow in the air around the flame is; 0% none.
+TorchFire.Light.label=Light around (%)
+TorchFire.Light.description=How much warm light the torch throws on the ground, the walls and whoever stands near; 0% none.
+TorchFire.Flicker.label=Flicker (%)
+TorchFire.Flicker.description=How much the fire and its light flicker: 0% burns evenly, 50% calmly, 100% a lively fire throwing its light about the walls.
+
 # Trees
 Trees.description=The leaves of the map's trees and bushes sway in the wind, and their crowns get rounder light, sunlight through their edges, a shade of their own and the season's colours. Needs a renderer that supports graphics effects. On by default when enabled.
 Trees.Sway.label=Leaves in the wind

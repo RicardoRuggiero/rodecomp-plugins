@@ -817,6 +817,19 @@ SmoothMapAnimations.SmoothAnimations.description=Los objetos animados del mapa (
 SmoothSprites.description=Suaviza las animaciones de personajes y monstruos con fotogramas adicionales. Activado por defecto.
 SmoothSprites.SmoothSprites.label=Animaciones de personajes fluidas
 SmoothSprites.SmoothSprites.description=Los monstruos, los NPC y los personajes de los jugadores se mueven pasando por imágenes intermedias adicionales generadas a partir de los fotogramas de su propia animación, de modo que sus animaciones se ven varias veces más fluidas; los fotogramas dibujados no se tocan y las imágenes intermedias solo usan los colores del propio sprite. Las animaciones cuyos fotogramas son demasiado distintos para enlazarse mantienen la animación del juego. Activado por defecto.
+TorchFire.description=Vuelve a dibujar las antorchas de los mapas en los renderizadores compatibles con efectos gráficos: una llama viva en lugar de la mancha roja borrosa del juego, un suave resplandor en el aire a su alrededor y una luz cálida y parpadeante sobre el suelo y las paredes. Activado por defecto.
+TorchFire.Torches.label=Antorchas nuevas
+TorchFire.Torches.description=Las antorchas de los mapas dibujadas de nuevo: una llama que arde y se mece en lugar de la gota borrosa del juego, un suave resplandor en el aire a su alrededor en lugar de la mancha roja, y una luz cálida y parpadeante sobre el suelo y las paredes. Activado por defecto.
+TorchFire.Flame.label=Llama nueva
+TorchFire.Flame.description=Una llama viva en lugar de la imagen borrosa del juego: lenguas de fuego se alzan y lanzan chispas, cada antorcha ardiendo a su manera. Desactivado: la llama propia del juego, con el nuevo resplandor y la nueva luz a su alrededor.
+TorchFire.FlameBrightness.label=Brillo de la llama (%)
+TorchFire.FlameBrightness.description=Cuán brillante y densa arde la nueva llama: menos es más suave y translúcida, más es más intensa.
+TorchFire.Glow.label=Resplandor del fuego (%)
+TorchFire.Glow.description=Cuán brillante es el suave resplandor en el aire alrededor de la llama; 0% ninguno.
+TorchFire.Light.label=Luz alrededor (%)
+TorchFire.Light.description=Cuánta luz cálida proyecta la antorcha sobre el suelo, las paredes y quien esté cerca; 0% ninguna.
+TorchFire.Flicker.label=Parpadeo (%)
+TorchFire.Flicker.description=Cuánto parpadean el fuego y su luz: 0% arde de forma uniforme, 50% con calma, 100% un fuego vivo que agita su luz por las paredes.
 
 # Trees
 Trees.description=Las hojas de los árboles y arbustos del mapa se mecen con el viento, y sus copas reciben una luz más redondeada, luz del sol a través de sus bordes, una sombra propia y los colores de la estación. Requiere un renderizador compatible con efectos gráficos. Activado por defecto al habilitar el complemento.

@@ -817,6 +817,19 @@ SmoothMapAnimations.SmoothAnimations.description=Objetos animados do mapa (moinh
 SmoothSprites.description=Suaviza as animações de personagens e monstros com quadros extras. Ativado por padrão.
 SmoothSprites.SmoothSprites.label=Animações de personagens suaves
 SmoothSprites.SmoothSprites.description=Monstros, NPCs e personagens dos jogadores se movem passando por imagens intermediárias extras geradas a partir dos quadros da própria animação, de modo que suas animações ficam várias vezes mais suaves; os quadros desenhados não são alterados e as imagens intermediárias usam apenas as cores do próprio sprite. Animações cujos quadros são diferentes demais para serem ligados mantêm a animação do jogo. Ativado por padrão.
+TorchFire.description=Redesenha as tochas dos mapas nos renderizadores compatíveis com efeitos gráficos: uma chama viva em vez da mancha vermelha borrada do jogo, um brilho suave no ar ao redor e uma luz quente e tremeluzente no chão e nas paredes. Ativado por padrão.
+TorchFire.Torches.label=Tochas novas
+TorchFire.Torches.description=As tochas dos mapas redesenhadas: uma chama que arde e balança em vez da gota borrada do jogo, um brilho suave no ar ao redor em vez da mancha vermelha, e uma luz quente e tremeluzente no chão e nas paredes. Ativado por padrão.
+TorchFire.Flame.label=Chama nova
+TorchFire.Flame.description=Uma chama viva em vez da imagem borrada do jogo: línguas de fogo sobem e soltam faíscas, cada tocha queimando do seu jeito. Desativado: a chama original do jogo, com o novo brilho e a nova luz ao redor.
+TorchFire.FlameBrightness.label=Brilho da chama (%)
+TorchFire.FlameBrightness.description=Quão brilhante e densa a nova chama queima: menos é mais suave e translúcida, mais é mais intensa.
+TorchFire.Glow.label=Brilho ao redor do fogo (%)
+TorchFire.Glow.description=Quão brilhante é o brilho suave no ar ao redor da chama; 0% nenhum.
+TorchFire.Light.label=Luz ao redor (%)
+TorchFire.Light.description=Quanta luz quente a tocha lança no chão, nas paredes e em quem estiver perto; 0% nenhuma.
+TorchFire.Flicker.label=Tremulação (%)
+TorchFire.Flicker.description=Quanto o fogo e sua luz tremulam: 0% queima de forma constante, 50% com calma, 100% um fogo vivo que espalha sua luz pelas paredes.
 
 # Trees
 Trees.description=As folhas das árvores e arbustos do mapa balançam ao vento, e suas copas ganham uma luz mais arredondada, luz do sol pelas bordas, uma sombra própria e as cores da estação. Requer um renderizador que suporte efeitos gráficos. Ativado por padrão ao habilitar o plugin.

@@ -38,6 +38,8 @@ texture DepthTexture { Format = R32F; };
 texture PaneTexture { Format = RG32F; };
 texture PoolTexture { Format = RGBA16F; };
 sampler Pools { Texture = PoolTexture; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+texture TorchTexture { Format = RGBA16F; };
+sampler Torches { Texture = TorchTexture; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler Pane { Texture = PaneTexture; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 #endif
 sampler S0s { Texture = SourceTexture; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
@@ -213,6 +215,33 @@ float4 PSFinal(VSOut i) : SV_Target { float2 uv = i.uv;
       float2 glass = tex2Dlod(Pane, float4(uv, 0.0, 0.0)).rg;
       daylight = lerp(daylight, scene, saturate(glass.x) * step(glass.y - 0.1, ViewDepth(uv)));
     }
+    // A fire's light (GraphicsCore_TorchPool) over the night as it now is: the lit surface in its own colours from
+    // before the night (not the night's blue), warmed by half the light's colour and lifted on a curve that never
+    // passes white - the brighter what is under it the less; several lights saturate instead of adding up.
+    if (k[5].x > 0.0) {
+      float4 fire = tex2Dlod(Torches, float4(uv, 0.0, 0.0));
+      float amount = fire.r + fire.g + fire.b;
+      if (amount > 0.0) {
+        float surface = 1024.0 * fire.a / amount;
+        float light = amount * smoothstep(-1.0, -0.15, ViewDepth(uv) - surface);
+        float lum = Luma(daylight);
+        // The pool exists only under a sky provider, which keeps indoor maps' own light: outdoors, and k[1].z how
+        // much night it is. Under the open sky at night a bright surface is lit as a dark one (the night's grey gone
+        // from it) but lifted no more than a moonlit night's surface is to a tenth over its day brightness: the moon
+        // leaves about 60 % of the day's light, so at most 1.1 / 0.6 times the surface as the night shows it - the
+        // same lift whatever our own night's depth (the darks lifted fourfold flattened a figure).
+        float night = k[1].z;
+        float w = (1.0 - exp(-2.4 * light)) * (1.0 - 0.6 * smoothstep(0.3, 0.8, lum) * (1.0 - night));
+        float3 base = scene;
+        float b = Luma(base);
+        float target = lum * 4.0 / (1.0 + lum * 3.0);
+        target = lerp(target, min(target, lum * (1.1 / 0.6)), night);
+        float3 colour = fire.rgb / amount;
+        float3 hue = base / max(b, 0.001) * lerp(float3(1.0, 1.0, 1.0), colour / max(Luma(colour), 0.05), 0.5);
+        float3 warm = hue * (target / max(Luma(hue), 0.001));
+        daylight = lerp(daylight, saturate(warm), w * 0.9);
+      }
+    }
 #endif
   }
   // Bypass disabled transforms: even an identity RGBA8 LUT would quantise the colours.
@@ -294,8 +323,9 @@ technique Post {
     // The technique's passes.
     enum Pass : unsigned { kPrefilter, kDown, kUp, kFinal };
     // The textures each pass reads.
-    enum Texture { kSourceTex, kSecondTex, kWeatherTex, kGradeTex, kDepthTex, kPaneTex, kPoolTex, kTextures };
-    const char* const kTextureNames[kTextures] = {"SourceTexture", "SecondTexture", "WeatherTexture", "GradeTexture", "DepthTexture", "PaneTexture", "PoolTexture"};
+    enum Texture { kSourceTex, kSecondTex, kWeatherTex, kGradeTex, kDepthTex, kPaneTex, kPoolTex, kTorchTex, kTextures };
+    const char* const kTextureNames[kTextures] = {"SourceTexture", "SecondTexture", "WeatherTexture", "GradeTexture",
+                                                  "DepthTexture",  "PaneTexture",   "PoolTexture",    "TorchTexture"};
 
     // Half-float levels: the glow is kept in a range above 1 until the final pass.
     constexpr format kBloomFormat = format::r16g16b16a16_float;
@@ -344,12 +374,26 @@ technique Post {
       // Made the first frame that needs them and kept while the size stays.
       RenderLayerTarget* down[BloomLevels] = {};
       RenderLayerTarget* up[BloomLevels - 1] = {};
+      // The night light pool when no window provider drew one (GraphicsCore_LightPool), cleared for poolIndex.
+      RenderLayerTarget* pool = nullptr;
+      unsigned poolWidth = 0, poolHeight = 0, poolIndex = ~0u;
+      // The fires' light (GraphicsCore_TorchPool), cleared for torchIndex.
+      RenderLayerTarget* torch = nullptr;
+      unsigned torchWidth = 0, torchHeight = 0, torchIndex = ~0u;
     } g_state;
 
     void ReleaseSized() {
       device* d = g_state.owner;
       for (RenderLayerTarget*& level : g_state.down) RenderLayer_DestroyTarget(d, level), level = nullptr;
       for (RenderLayerTarget*& level : g_state.up) RenderLayer_DestroyTarget(d, level), level = nullptr;
+      RenderLayer_DestroyTarget(d, g_state.pool);
+      g_state.pool = nullptr;
+      g_state.poolWidth = g_state.poolHeight = 0;
+      g_state.poolIndex = ~0u;
+      RenderLayer_DestroyTarget(d, g_state.torch);
+      g_state.torch = nullptr;
+      g_state.torchWidth = g_state.torchHeight = 0;
+      g_state.torchIndex = ~0u;
       if (g_state.copyView != 0) d->destroy_resource_view(g_state.copyView);
       if (g_state.copy != 0) d->destroy_resource(g_state.copy);
       g_state.copy = {};
@@ -474,9 +518,10 @@ technique Post {
 
     // Draws `pass` into `target` (the frame's picture when null) from `source` and `second`.
     void Run(const RenderLayerFrame& frame, Pass pass, RenderLayerTarget* target, resource_view source, resource_view second,
-             resource_view depth, resource_view glass = resource_view{0}, resource_view pool = resource_view{0}) {
+             resource_view depth, resource_view glass = resource_view{0}, resource_view pool = resource_view{0},
+             resource_view torch = resource_view{0}) {
       resource_view views[kTextures] = {};
-      const resource_view wanted[kTextures] = {source, second, g_state.lutViews[0], g_state.lutViews[1], depth, glass, pool};
+      const resource_view wanted[kTextures] = {source, second, g_state.lutViews[0], g_state.lutViews[1], depth, glass, pool, torch};
       for (int i = 0; i < kTextures; ++i)
         if (g_state.textures[i] >= 0) views[g_state.textures[i]] = wanted[i];
       if (target)
@@ -493,8 +538,12 @@ technique Post {
       if (!Prepare(frame, post, bloom)) return;
       const WindowTargets targets = GetWindowTargets(frame);
       const resource_view glass = targets.glass ? RenderLayer_TargetTexture(frame, targets.glass) : resource_view{0};
-      const resource_view pool = targets.pool ? RenderLayer_TargetTexture(frame, targets.pool) : resource_view{0};
-      const resource_view depth = post.settings.tiltShift > 0.0f || glass != 0 || pool != 0 ? RenderLayer_ReadDepth(frame) : resource_view{0};
+      RenderLayerTarget* const poolTarget = targets.pool ? targets.pool : g_state.poolIndex == frame.publishedIndex ? g_state.pool : nullptr;
+      const resource_view pool = poolTarget ? RenderLayer_TargetTexture(frame, poolTarget) : resource_view{0};
+      const resource_view torch =
+        g_state.torch && g_state.torchIndex == frame.publishedIndex ? RenderLayer_TargetTexture(frame, g_state.torch) : resource_view{0};
+      const resource_view depth =
+        post.settings.tiltShift > 0.0f || glass != 0 || pool != 0 || torch != 0 ? RenderLayer_ReadDepth(frame) : resource_view{0};
       if (!RenderLayer_CopyTarget(frame, g_state.copy)) return;
 
       Constants constants;
@@ -526,16 +575,59 @@ technique Post {
       if (depth != 0) {
         constants.k[7][0] = glass != 0 ? 1.0f : 0.0f;
         constants.k[7][1] = pool != 0 ? 1.0f : 0.0f;
+        constants.k[5][0] = torch != 0 ? 1.0f : 0.0f;
         constants.k[8][3] = post.view.depthDecode[0];
         constants.k[9][3] = post.view.depthDecode[1];
       }
       SetConstants(constants);
-      Run(frame, kFinal, nullptr, g_state.copyView, bloom ? RenderLayer_TargetTexture(frame, g_state.up[0]) : resource_view{0}, depth, glass, pool);
+      Run(frame, kFinal, nullptr, g_state.copyView, bloom ? RenderLayer_TargetTexture(frame, g_state.up[0]) : resource_view{0}, depth, glass, pool,
+          torch);
     }
 
     void Release(device* d, void*) {
       ReleaseAll(d);
     }
+  }
+
+  extern "C" GRAPHICSCORE_API RenderLayerTarget* GraphicsCore_LightPool(const RenderLayerFrame& frame) {
+    const PostFrame& post = g_published[frame.publishedIndex & 1];
+    if (!LightPoolWanted() || !post.view.pending || !post.skyActive || g_state.failed || !g_state.program || g_state.owner != frame.device)
+      return nullptr;
+    if (RenderLayerTarget* windows = GetWindowTargets(frame).pool) return windows;
+    if (g_state.poolIndex != frame.publishedIndex) {
+      if (g_state.poolWidth != frame.width || g_state.poolHeight != frame.height) {
+        RenderLayer_DestroyTarget(frame.device, g_state.pool);
+        g_state.pool = RenderLayer_CreateTarget(frame.device, frame.width, frame.height, format::r16g16b16a16_float, false);
+        g_state.poolWidth = frame.width;
+        g_state.poolHeight = frame.height;
+        if (!g_state.pool) g_host->Log("%s: light pool for %ux%u could not be created", kName, frame.width, frame.height);
+      }
+      if (!g_state.pool) return nullptr;
+      constexpr float black[4] = {};
+      RenderLayer_ClearTarget(frame, g_state.pool, black, 1.0f);
+      g_state.poolIndex = frame.publishedIndex;
+    }
+    return g_state.pool;
+  }
+
+  extern "C" GRAPHICSCORE_API RenderLayerTarget* GraphicsCore_TorchPool(const RenderLayerFrame& frame) {
+    const PostFrame& post = g_published[frame.publishedIndex & 1];
+    if (!LightPoolWanted() || !post.view.pending || !post.skyActive || g_state.failed || !g_state.program || g_state.owner != frame.device)
+      return nullptr;
+    if (g_state.torchIndex != frame.publishedIndex) {
+      if (g_state.torchWidth != frame.width || g_state.torchHeight != frame.height) {
+        RenderLayer_DestroyTarget(frame.device, g_state.torch);
+        g_state.torch = RenderLayer_CreateTarget(frame.device, frame.width, frame.height, format::r16g16b16a16_float, false);
+        g_state.torchWidth = frame.width;
+        g_state.torchHeight = frame.height;
+        if (!g_state.torch) g_host->Log("%s: torch light pool for %ux%u could not be created", kName, frame.width, frame.height);
+      }
+      if (!g_state.torch) return nullptr;
+      constexpr float black[4] = {};
+      RenderLayer_ClearTarget(frame, g_state.torch, black, 1.0f);
+      g_state.torchIndex = frame.publishedIndex;
+    }
+    return g_state.torch;
   }
 
   bool InstallPostEffect() {

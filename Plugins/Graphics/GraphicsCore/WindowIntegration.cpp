@@ -5,6 +5,15 @@
 namespace enhanced {
   namespace {
     WindowCallbacks g_windows;
+    bool g_lightPool = false;
+  }
+
+  extern "C" GRAPHICSCORE_API void GraphicsCore_RegisterLightPool() {
+    g_lightPool = true;
+  }
+
+  bool LightPoolWanted() {
+    return g_lightPool;
   }
 
   extern "C" GRAPHICSCORE_API bool GraphicsCore_RegisterWindows(const WindowCallbacks& callbacks) {
@@ -28,7 +37,7 @@ namespace enhanced {
   }
 
   bool HasWindowLighting() {
-    return g_windows.targets != nullptr;
+    return g_windows.targets != nullptr || g_lightPool;
   }
 
   WindowTargets GetWindowTargets(const RenderLayerFrame& frame) {

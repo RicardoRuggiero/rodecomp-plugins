@@ -5,7 +5,7 @@
 //   k[2] gray, seconds, tilt-shift, view depth of the tilt-shift's focus (its unit of distance)
 //   k[3] fog colour rgb, fog amount
 //   k[4] sampling step (u, v) (the source's texel), bloom scatter (merge passes), ground depth coefficient u
-//   k[5], k[6] w: ground depth coefficient v, ground depth constant
+//   k[5], k[6] w: ground depth coefficient v, ground depth constant; k[5].x torch pool available
 //   k[8] sun position (u, v), light shafts, depth buffer decode: offset
 //   k[9] player centre (u, v), radius in screen heights, depth buffer decode: scale (0: no depth buffer to read, set
 //        by the pass that binds one)
