@@ -1,8 +1,9 @@
 """Run the renderer benchmark matrix in an isolated copy of an installed client.
 
 The installed client is never written to: every configuration runs in a new side copy (--work) whose mutable
-files (plugins/*.toml, plugins/disabled.txt, plugins/RendererCore.ini, SaveData/OptionInfo.lua) are reset from the
-installed client before each configuration. Large read-only assets are hard-linked when the volume allows it.
+files (plugins/*.toml, plugins/RendererCore.ini, SaveData/OptionInfo.lua) are reset from the installed client before
+each configuration. Large read-only assets are hard-linked when the volume allows it. The plugin set of a
+configuration goes to the game through the host's RO_PLUGINS_ON / RO_PLUGINS_OFF, not through disabled.txt.
 
     set RO_BENCH_USER=...  &  set RO_BENCH_PASSWORD=...
     python scripts/renderer_matrix.py --client "C:/RO" --map prontera --out build/matrix/run1.json
@@ -160,16 +161,14 @@ def set_values(plugins: Path, documents: dict[str, dict], plugin: str, values: d
     (plugins / f'{plugin}.toml').write_text(plugin_toml.dumps(document), encoding='utf-8', newline='\n')
 
 
-def write_disabled(plugins: Path, disabled: set[str]):
-    path = plugins / 'disabled.txt'
-    kept = []
-    if path.exists():
-        kept = [line.strip() for line in path.read_text(encoding='utf-8').splitlines()
-                if line.strip() and not line.lstrip().startswith('#')]
-    always_on = {'GameControl', 'PerfMonitor', 'AllowMultipleInstances', 'RendererCore', 'RendererDX12', 'VSync',
-                 'SleepDelays', 'MinResolution', SCENE_PLUGIN}
-    names = (set(kept) - always_on) | disabled
-    path.write_text(''.join(f'{name}\n' for name in sorted(names)), encoding='utf-8')
+# Plugins the matrix needs whatever the installed client's disabled.txt says.
+ALWAYS_ON = {'GameControl', 'PerfMonitor', 'AllowMultipleInstances', 'RendererCore', 'RendererDX12', 'VSync',
+             'SleepDelays', 'MinResolution', SCENE_PLUGIN}
+
+
+def plugin_env(disabled: set[str]) -> dict:
+    """The host's per-launch plugin overrides (RO_PLUGINS_ON / RO_PLUGINS_OFF): disabled.txt is left as installed."""
+    return {'RO_PLUGINS_ON': ','.join(sorted(ALWAYS_ON)), 'RO_PLUGINS_OFF': ','.join(sorted(disabled))}
 
 
 def write_options(client: Path, width: int, height: int):
@@ -208,7 +207,6 @@ def configure(source: Path, client: Path, name: str, args) -> dict:
     install_scene_plugin(plugins, args.scene_plugin)
     documents = manifests(plugins)
     disabled = set() if enhanced else enhancement_plugins(documents)
-    write_disabled(plugins, disabled)
     set_values(plugins, documents, 'GameControl', {'Enabled': True})
     set_values(plugins, documents, 'VSync', {'Enabled': False})
     set_values(plugins, documents, 'SleepDelays', {'GameLoopDelay': 0})
@@ -222,7 +220,7 @@ def configure(source: Path, client: Path, name: str, args) -> dict:
         set_values(plugins, documents, driver, {'PresentationRate': args.presentation_rate})
     write_backend(plugins, backend)
     write_options(client, width, height)
-    env = {'RO_BENCH_HIDE_HUD': '0' if hud else '1', 'RENDERERDX12_OFFSCREEN': '0'}
+    env = {'RO_BENCH_HIDE_HUD': '0' if hud else '1', 'RENDERERDX12_OFFSCREEN': '0', **plugin_env(disabled)}
     for key, value in (('RO_BENCH_ROTATION', args.rotation), ('RO_BENCH_ZOOM', args.zoom),
                        ('RO_BENCH_PITCH', args.pitch)):
         if value is not None:

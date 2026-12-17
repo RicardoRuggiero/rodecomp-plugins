@@ -484,7 +484,7 @@ namespace {
     return found != g_plugins.end() && found->second.state == State::Loaded ? found->second.versionText.c_str() : nullptr;
   }
 
-  constexpr const char* kHostVersion = "1.7.0";
+  constexpr const char* kHostVersion = "1.8.0";
   std::string g_started;  // header fields fixed at RoHost_Start
   std::string g_exeName;  // file name of the running exe, so tools find the game process
   std::string g_status;   // the last status.txt written
@@ -1149,6 +1149,52 @@ namespace {
     }
     return names;
   }
+
+  // Plugin names in an environment variable, separated by commas, semicolons or spaces (lower case). Unset: nothing.
+  std::set<std::string> NamesFromEnvironment(const char* variable) {
+    std::set<std::string> names;
+    char buffer[8192];
+    const DWORD length = GetEnvironmentVariableA(variable, buffer, sizeof(buffer));
+    if (length == 0 || length >= sizeof(buffer)) {
+      if (length >= sizeof(buffer)) Log("RoPluginHost: %s is longer than %zu characters, ignored", variable, sizeof(buffer) - 1);
+      return names;
+    }
+    std::string value(buffer, length);
+    for (char& c : value) {
+      if (c == ',' || c == ';') c = ' ';
+    }
+    std::stringstream fields(value);
+    std::string name;
+    while (fields >> name) names.insert(Lower(name));
+    return names;
+  }
+
+  // The plugins that start off, for this launch: disabled.txt, then the launcher's environment, which changes no file
+  // (benchmarks and tests run one client with a chosen set while the user's own settings stay as they are).
+  //   RO_PLUGINS_ONLY  only these run; every other plugin is off. Their dependencies must be listed too.
+  //   RO_PLUGINS_ON    turned on even if disabled.txt lists them.
+  //   RO_PLUGINS_OFF   turned off as if disabled.txt listed them.
+  // Returns why each plugin is off ("" for none), by lower-case name.
+  std::map<std::string, std::string> OffForLaunch(const std::map<std::string, Plugin>& plugins) {
+    std::map<std::string, std::string> off;
+    for (const std::string& name : TurnedOff()) off[name] = "turned off in plugins\\disabled.txt";
+    const std::set<std::string> only = NamesFromEnvironment("RO_PLUGINS_ONLY");
+    const std::set<std::string> on = NamesFromEnvironment("RO_PLUGINS_ON");
+    const std::set<std::string> turnedOff = NamesFromEnvironment("RO_PLUGINS_OFF");
+    if (!only.empty()) {
+      off.clear();
+      for (const auto& [name, plugin] : plugins) {
+        if (!only.count(Lower(name))) off[Lower(name)] = "not in RO_PLUGINS_ONLY";
+      }
+    }
+    for (const std::string& name : on) off.erase(name);
+    for (const std::string& name : turnedOff) off[name] = "turned off by RO_PLUGINS_OFF";
+    if (!only.empty() || !on.empty() || !turnedOff.empty()) {
+      Log("RoPluginHost: plugin set from the environment: %zu only, %zu on, %zu off (disabled.txt unchanged)", only.size(), on.size(),
+          turnedOff.size());
+    }
+    return off;
+  }
 }
 
 extern "C" __declspec(dllexport) void RoHost_Start() {
@@ -1190,11 +1236,11 @@ extern "C" __declspec(dllexport) void RoHost_Start() {
       g_refused.push_back(stem);
     }
   }
-  const std::set<std::string> off = TurnedOff();
+  const std::map<std::string, std::string> off = OffForLaunch(g_plugins);
   for (auto& [name, plugin] : g_plugins) {
-    if (off.count(Lower(name))) {
+    if (const auto found = off.find(Lower(name)); found != off.end()) {
       plugin.state = State::Off;
-      plugin.reason = "turned off in plugins\\disabled.txt";
+      plugin.reason = found->second;
       Log("%s %s: off, %s", name.c_str(), plugin.versionText.c_str(), plugin.reason.c_str());
     } else if (!dlls.count(Lower(name))) {
       Fail(plugin, "failed-load", "%s.dll is missing", name.c_str());

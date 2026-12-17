@@ -224,6 +224,17 @@ with `conflicts with X`, and its dependents with it. A plugin turned off in `dis
 `<client>/plugins/disabled.txt` holds one plugin name per line, with `#` comments. A listed plugin is `off` and is
 not loaded. Its dependents are `disabled` with the reason `needs X, which is turned off`.
 
+A launcher can choose the plugin set of one run without editing any file, through the game's environment (names
+separated by commas, semicolons or spaces, case-insensitive). They apply on top of `disabled.txt`, in this order:
+
+| Variable | Effect |
+|---|---|
+| `RO_PLUGINS_ONLY` | Only the listed plugins run; every other one is `off` (`not in RO_PLUGINS_ONLY`). List their dependencies too. |
+| `RO_PLUGINS_ON` | The listed plugins run even if `disabled.txt` lists them. |
+| `RO_PLUGINS_OFF` | The listed plugins are `off` (`turned off by RO_PLUGINS_OFF`). |
+
+`RoPluginHost.log` notes when any is set. Benchmarks and tests use them to run a fixed set beside the user's own.
+
 `<client>/plugins/status.txt` is written by the host atomically (a temp file, then `MoveFileEx`) after the load
 pass and after every `RoPlugin_Init`. It is tab-separated:
 
