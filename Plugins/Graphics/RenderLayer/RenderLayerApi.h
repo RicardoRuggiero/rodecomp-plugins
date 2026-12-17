@@ -1,4 +1,4 @@
-// RenderLayer's API for dependent plugins ([dependencies] RenderLayer = "^0.6.1"): one graphics interface for effects,
+// RenderLayer's API for dependent plugins ([dependencies] RenderLayer = "^0.7.0"): one graphics interface for effects,
 // the same on every renderer. An effect is ReShade FX source plus a few calls here; it names no graphics API.
 // RenderLayer runs it natively on the renderer in use (ReShade's reshade::api implementation for that API) and
 // compiles its shaders for that device. Each renderer is attached by one Layer<Api>.cpp here; effects need no change
@@ -72,10 +72,20 @@ enum RenderLayerStage : unsigned {
   RenderLayerStage_Alpha = 1,
 };
 using RenderLayerStageCallback = void (*)(const RenderLayerFrame& frame, RenderLayerStage stage, void* user);
+// An optional drawing-thread predicate. Inspect only data in this publication slot.
+using RenderLayerDemand = bool (*)(unsigned published, unsigned stage);
+RENDERLAYER_API void RenderLayer_SetStageDemand(RenderLayerStageCallback callback, RenderLayerDemand demand);
+RENDERLAYER_API void RenderLayer_SetWorldDemand(RenderLayerWorldCallback callback, RenderLayerDemand demand);
 // Runs for each command the game draws in the world, in registration order, until one returns true: that one drew the
 // command itself and the game's draw is skipped. False: it recorded nothing.
 using RenderLayerDrawCallback = bool (*)(const RenderLayerDraw& draw, void* user);
 using RenderLayerDrawFilter = bool (*)(const void* command, void* user);
+class CTexture;
+// Game-thread opt-in for skipping opaque command generation. Ground blocks pass no textures;
+// model nodes pass their texture table. Water and blended draws still use the command filter.
+using RenderLayerWorldFilter = bool (*)(bool ground, CTexture* const* textures, unsigned count);
+RENDERLAYER_API bool RenderLayer_AddScopedDraw(RenderLayerDrawCallback callback, void* user, RenderLayerDrawFilter filter,
+                                             RenderLayerWorldFilter canCache);
 // Runs before `device` goes away: destroy everything created on it (programs included).
 using RenderLayerReleaseCallback = void (*)(reshade::api::device* device, void* user);
 
@@ -162,6 +172,10 @@ RENDERLAYER_API void RenderLayer_BindPass(const RenderLayerProgram* program, con
 // on Direct3D 9). False when the renderer has none: nothing was bound.
 RENDERLAYER_API bool RenderLayer_BindPassDepth(const RenderLayerProgram* program, const RenderLayerFrame& frame, unsigned pass,
                                                const void* uniforms, const reshade::api::resource_view* textures);
+// (0.7.0) As RenderLayer_BindPassDepth, with depth written too: for a draw callback that draws an opaque command of the
+// world in the game's place (its depth must hide what is drawn after it). False when the renderer has none.
+RENDERLAYER_API bool RenderLayer_BindPassDepthWrite(const RenderLayerProgram* program, const RenderLayerFrame& frame, unsigned pass,
+                                                    const void* uniforms, const reshade::api::resource_view* textures);
 // Fills a texture an effect created (frame.device->create_resource, usage copy_dest | shader_resource, kept in the
 // shader_resource state, one mip level; 2D or 3D) with `data`: rows of `rowPitch` bytes, slices of `slicePitch`,
 // 8-bit four-channel formats as RGBA bytes on every device. Recorded on frame.list, so draws recorded after it see it;
@@ -186,8 +200,12 @@ RENDERLAYER_API reshade::api::resource_view RenderLayer_TargetTexture(const Rend
 // targets have one of the same size and format, except on Direct3D 9 (its depth surfaces cannot be copied: skipped).
 RENDERLAYER_API void RenderLayer_CopyTargetTo(const RenderLayerFrame& frame, RenderLayerTarget* source, RenderLayerTarget* destination);
 // (0.4.5) A named GPU timestamp for the renderer's frame timing (Direct3D 12 with RENDERERDX12_GPUTIME=1); nothing
-// otherwise. `point` must stay valid (a string literal).
+// otherwise. `point` must stay valid (a string literal). (0.7.2) A mark with no GPU work recorded since the previous
+// one (by RenderLayer, or by the renderer before the callback started) is skipped: it would time nothing. An effect
+// marks where it starts ("before <effect>") and where it ends ("<effect>"); the first is dropped when it directly
+// follows another effect's end.
 RENDERLAYER_API void RenderLayer_MarkGpu(const RenderLayerFrame& frame, const char* point);
+// (0.7.2) Vertex shaders may read textures on every device (Direct3D 9: the first four sampler slots).
 // Changes the bound pass's textures only.
 RENDERLAYER_API void RenderLayer_BindTextures(const RenderLayerProgram* program, const RenderLayerFrame& frame, unsigned pass,
                                               const reshade::api::resource_view* textures);

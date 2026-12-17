@@ -408,6 +408,14 @@ bool RenderLayer_BindPassDepth(const RenderLayerProgram* program, const RenderLa
          Bind(program, frame, pass, frame.target, frame.format, frame.width, frame.height, depth, depthFormat, DepthMode::test, uniforms, textures);
 }
 
+bool RenderLayer_BindPassDepthWrite(const RenderLayerProgram* program, const RenderLayerFrame& frame, unsigned pass, const void* uniforms,
+                                    const resource_view* textures) {
+  format depthFormat = format::unknown;
+  const resource_view depth = frame.backend->worldDepth(frame, depthFormat);
+  return depth != 0 &&
+         Bind(program, frame, pass, frame.target, frame.format, frame.width, frame.height, depth, depthFormat, DepthMode::write, uniforms, textures);
+}
+
 void RenderLayer_BindPassTo(const RenderLayerProgram* program, const RenderLayerFrame& frame, unsigned pass, RenderLayerTarget* target,
                             const void* uniforms, const resource_view* textures) {
   Readable(frame, *target, false);
@@ -426,6 +434,9 @@ void RenderLayer_BindTextures(const RenderLayerProgram* program, const RenderLay
     for (const auto& b : p.bindings) views[b.slot] = {program->samplers[b.sampler], textures[b.texture]};
     frame.list->push_descriptors(shader_stage::pixel, program->layout, 1,
                                  descriptor_table_update{{}, 0, 0, p.slots, descriptor_type::sampler_with_resource_view, views});
+    // Shader model 3 vertex shaders read D3DVERTEXTEXTURESAMPLER0..3: the first four slots, the same textures.
+    frame.list->push_descriptors(shader_stage::vertex, program->layout, 1,
+                                 descriptor_table_update{{}, 0, 0, std::min(p.slots, 4u), descriptor_type::sampler_with_resource_view, views});
   } else {
     resource_view views[16] = {};
     // Every slot up to p.slots is copied: an unset or unbound one gets the backend's null view.
@@ -437,6 +448,7 @@ void RenderLayer_BindTextures(const RenderLayerProgram* program, const RenderLay
 }
 
 bool RenderLayer_Draw(const RenderLayerFrame& frame, const void* vertices, unsigned vertexCount, unsigned stride) {
+  renderlayer::NoteGpuWork();
   return frame.backend->draw(frame, vertices, vertexCount, stride);
 }
 
@@ -486,6 +498,7 @@ void RenderLayer_DestroyTarget(device* device, RenderLayerTarget* target) {
 }
 
 void RenderLayer_ClearTarget(const RenderLayerFrame& frame, RenderLayerTarget* target, const float color[4], float depth) {
+  renderlayer::NoteGpuWork();
   Readable(frame, *target, false);
   frame.backend->clear(frame, *target, color, depth);
 }
@@ -501,7 +514,7 @@ void RenderLayer_MarkGpu(const RenderLayerFrame& frame, const char* point) {
     const HMODULE module = GetModuleHandleA("RendererDX12.dll");
     return module ? reinterpret_cast<MarkGpu>(GetProcAddress(module, "RendererDX12_MarkGpu")) : nullptr;
   }();
-  if (mark && frame.device->get_api() == reshade::api::device_api::d3d12) mark(point);
+  if (mark && frame.device->get_api() == reshade::api::device_api::d3d12 && renderlayer::TakeGpuWork()) mark(point);
 }
 
 void RenderLayer_CopyTargetTo(const RenderLayerFrame& frame, RenderLayerTarget* source, RenderLayerTarget* destination) {
@@ -509,6 +522,7 @@ void RenderLayer_CopyTargetTo(const RenderLayerFrame& frame, RenderLayerTarget* 
   const bool depth = source->depth != 0 && destination->depth != 0 && source->depthFormat == destination->depthFormat &&
                      source->width == destination->width && source->height == destination->height &&
                      frame.device->get_api() != device_api::d3d9;
+  renderlayer::NoteGpuWork();
   const resource resources[] = {source->texture, destination->texture, source->depth, destination->depth};
   const resource_usage before[] = {source->readable ? resource_usage::shader_resource : resource_usage::render_target,
                                    destination->readable ? resource_usage::shader_resource : resource_usage::render_target,
@@ -536,6 +550,7 @@ void RenderLayer_DestroyBuffer(device* device, RenderLayerBuffer* buffer) {
 }
 
 bool RenderLayer_UploadBuffer(const RenderLayerFrame& frame, RenderLayerBuffer* buffer, const void* data, size_t bytes) {
+  renderlayer::NoteGpuWork();
   return frame.backend->upload(frame, *buffer, data, bytes);
 }
 
@@ -543,6 +558,7 @@ void RenderLayer_DrawBuffer(const RenderLayerFrame& frame, const RenderLayerBuff
                             unsigned vertexCount) {
   if (buffer->buffer == 0 || vertexCount == 0) return;
   if (frame.backend->viewsFailed && *frame.backend->viewsFailed) return;
+  renderlayer::NoteGpuWork();
   const uint64_t offset = 0;
   frame.list->bind_vertex_buffers(0, 1, &buffer->buffer, &offset, &stride);
   renderlayer::ForgetVertexBinding();

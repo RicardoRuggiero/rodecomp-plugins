@@ -63,7 +63,9 @@ namespace renderlayer {
 
   // False while no plugin asked for that stage: the renderer's side then does nothing at all.
   bool HasWorldCallbacks();
+  bool NeedsPass(unsigned published, unsigned stage);
   bool HasDrawCallbacks();
+  bool CanCacheWorld(bool ground, CTexture* const* textures, unsigned count);
   bool HasStageCallbacks();
   // Runs the publish callbacks on the game's thread; returns the index published.
   unsigned Publish();
@@ -79,6 +81,10 @@ namespace renderlayer {
   bool RunDrawCallbacks(const RenderLayerDraw& draw);
   // Runs the release callbacks for `device`.
   void ReleaseDevice(reshade::api::device* device);
+  // GPU work was recorded since the last timestamp (RenderLayer_MarkGpu): by RenderLayer, or by the renderer before a
+  // run of callbacks. TakeGpuWork answers and starts over.
+  void NoteGpuWork();
+  bool TakeGpuWork();
 
   // A Direct3D 9 alpha test (D3DRS_ALPHATESTENABLE, ALPHAFUNC, ALPHAREF) as RenderLayerDraw's alphaMin/alphaMax.
   void AlphaRange(unsigned test, unsigned function, unsigned reference, float& low, float& high);

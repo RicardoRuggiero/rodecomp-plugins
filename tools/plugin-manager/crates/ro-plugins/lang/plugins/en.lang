@@ -601,7 +601,7 @@ EnhancedWater.Water.description=Gentle waves, reflections and shore foam. Sunlig
 FixMissInitialScale.description=The Miss sprite appears at its normal size from the first frame of a missed attack.
 
 # GraphicsCore
-GraphicsCore.description=Shared rendering and the /graphics panel for visual effects on DirectX 9 and 12. On its own it leaves the picture unchanged.
+GraphicsCore.description=Shared rendering and the /graphics panel for visual effects, on renderers that support them. On its own it leaves the picture unchanged.
 
 # HatEffectDepth
 HatEffectDepth.description=Screen-space STR effects that follow an actor in the world, such as hat effects, are depth tested at the actor's depth, so walls, models and closer characters hide them.
@@ -737,7 +737,7 @@ RendererVulkan.PipelineCache.label=Keep compiled shaders between sessions
 RendererVulkan.PipelineCache.description=Saves compiled rendering states in RendererVulkan.pipelines next to the plugin, so later sessions do not stutter while building them.
 
 # RenderLayer
-RenderLayer.description=Base plugin: lets graphics effect plugins work the same way on every renderer. It draws nothing itself.
+RenderLayer.description=Base plugin: lets graphics effect plugins work the same way on every renderer. It draws nothing itself. Renderers it does not support show the game without effects.
 
 # ScreenshotQuality
 ScreenshotQuality.description=Sets the JPEG quality of screenshots.

@@ -8,10 +8,18 @@ namespace {
   template <class Fn> using Registry = std::vector<std::pair<Fn, void*>>;
   Registry<RenderLayerWorldCallback> g_world;
   using Drawer = std::pair<RenderLayerDrawCallback, void*>;
-  struct DrawEntry { Drawer handler; RenderLayerDrawFilter filter; };
+  struct DrawEntry { Drawer handler; RenderLayerDrawFilter filter; RenderLayerWorldFilter canCache = nullptr; };
   std::vector<DrawEntry> g_draw;
   Registry<RenderLayerReleaseCallback> g_release;
   Registry<RenderLayerStageCallback> g_stage;
+  std::vector<std::pair<RenderLayerStageCallback, RenderLayerDemand>> g_stageDemand;
+  std::vector<std::pair<RenderLayerWorldCallback, RenderLayerDemand>> g_worldDemand;
+
+  template<class Fn>
+  bool Needed(const std::vector<std::pair<Fn, RenderLayerDemand>>& filters, Fn fn, unsigned published, unsigned stage) {
+    for (const auto& entry : filters) if (entry.first == fn) return entry.second(published, stage);
+    return true;
+  }
   Registry<RenderLayerPublishCallback> g_publish;
   unsigned g_nextPublish;
   unsigned g_publishing;
@@ -20,6 +28,7 @@ namespace {
   const void* (*g_original)(const void*);
   bool g_depthRequested;
   std::pair<RenderLayerDrawCallback, void*> g_lastDrawer;
+  bool g_gpuWork = true;
 
   template <class Fn> bool Add(Registry<Fn>& list, Fn callback, void* user) {
     const auto entry = std::make_pair(callback, user);
@@ -32,12 +41,27 @@ namespace {
   }
 }
 
+void RenderLayer_SetStageDemand(RenderLayerStageCallback callback, RenderLayerDemand demand) {
+  std::erase_if(g_stageDemand, [=](const auto& filter) { return filter.first == callback; });
+  if (demand) g_stageDemand.emplace_back(callback, demand);
+}
+void RenderLayer_SetWorldDemand(RenderLayerWorldCallback callback, RenderLayerDemand demand) {
+  std::erase_if(g_worldDemand, [=](const auto& filter) { return filter.first == callback; });
+  if (demand) g_worldDemand.emplace_back(callback, demand);
+}
+
 bool RenderLayer_AddWorldCallback(RenderLayerWorldCallback callback, void* user) { return Add(g_world, callback, user); }
 void RenderLayer_RemoveWorldCallback(RenderLayerWorldCallback callback, void* user) { Remove(g_world, callback, user); }
 bool RenderLayer_AddDrawCallback(RenderLayerDrawCallback callback, void* user, RenderLayerDrawFilter filter) {
   Drawer handler{callback, user};
   if (!callback || std::any_of(g_draw.begin(), g_draw.end(), [&](const auto& e) { return e.handler == handler; })) return false;
   g_draw.push_back({handler, filter});
+  return true;
+}
+bool RenderLayer_AddScopedDraw(RenderLayerDrawCallback callback, void* user, RenderLayerDrawFilter filter,
+                               RenderLayerWorldFilter canCache) {
+  if (!filter || !canCache || !RenderLayer_AddDrawCallback(callback, user, filter)) return false;
+  g_draw.back().canCache = canCache;
   return true;
 }
 void RenderLayer_RemoveDrawCallback(RenderLayerDrawCallback callback, void* user) {
@@ -60,6 +84,7 @@ void RenderLayer_RequestDepth() { g_depthRequested = true; }
 reshade::api::resource_view RenderLayer_WorldDepth() { return renderlayer::WorldDepthDX9(); }
 
 bool RenderLayer_CopyTarget(const RenderLayerFrame& frame, reshade::api::resource destination) {
+  renderlayer::NoteGpuWork();
   return frame.backend->copyTarget(frame, destination);
 }
 reshade::api::resource_view RenderLayer_ReadDepth(const RenderLayerFrame& frame) {
@@ -67,12 +92,25 @@ reshade::api::resource_view RenderLayer_ReadDepth(const RenderLayerFrame& frame)
 }
 bool RenderLayer_UpdateTexture(const RenderLayerFrame& frame, reshade::api::resource texture, const void* data, unsigned rowPitch,
                                unsigned slicePitch) {
+  renderlayer::NoteGpuWork();
   return frame.backend->updateTexture(frame, texture, data, rowPitch, slicePitch);
 }
 
 namespace renderlayer {
   bool HasWorldCallbacks() { return !g_world.empty(); }
+  bool NeedsPass(unsigned published, unsigned stage) {
+    if (stage == 2) {
+      for (const auto& entry : g_world) if (Needed(g_worldDemand, entry.first, published, stage)) return true;
+    } else {
+      for (const auto& entry : g_stage) if (Needed(g_stageDemand, entry.first, published, stage)) return true;
+    }
+    return false;
+  }
   bool HasDrawCallbacks() { return !g_draw.empty(); }
+  bool CanCacheWorld(bool ground, CTexture* const* textures, unsigned count) {
+    for (const auto& e : g_draw) if (!e.canCache || !e.canCache(ground, textures, count)) return false;
+    return true;
+  }
   bool HasStageCallbacks() { return !g_stage.empty(); }
   unsigned Publish() {
     g_publishing = g_nextPublish;
@@ -93,9 +131,18 @@ namespace renderlayer {
     g_lastDrawer = {};
     return false;
   }
+  void NoteGpuWork() { g_gpuWork = true; }
+  bool TakeGpuWork() {
+    const bool work = g_gpuWork;
+    g_gpuWork = false;
+    return work;
+  }
+  // The renderer drew before each run of callbacks.
   void RunWorldCallbacks(const RenderLayerFrame& frame) {
     g_lastDrawer = {};
+    g_gpuWork = true;
     for (const auto& entry : g_world) {
+      if (!Needed(g_worldDemand, entry.first, frame.publishedIndex, 2)) continue;
       if (!frame.backend->beginCallback(frame)) continue;
       entry.first(frame, entry.second);
       frame.backend->endCallback(frame);
@@ -103,13 +150,17 @@ namespace renderlayer {
   }
   void RunStageCallbacks(const RenderLayerFrame& frame, RenderLayerStage stage) {
     g_lastDrawer = {};
+    g_gpuWork = true;
     for (const auto& entry : g_stage) {
+      if (!Needed(g_stageDemand, entry.first, frame.publishedIndex, stage)) continue;
       if (!frame.backend->beginCallback(frame)) continue;
       entry.first(frame, stage, entry.second);
       frame.backend->endCallback(frame);
     }
   }
   bool RunDrawCallbacks(const RenderLayerDraw& draw) {
+    // A continued run: nothing was drawn since the callback's last draw.
+    if (!draw.continued) g_gpuWork = true;
     for (const auto& entry : g_draw) {
       if (entry.filter && !entry.filter(draw.command, entry.handler.second)) continue;
       auto args = draw;

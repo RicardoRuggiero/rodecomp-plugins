@@ -601,7 +601,7 @@ EnhancedWater.Water.description=Olas suaves, reflejos y espuma en la orilla. La 
 FixMissInitialScale.description=El sprite «Miss» aparece a tamaño normal desde el primer fotograma de un ataque fallido.
 
 # GraphicsCore
-GraphicsCore.description=Renderizado compartido y panel /graphics para los efectos visuales de DirectX 9 y 12. Por sí solo no cambia la imagen.
+GraphicsCore.description=Renderizado compartido y panel /graphics para los efectos visuales, en los renderizadores compatibles. Por sí solo no cambia la imagen.
 
 # HatEffectDepth
 HatEffectDepth.description=Los efectos STR en espacio de pantalla que siguen a un actor en el mundo, como los efectos de sombrero, se prueban en profundidad a la del actor, así que las paredes, los modelos y los personajes más cercanos los tapan.
@@ -737,7 +737,7 @@ RendererVulkan.PipelineCache.label=Conservar sombreadores compilados
 RendererVulkan.PipelineCache.description=Guarda los estados de renderizado en RendererVulkan.pipelines para reducir las pausas en sesiones posteriores.
 
 # RenderLayer
-RenderLayer.description=Plugin base: permite que los plugins de efectos gráficos funcionen igual en todos los renderizadores. No dibuja nada por sí mismo.
+RenderLayer.description=Plugin base: permite que los plugins de efectos gráficos funcionen igual en todos los renderizadores. No dibuja nada por sí mismo. Los renderizadores que no admite muestran el juego sin efectos.
 
 # ScreenshotQuality
 ScreenshotQuality.description=Define la calidad JPEG de las capturas de pantalla.

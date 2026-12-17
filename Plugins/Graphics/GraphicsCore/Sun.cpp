@@ -46,6 +46,10 @@ namespace enhanced {
     return g_active ? g_sky.night : 0.0f;
   }
 
+  float GraphicsCore_SkyNight() {
+    return SkyNight();
+  }
+
   void GraphicsCore_SunTowards(float towards[3], float maxY) {
     if (g_active) {
       std::copy_n(g_sky.towards, 3, towards);

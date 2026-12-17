@@ -114,6 +114,7 @@ namespace renderlayer {
           native->SetSamplerState(stage, static_cast<D3DSAMPLERSTATETYPE>(state), cache.sampler[stage][state]);
       }
       for (DWORD stage = 2; stage < 8; ++stage) native->SetTexture(stage, nullptr);
+      for (DWORD stage = 0; stage < 4; ++stage) native->SetTexture(D3DVERTEXTEXTURESAMPLER0 + stage, nullptr);
     }
 
     // The readable depth buffer (RenderLayer_RequestDepth).
