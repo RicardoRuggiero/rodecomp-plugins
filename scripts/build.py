@@ -657,12 +657,6 @@ def main():
                 sys.exit(f"--optimize pgo-use: no profile for {', '.join(missing)}: build with --optimize "
                          f"pgo-instrument, install, run the client, quit it, then build again")
         print(f"optimize {args.optimize}: {', '.join(sorted(optimized))}", flush=True)
-    if not args.no_exe:
-        command = [sys.executable, str(RODECOMP / "scripts" / "exe" / "build_exe.py")]
-        if args.toolchain:
-            command += ["--toolchain", args.toolchain]
-        if subprocess.run(command, cwd=RODECOMP).returncode != 0:
-            sys.exit("rodecomp exe build failed")
     try:
         tc = build_exe.find_toolchain(args.toolchain)
     except build_exe.ToolchainNotFound as error:
@@ -684,6 +678,24 @@ def main():
         if not pgort.exists() or not (codegen.bin / 'pgodb140.dll').exists():
             sys.exit('This toolchain lacks x86 profiling support. Pass --pgo-tools <full MSVC toolset folder>.')
     config = json.loads((RODECOMP / "data" / "compile.json").read_text(encoding="utf-8"))
+    if not args.no_exe:
+        # ClientMessenger includes format-inl.h after its forced prelude has already
+        # selected compiled fmt. Keep the implementation in ThirdParty/fmt/src/format.cc
+        # alone; format.h declares the two locale instantiations that format.cc supplies.
+        messenger = "Source/Contents/Messenger/ClientMessenger.cpp"
+        shapes = config["shapes"]
+        flags = [*shapes[config["units"][messenger]], "/DFMT_FORMAT_INL_H_"]
+        exe_config = {**config, "shapes": [*shapes, flags], "units": {**config["units"], messenger: len(shapes)}}
+        objects = RODECOMP / "build" / "exe"
+        objects.mkdir(parents=True, exist_ok=True)
+        _, failures, _ = build_exe.compile_units(tc, exe_config, objects, os.cpu_count())
+        if failures:
+            sys.exit("rodecomp exe compilation failed")
+        command = [sys.executable, str(RODECOMP / "scripts" / "exe" / "build_exe.py"), "--link-only"]
+        if args.toolchain:
+            command += ["--toolchain", args.toolchain]
+        if subprocess.run(command, cwd=RODECOMP).returncode != 0:
+            sys.exit("rodecomp exe build failed")
     env = dict(tc.env)
     for key, value in config["env"].items():
         env[key] = tc.expand(value)

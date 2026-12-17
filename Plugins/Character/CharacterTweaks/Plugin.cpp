@@ -105,7 +105,7 @@ namespace {
 
   void (CPc::*g_loadEquipAction)(int, const char*);
   void (CPc::*g_loadEquipSprite)(int, const char*);
-  void (CPc::*g_setSprWeapon)(int, int);
+  void (CPc::*g_setSprWeapon)(std::int64_t);
   unsigned g_moveShift;
   void (CPlayer::*g_playerSendMsg)(CGameObject*, std::int64_t, std::int64_t, std::int64_t, std::int64_t, std::int64_t, std::int64_t,
                                    std::int64_t);
@@ -280,8 +280,8 @@ namespace {
     void LoadEquipSprite(int slot, const char* name) {
       With(this->render.accountId, 0u, [&] { (this->*g_loadEquipSprite)(slot, name); });
     }
-    void SetSprWeaponDetour(int first, int second) {
-      With(this->render.accountId, 0u, [&] { (this->*g_setSprWeapon)(first, second); });
+    void SetSprWeaponDetour(std::int64_t weapon) {
+      With(this->render.accountId, 0u, [&] { (this->*g_setSprWeapon)(weapon); });
     }
     void SetSprWeapon2Detour(std::int64_t weapon) {
       With(this->render.accountId, 0u, [&] { (this->*g_setSprWeapon2)(weapon); });

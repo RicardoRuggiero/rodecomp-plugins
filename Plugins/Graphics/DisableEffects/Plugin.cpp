@@ -69,9 +69,7 @@ namespace {
   void (CRagEffect::*g_originalNotifyGameMode)(char);
   void (CGameMode::*g_originalReceiveSkillUse)(std::uint16_t, int, std::uint32_t, std::uint32_t, bool);
   void (CRenderObject::*g_originalSetSequenceInterval)(unsigned char);
-  void (CRenderObject::*g_originalSetFrameSequence)(
-    unsigned char, unsigned char, unsigned char, unsigned char, unsigned char, int, std::uint32_t, int
-  );
+  void (CRenderObject::*g_originalSetFrameSequence)(int, int, int, int, int, int, std::uint32_t, int);
   CRagEffect* (EffectActor::*g_originalLaunchEffect)(int, vector3d, float);
 
   struct RagEffectHook : CRagEffect {
@@ -108,8 +106,7 @@ namespace {
     }
 
     void SetFrameSequence(
-      unsigned char animation, unsigned char firstFrame, unsigned char lastFrame, unsigned char finishAnimation,
-      unsigned char finishFrame, int timed, std::uint32_t duration, int loop
+      int animation, int firstFrame, int lastFrame, int finishAnimation, int finishFrame, int timed, std::uint32_t duration, int loop
     ) {
       if (g_skillId != 0 && this->render.accountId == g_sourceAid && animation == 0x60 && finishAnimation == 0x60 && timed == 1) {
         if (g_skillId == BA_FROSTJOKE && firstFrame == 4 && lastFrame == 5 && finishFrame == 4 && duration == 1800 && loop == 1) {
