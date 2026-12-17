@@ -30,12 +30,21 @@ FixWheelZoom.description=Hace que cada giro de la rueda del ratón acerque o ale
 FreeIndoorCamera.description=Ignora indoorRswTable.txt: los mapas listados allí usan la cámara de exterior (rotación libre, zoom e inclinación de exterior) en lugar de la cámara fija de interior.
 
 # ThirdPerson
-ThirdPerson.description=Una cámara en tercera persona detrás de tu personaje, como en la mayoría de los juegos en línea 3D: mantén pulsado el botón derecho del ratón para girar la cámara, camina con las teclas en la posición W A S D (Z Q S D en AZERTY) y usa la rueda del ratón para el zoom. Hacer clic funciona como siempre.
-ThirdPerson.Sensitivity.label=Sensibilidad del ratón
-ThirdPerson.Sensitivity.description=Grados que gira la cámara por píxel de movimiento del ratón mientras se mantiene el botón derecho.
-ThirdPerson.InvertY.label=Invertir el ratón arriba/abajo
-ThirdPerson.Distance.label=Distancia inicial
-ThirdPerson.Distance.description=A qué distancia detrás de tu personaje empieza la cámara; la rueda del ratón la cambia.
+ThirdPerson.description=Una cámara detrás de tu personaje, como en la mayoría de los juegos online en 3D. Mueve el ratón para mirar alrededor (mantén Alt para usar el cursor), mantén Shift para girar alrededor de tu personaje, camina con las teclas en la posición W A S D (Z Q S D en AZERTY), rueda del ratón para el zoom, Tab para fijar un monstruo. Ctrl+Shift+V vuelve a la cámara propia del juego.
+ThirdPerson.FovBehind.label=Campo de visión
+ThirdPerson.FovBehind.description=Cuánto abarca la cámara, en grados de arriba abajo.
+ThirdPerson.Mouse.label=Velocidad del ratón
+ThirdPerson.Mouse.description=Qué tan rápido gira la cámara el ratón, en porcentaje.
+ThirdPerson.Sight.label=Distancia de visión
+ThirdPerson.Sight.description=Hasta dónde se dibuja el mundo por delante de la cámara. La cámara propia del juego dibuja hasta 1500; menos es más rápido.
+ThirdPerson.Shoulder.label=Sobre el hombro
+ThirdPerson.Shoulder.description=Pone a tu personaje a la izquierda del centro de la pantalla en lugar de en el medio.
+ThirdPerson.Face.label=Girar hacia donde miras
+ThirdPerson.Face.description=Estando de pie, tu personaje se gira hacia donde mira la cámara, y los demás jugadores también lo ven. Activado por defecto.
+ThirdPerson.AimPull.label=Atraer la puntería hacia los monstruos
+ThirdPerson.AimPull.description=Los clics van a un monstruo un poco más lejos del centro de la pantalla, y al fijado desde aún más lejos.
+ThirdPerson.MouseSmooth.label=Giro suave del ratón
+ThirdPerson.MouseSmooth.description=Iguala los pasos irregulares del ratón entre fotogramas. Activado por defecto.
 
 # Zoom
 Zoom.description=Define cuánto puede alejarse la cámara en exteriores mientras la opción /zoom del juego está activada, al entrar al mapa y con el zoom de la rueda / Ctrl+arrastrar con el botón derecho.

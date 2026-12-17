@@ -1,29 +1,57 @@
 name = "ThirdPerson"
 category = "Camera"
-version = "1.0.2"
-description = "A third-person camera behind your character, as in most 3D online games: hold the right mouse button to turn the camera, walk with the keys in the W A S D position (Z Q S D on AZERTY), mouse wheel to zoom. Clicking works as usual."
+version = "2.2.0"
+description = "A camera behind your character, as in most 3D online games. Move the mouse to look around (hold Alt to use the cursor), hold Shift to look around your character, walk with the keys in the W A S D position (Z Q S D on AZERTY), mouse wheel to zoom, Tab to lock onto a monster. Ctrl+Shift+V switches back to the game's own camera."
 conflicts = ["CamAngle", "Zoom", "FreeIndoorCamera"]
 libs = ["user32.lib"]
 
-[settings.Sensitivity]
-type = "float"
-label = "Mouse sensitivity"
-description = "Degrees the camera turns per mouse pixel while the right button is held."
-default = 0.3
-min = 0.05
-max = 1.5
-step = 0.05
+[vendor]
+includes = ["ThirdParty/reshade/include"]
 
-[settings.InvertY]
+[settings.FovBehind]
+type = "int"
+label = "Field of view"
+description = "How wide the camera sees, in degrees from top to bottom."
+default = 60
+min = 40
+max = 90
+
+[settings.Mouse]
+type = "int"
+label = "Mouse speed"
+description = "How fast the mouse turns the camera, in percent."
+default = 100
+min = 25
+max = 300
+
+[settings.Sight]
+type = "int"
+label = "View distance"
+description = "How far the world is drawn ahead of the camera. The game's own camera draws up to 1500; less is faster."
+default = 1200
+min = 800
+max = 1500
+
+[settings.Shoulder]
 type = "bool"
-label = "Invert mouse up/down"
+label = "Over the shoulder"
+description = "Puts your character to the left of the screen's centre instead of in the middle."
 default = false
 
-[settings.Distance]
-type = "float"
-label = "Starting distance"
-description = "How far behind your character the camera starts; the mouse wheel changes it."
-default = 180
-min = 60
-max = 600
-step = 10
+[settings.Face]
+type = "bool"
+label = "Turn to where you look"
+description = "While standing, your character turns toward where the camera looks, and other players see it too. On by default."
+default = true
+
+[settings.AimPull]
+type = "bool"
+label = "Pull the aim onto monsters"
+description = "Clicks go to a monster a little further from the screen's centre, and to the locked one from further still."
+default = false
+
+[settings.MouseSmooth]
+type = "bool"
+label = "Smooth mouse turning"
+description = "Evens out the mouse's uneven steps between frames. On by default."
+default = true

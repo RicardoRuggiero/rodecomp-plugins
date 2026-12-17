@@ -30,12 +30,21 @@ FixWheelZoom.description=Makes every turn of the mouse wheel zoom the camera (or
 FreeIndoorCamera.description=Ignores indoorRswTable.txt: maps listed there get the outdoor camera (free rotation, outdoor zoom and pitch) instead of the fixed indoor one.
 
 # ThirdPerson
-ThirdPerson.description=A third-person camera behind your character, as in most 3D online games: hold the right mouse button to turn the camera, walk with the keys in the W A S D position (Z Q S D on AZERTY), mouse wheel to zoom. Clicking works as usual.
-ThirdPerson.Sensitivity.label=Mouse sensitivity
-ThirdPerson.Sensitivity.description=Degrees the camera turns per mouse pixel while the right button is held.
-ThirdPerson.InvertY.label=Invert mouse up/down
-ThirdPerson.Distance.label=Starting distance
-ThirdPerson.Distance.description=How far behind your character the camera starts; the mouse wheel changes it.
+ThirdPerson.description=A camera behind your character, as in most 3D online games. Move the mouse to look around (hold Alt to use the cursor), hold Shift to look around your character, walk with the keys in the W A S D position (Z Q S D on AZERTY), mouse wheel to zoom, Tab to lock onto a monster. Ctrl+Shift+V switches back to the game's own camera.
+ThirdPerson.FovBehind.label=Field of view
+ThirdPerson.FovBehind.description=How wide the camera sees, in degrees from top to bottom.
+ThirdPerson.Mouse.label=Mouse speed
+ThirdPerson.Mouse.description=How fast the mouse turns the camera, in percent.
+ThirdPerson.Sight.label=View distance
+ThirdPerson.Sight.description=How far the world is drawn ahead of the camera. The game's own camera draws up to 1500; less is faster.
+ThirdPerson.Shoulder.label=Over the shoulder
+ThirdPerson.Shoulder.description=Puts your character to the left of the screen's centre instead of in the middle.
+ThirdPerson.Face.label=Turn to where you look
+ThirdPerson.Face.description=While standing, your character turns toward where the camera looks, and other players see it too. On by default.
+ThirdPerson.AimPull.label=Pull the aim onto monsters
+ThirdPerson.AimPull.description=Clicks go to a monster a little further from the screen's centre, and to the locked one from further still.
+ThirdPerson.MouseSmooth.label=Smooth mouse turning
+ThirdPerson.MouseSmooth.description=Evens out the mouse's uneven steps between frames. On by default.
 
 # Zoom
 Zoom.description=Sets how far the outdoor camera can zoom out while the game's /zoom option is on, at map start and for wheel / Ctrl+right-drag zoom.
