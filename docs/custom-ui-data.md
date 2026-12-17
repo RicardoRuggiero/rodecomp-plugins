@@ -10,7 +10,20 @@ shows in game at once.
 - `layout.ini`: window positions, `<key> <x> <y>` per line, written when you drag a window. Delete a line to put that
   window back in its default position.
 
-Drag a window by an element inside `<handle move_target="#document">`.
+Drag anywhere on a title bar to move a window. The close and collapse buttons do not start drags. On first open,
+windows try to avoid covering other panels, the chat and the shortcut bar. Saved locations take priority.
+Use `<handle class="cui-title" move_target="#document">` for the whole title bar in a custom layout.
+
+The Basic Info buttons open `map` (world map), `guild`, `quests`, `friends` and `escoption` (Options menu).
+`options` is the settings panel. The minimap HUD and local map use `minimapzoom` and `minimap`; quest details
+use `questdetail` and `questrecommendation`. `menu` replaces the collapsible launcher and `shortcuts` and
+`quickslots` are the two hotkey bars. Their positions belong to the character, not `layout.ini`. `additional`
+covers every other window (chat, item descriptions, NPC dialogs, shops, storage, login, crafting, notices…); its keys
+are listed in `AdditionalWindows.inc` and can also be named one by one. Add these keys to **Replaced windows** if
+you use a custom list.
+
+Text from the game keeps its colours, made readable on the current theme, and its links: a web link opens in the
+browser, an item link shows the item's description, a place link starts navigation.
 
 ## basicinfo (Basic Info)
 

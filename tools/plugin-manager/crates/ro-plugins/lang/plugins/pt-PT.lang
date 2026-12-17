@@ -1018,7 +1018,7 @@ ClickArea.Shift.description=Divide o mínimo por 2^Shift: 0 = sem alteração, 1
 # CustomUI
 CustomUI.description=Substitui as janelas do jogo por uma interface moderna que pode reestilizar e reorganizar: arraste as janelas para qualquer sítio (as posições são mantidas), escolha um tema e um tamanho, e edite o aspeto ou a disposição de qualquer janela com os ficheiros de estilo e de marcação da pasta CustomUI. As janelas ainda não substituídas mostram as do jogo.
 CustomUI.Windows.label=Janelas substituídas
-CustomUI.Windows.description=As janelas desenhadas pelo CustomUI; as outras mantêm o aspeto do jogo. Disponíveis: basicinfo, status, inventory, equipment, skills, tooltip, roundtooltip.
+CustomUI.Windows.description=As janelas desenhadas pelo CustomUI; as outras mantêm o aspeto do jogo. Disponíveis: basicinfo, status, inventory, equipment, skills, tooltip, roundtooltip, map, minimap, minimapzoom, guild, quests, questdetail, questrecommendation, friends, escoption, options, menu, shortcuts, quickslots, additional.
 CustomUI.Theme.label=Tema
 CustomUI.Theme.Dark.label=Escuro
 CustomUI.Theme.Dark.description=Painéis escuros translúcidos com texto claro.

@@ -17,7 +17,7 @@ namespace {
   struct Stat {
     std::string name;
     int value = 0, bonus = 0, cost = 0, command = 0;
-    bool operator==(const Stat& o) const { return name == o.name && value == o.value && bonus == o.bonus && cost == o.cost && command == o.command; }
+
   };
 
   class Status final : public cui::Window {
@@ -27,22 +27,25 @@ namespace {
 
     const char* Markup() const override {
       return R"RML(
-<div class="cui-title"><handle move_target="#document"><span class="cui-title-text">Status</span></handle>
-  <div class="cui-title-buttons"><span class="cui-icon-button" data-event-click="command(201)">x</span></div></div>
-<div class="cui-content cui-columns">
-  <div class="cui-column">
-    <div class="cui-row" data-for="s : stats"><span class="cui-stat-name">{{s.name}}</span><span class="cui-stat-value">{{s.value}}</span><span
-      class="cui-muted">{{s.bonus != 0 ? (s.bonus > 0 ? '+' : '') + s.bonus : ''}}</span><span class="cui-right"><span class="cui-muted">{{s.cost}}</span><span
-      class="cui-icon-button" data-class-disabled="points < s.cost" data-event-click="command(s.command)">+</span></span></div>
+<handle class="cui-title" move_target="#document"><span class="cui-title-text">Status</span>
+  <div class="cui-title-buttons"><span class="cui-icon-button" data-event-click="command(201)">&#215;</span></div></handle>
+<div class="cui-content cui-columns" style="flex-wrap: nowrap;">
+  <div class="cui-column cui-attributes" style="width: 172dp; margin: 0; padding: 0 10dp 0 0; border-bottom: 0dp;">
+    <div class="cui-row" data-for="s : stats" style="height: 22dp; line-height: 22dp; white-space: nowrap;"><span class="cui-stat-name">{{s.name}}</span><span
+      class="cui-stat-value" style="width: 42dp; margin-right: 3dp;">{{s.value}}</span><span class="cui-muted"
+      style="display: inline-block; width: 30dp; font-size: 12dp;">{{s.bonus != 0 ? (s.bonus > 0 ? '+' : '') + s.bonus : ''}}</span><span
+      class="cui-icon-button" style="width: 20dp; height: 20dp; line-height: 20dp; margin: 1dp 4dp 0 0;" data-class-disabled="points < s.cost"
+      data-event-click="command(s.command)">+</span><span class="cui-muted" style="font-size: 12dp;">{{s.cost}}</span></div>
+    <div class="cui-row" style="height: 26dp; line-height: 26dp; margin-top: 4dp;"><span class="cui-muted">Status points</span><span
+      style="margin-left: 8dp; font-weight: bold; font-size: 16dp;">{{points}}</span></div>
   </div>
-  <div class="cui-column">
+  <div class="cui-column" style="width: 134dp; white-space: nowrap;">
     <div class="cui-row"><span class="cui-muted">Atk</span><span class="cui-right">{{atk}}</span></div>
     <div class="cui-row"><span class="cui-muted">Matk</span><span class="cui-right">{{matk}}</span></div>
     <div class="cui-row"><span class="cui-muted">Hit</span><span class="cui-right">{{hit}}</span></div>
     <div class="cui-row"><span class="cui-muted">Critical</span><span class="cui-right">{{critical}}</span></div>
-    <div class="cui-row"><span class="cui-muted">Status points</span><span class="cui-right">{{points}}</span></div>
   </div>
-  <div class="cui-column">
+  <div class="cui-column" style="width: 134dp; margin-left: 10dp; white-space: nowrap;">
     <div class="cui-row"><span class="cui-muted">Def</span><span class="cui-right">{{def}}</span></div>
     <div class="cui-row"><span class="cui-muted">Mdef</span><span class="cui-right">{{mdef}}</span></div>
     <div class="cui-row"><span class="cui-muted">Flee</span><span class="cui-right">{{flee}}</span></div>
@@ -74,10 +77,12 @@ namespace {
       c.Bind("points", &m_points);
       c.Bind("guild", &m_guild);
       c.BindEventCallback("command", [](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& arguments) {
-        UIWindow* window = g_windowMgr.LookupWindow(WID_STATUSWND);
-        if (!arguments.empty() && window) {
-          window->SendMsg(nullptr, UM_COMMAND, arguments[0].Get<int>(), 0, 0, 0);
-        }
+        if (arguments.empty()) return;
+        cui::Defer([command = arguments[0].Get<int>()] {
+          if (UIWindow* window = cui::Lookup(WID_STATUSWND)) {
+            window->SendMsg(nullptr, UM_COMMAND, command, 0, 0, 0);
+          }
+        });
       });
     }
 
@@ -86,11 +91,16 @@ namespace {
       static const int kCommands[6] = {ID_STR, ID_AGI, ID_VIT, ID_INT, ID_DEX, ID_LUK};
       const int bonuses[6] = {g_session.strengthBonus, g_session.agilityBonus, g_session.vitalityBonus,
                               g_session.intelligenceBonus, g_session.dexterityBonus, g_session.luckBonus};
-      std::vector<Stat> stats(6);
+      bool changed = false;
       for (int i = 0; i < 6; ++i) {
-        stats[i] = {kNames[i], g_session.m_standardStats[i], bonuses[i], g_session.m_statusPointCost[i], kCommands[i]};
+        Stat& stat = m_stats[i];
+        if (stat.value != g_session.m_standardStats[i] || stat.bonus != bonuses[i] ||
+            stat.cost != g_session.m_statusPointCost[i] || !stat.command) {
+          stat = {kNames[i], g_session.m_standardStats[i], bonuses[i], g_session.m_statusPointCost[i], kCommands[i]};
+          changed = true;
+        }
       }
-      Set(h, "stats", m_stats, stats);
+      if (changed) h.DirtyVariable("stats");
       Set(h, "atk", m_atk, std::to_string(g_session.m_atk1) + " + " + std::to_string(g_session.m_atk2));
       Set(h, "matk", m_matk, std::to_string(g_session.m_matk2) + " + " + std::to_string(g_session.m_matk1));
       Set(h, "hit", m_hit, g_session.m_hit);
@@ -112,7 +122,7 @@ namespace {
       }
     }
 
-    std::vector<Stat> m_stats;
+    std::vector<Stat> m_stats{6};
     std::string m_atk, m_matk, m_def, m_mdef, m_flee, m_guild;
     int m_hit = 0, m_critical = 0, m_aspd = 0, m_points = 0;
   };

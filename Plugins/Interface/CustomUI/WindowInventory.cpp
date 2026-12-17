@@ -57,8 +57,8 @@ namespace {
 
     const char* Markup() const override {
       return R"RML(
-<div class="cui-title"><handle move_target="#document"><span class="cui-title-text">Inventory</span></handle>
-  <div class="cui-title-buttons"><span class="cui-icon-button" data-event-click="close">x</span></div></div>
+<handle class="cui-title" move_target="#document"><span class="cui-title-text">Inventory</span>
+  <div class="cui-title-buttons"><span class="cui-icon-button" data-event-click="close">&#215;</span></div></handle>
 <div class="cui-tabs">
   <span class="cui-tab" data-class-selected="tab == 0" data-event-click="tab = 0">Usable</span>
   <span class="cui-tab" data-class-selected="tab == 1" data-event-click="tab = 1">Equip</span>
@@ -67,6 +67,7 @@ namespace {
 </div>
 <div class="cui-content">
   <div class="cui-grid">
+    <div class="cui-empty" data-if="empty">No items in this tab</div>
     <div class="cui-slot" data-for="item : items" data-event-dblclick="use(item.index)" data-event-mousedown="press(item.index)"
       data-event-mouseover="hover(item.index)" data-event-mouseout="hover(0)"><img data-attr-src="item.icon"/><span
       class="cui-slot-count" data-if="item.amount > 1">{{item.amount}}</span></div>
@@ -84,6 +85,7 @@ namespace {
       }
       c.RegisterArray<std::vector<Slot>>();
       c.Bind("items", &m_items);
+      c.Bind("empty", &m_empty);
       c.Bind("tab", &m_tab);
       c.Bind("weight", &m_weight);
       c.Bind("zeny", &m_zeny);
@@ -132,9 +134,10 @@ namespace {
           }
         }
         h.DirtyVariable("items");
+        cui::Set(h, "empty", m_empty, m_items.empty());
       }
       cui::Set(h, "weight", m_weight, std::to_string(g_session.m_weight) + " / " + std::to_string(g_session.m_maxWeight));
-      cui::Set(h, "zeny", m_zeny, std::to_string(g_session.m_zeny));
+    cui::Set(h, "zeny", m_zeny, cui::Grouped(g_session.m_zeny));
       if (m_hovered != 0) {
         const ITEM_INFO item = g_session.LookupClientItemByIdentity(static_cast<std::uint32_t>(m_hovered));
         if (item.itemIndex != 0) {
@@ -145,6 +148,7 @@ namespace {
 
   private:
     std::vector<Slot> m_items;
+    bool m_empty = true;
     std::uint64_t m_hash = 0;
     int m_tab = kUsable;
     int m_hovered = 0;

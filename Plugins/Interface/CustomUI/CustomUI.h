@@ -5,6 +5,7 @@
 
 #include <RmlUi/Core.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -17,6 +18,18 @@ class UIWindow;
 
 namespace cui {
   constexpr const char* kName = "CustomUI";
+  constexpr int kModalId = -1000;
+  constexpr int kAutoReturnId = -1001;
+  UIWindow* Lookup(int id);
+  // Ends a drag after a drop, unless the drop opened the quantity prompt (WID_ITEMDROPCNTWND), which finishes the
+  // pending drag itself: cancelling then would close the prompt at once and drop nothing.
+  void FinishDrop();
+#define CUI_WINDOW_SHARED(Name, Key) std::unique_ptr<Window> Make##Name();
+#define CUI_WINDOW(Name, Key) CUI_WINDOW_SHARED(Name, Key) std::string Name##Sheet();
+  class Window;
+#include "AdditionalWindows.inc"
+#undef CUI_WINDOW
+#undef CUI_WINDOW_SHARED
 
   extern const RoHostApi* g_host;
 
@@ -33,6 +46,13 @@ namespace cui {
     virtual void Bind(Rml::DataModelConstructor& model) = 0;
     // Once per frame while shown: reads the game's state and dirties what changed.
     virtual void Update(Rml::DataModelHandle model) = 0;
+    virtual void OnHide() {}
+    // Extra classes for the document body (e.g. "cui-framed" when an inner panel draws the window frame).
+    virtual const char* BodyClass() const { return ""; }
+    // Shortcut bars share the game's per-character placement rather than the account-wide layout.
+    virtual bool NativePosition() const { return false; }
+    virtual bool DropPosition(int& x, int& y) const { x = y = 0; return true; }
+    virtual void PrepareDrop() {}
     // Placed where the game places its window every frame (tooltips), never dragged or saved in the layout.
     virtual bool FollowsGame() const { return false; }
   };
@@ -44,6 +64,38 @@ namespace cui {
   std::unique_ptr<Window> MakeSkills();
   std::unique_ptr<Window> MakeTooltip();
   std::unique_ptr<Window> MakeRoundTooltip();
+  std::unique_ptr<Window> MakeMap();
+  std::unique_ptr<Window> MakeMinimap();
+  std::unique_ptr<Window> MakeMinimapZoom();
+  std::unique_ptr<Window> MakeGuild();
+  std::unique_ptr<Window> MakeQuests();
+  std::unique_ptr<Window> MakeQuestDetail();
+  std::unique_ptr<Window> MakeQuestRecommendation();
+  std::unique_ptr<Window> MakeFriends();
+  std::unique_ptr<Window> MakeEscOption();
+  std::unique_ptr<Window> MakeOptions();
+  std::unique_ptr<Window> MakeMenu();
+  std::string MenuSheet();
+  std::string EquipmentSheet();
+  bool InstallMinimap(const RoHostApi* host);
+  // WorldLabels.cpp: characters' HP/SP bars, shop signboards and chat balloons drawn in the theme.
+  bool InstallWorldLabels(const RoHostApi* host);
+  struct MapView {
+    float zoom = 1, x = 0, y = 0;
+    Rml::Vector2f press, start;
+    bool panned = false;
+    void Bind(Rml::DataModelConstructor& c);
+    void Reset(Rml::DataModelHandle h);
+  };
+  void FitMapLayer(Rml::Element& canvas, std::size_t first, float x, float y, float width, float height);
+  std::string MapSheet();
+  std::string MinimapSheet();
+  std::string GuildSheet();
+  std::string QuestsSheet();
+  std::string QuestDetailSheet();
+  std::string FriendsSheet();
+  std::string EscOptionSheet();
+  std::string OptionsSheet();
 
   // Assigns and dirties a model variable when its value changed.
   template <class T>
@@ -75,8 +127,10 @@ namespace cui {
   void Defer(std::function<void()> action);
   // Plugin.cpp's mouse hook, after the game's: runs the deferred actions.
   void RunDeferred();
+  // Resolve on demand; markup reloads invalidate document pointers.
+  Rml::ElementDocument* FindDocument(const char* key);
   // The game window replaced by the document under the pointer, if any: a game drag released there goes to it.
-  UIWindow* DropTarget();
+  UIWindow* DropTarget(int& x, int& y);
 
   // The tooltip next to the pointer (the "hover" document, class cui-hover): shown for the frames in which a window's
   // Update calls it, with a title (text) and a body (RML).
@@ -88,6 +142,8 @@ namespace cui {
   // Items.cpp
   // Game text (client code page, ^RRGGBB colour codes) as RML: UTF-8, escaped, colours as spans.
   std::string RichText(const char* text);
+  std::string TextColour(unsigned red, unsigned green, unsigned blue);
+  void BindLinks(Rml::DataModelConstructor& model);
   // The icon of an item as an <img> source (the game's item bitmap).
   std::string ItemIcon(const ITEM_INFO& item);
   // The tooltip of an item: its full name (refine, cards) and its description.
@@ -113,6 +169,8 @@ namespace cui {
   // Engine.cpp: called from the hooks (Plugin.cpp), on the game's thread.
   // True when `id` is replaced and its game window is to be hidden from the game's drawing and hit testing.
   bool Replaces(int id);
+  // Visit each active replacement once; some IDs change with the selected game tab.
+  void VisitReplacements(void* data, void (*visit)(void*, int));
   // After the game drew its windows: updates and draws the documents.
   void Frame();
   // The mouse as the game just read it (g_mouse); true when it is over (or dragging) a document: the game must not
@@ -137,10 +195,15 @@ namespace cui {
 
   // Theme.cpp: the built-in style sheet for the theme and opacity in g_settings.
   std::string ThemeSheet();
+  // The theme's colours as 0xRRGGBB (borders without their alpha), for drawing on game surfaces.
+  struct ThemeColours { std::uint32_t panel, border, text, muted, accent, track; };
+  ThemeColours CurrentColours();
 
   // Text: the game's code page (g_textCodePage) to UTF-8 and back.
   std::string ToUtf8(const char* text);
   std::string FromUtf8(const std::string& text);
+  // 1234567 → "1,234,567".
+  std::string Grouped(long long value);
 }
 
 #endif

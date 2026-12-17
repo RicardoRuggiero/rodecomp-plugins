@@ -1018,7 +1018,7 @@ ClickArea.Shift.description=Divides the minimum by 2^Shift: 0 = unchanged, 1 = h
 # CustomUI
 CustomUI.description=Replaces the game's windows with a modern interface you can restyle and rearrange: drag windows anywhere (their positions are kept), choose a theme and size, and edit the look or layout of any window with the CustomUI folder's style and markup files. Windows not replaced yet show the game's own.
 CustomUI.Windows.label=Replaced windows
-CustomUI.Windows.description=The windows drawn by CustomUI; the others keep the game's look. Available: basicinfo, status, inventory, equipment, skills, tooltip, roundtooltip.
+CustomUI.Windows.description=The windows drawn by CustomUI; the others keep the game's look. Available: basicinfo, status, inventory, equipment, skills, tooltip, roundtooltip, map, minimap, minimapzoom, guild, quests, questdetail, questrecommendation, friends, escoption, options, menu, shortcuts, quickslots, additional.
 CustomUI.Theme.label=Theme
 CustomUI.Theme.Dark.label=Dark
 CustomUI.Theme.Dark.description=Dark glass panels with bright text.

@@ -17,14 +17,6 @@
 namespace {
   constexpr int kTraitAp = 232, kTraitMaxAp = 233;  // CSession::GetTraitStat, as UIBasicInfoWnd::DrawCollapsed
 
-  std::string Grouped(long long value) {
-    std::string digits = std::to_string(value < 0 ? -value : value);
-    for (int at = static_cast<int>(digits.size()) - 3; at > 0; at -= 3) {
-      digits.insert(static_cast<size_t>(at), ",");
-    }
-    return value < 0 ? "-" + digits : digits;
-  }
-
   std::string Percent(std::int64_t current, std::int64_t maximum) {
     if (maximum <= 0) {
       return "MAX";
@@ -49,7 +41,7 @@ namespace {
     float hpRatio = 0, spRatio = 0, apRatio = 0, baseRatio = 0, jobRatio = 0;
     bool hpLow = false, spLow = false, hasAp = false, overweight = false;
     std::string basePercent, jobPercent, weight, zeny;
-    bool expanded = true;
+    bool expanded = true, quickAccess = true;
   };
 
   class BasicInfo final : public cui::Window {
@@ -59,8 +51,8 @@ namespace {
 
     const char* Markup() const override {
       return R"RML(
-<div class="cui-title"><handle move_target="#document"><span class="cui-title-text">{{name}}</span></handle>
-  <div class="cui-title-buttons"><span class="cui-icon-button" data-event-click="toggle">{{expanded ? '-' : '+'}}</span></div></div>
+<handle class="cui-title" move_target="#document"><span class="cui-title-text">{{name}}</span>
+  <div class="cui-title-buttons"><span class="cui-icon-button" data-event-click="toggle">{{expanded ? '-' : '+'}}</span></div></handle>
 <div class="cui-content">
   <div class="cui-row"><span class="cui-muted">{{job}}</span><span class="cui-right">Lv. {{baseLevel}} / {{jobLevel}}</span></div>
   <div class="cui-gauge hp" data-class-low="hpLow"><div class="cui-gauge-fill" data-style-width="hpRatio + '%'"></div>
@@ -75,7 +67,7 @@ namespace {
     <div class="cui-row"><span class="cui-muted">Job Lv. {{jobLevel}}</span><span class="cui-right">{{jobPercent}}</span></div>
     <div class="cui-gauge thin job"><div class="cui-gauge-fill" data-style-width="jobRatio + '%'"></div></div>
     <div class="cui-row"><span data-class-cui-warn="overweight">Weight {{weight}}</span><span class="cui-right">{{zeny}} z</span></div>
-    <div class="cui-buttons">
+    <div class="cui-buttons" data-if="quickAccess">
       <span class="cui-button" data-event-click="command(192)">Status</span><span class="cui-button" data-event-click="command(194)">Items</span><span
        class="cui-button" data-event-click="command(195)">Equip</span><span class="cui-button" data-event-click="command(196)">Skills</span><span
        class="cui-button" data-event-click="command(219)">Map</span><span class="cui-button" data-event-click="command(373)">Guild</span><span
@@ -112,18 +104,21 @@ namespace {
       c.Bind("weight", &m.weight);
       c.Bind("zeny", &m.zeny);
       c.Bind("expanded", &m.expanded);
+      c.Bind("quickAccess", &m.quickAccess);
       c.BindEventCallback("toggle", [this](Rml::DataModelHandle handle, Rml::Event&, const Rml::VariantList&) {
         m.expanded = !m.expanded;
         handle.DirtyVariable("expanded");
       });
       c.BindEventCallback("command", [](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& arguments) {
-        if (!arguments.empty() && g_windowMgr.basicInfoWnd) {
-          g_windowMgr.basicInfoWnd->SendMsg(nullptr, UM_COMMAND, arguments[0].Get<int>(), 0, 0, 0);
-        }
+        if (arguments.empty()) return;
+        cui::Defer([command = arguments[0].Get<int>()] {
+          if (g_windowMgr.basicInfoWnd) g_windowMgr.basicInfoWnd->SendMsg(nullptr, UM_COMMAND, command, 0, 0, 0);
+        });
       });
     }
 
     void Update(Rml::DataModelHandle h) override {
+      Set(h, "quickAccess", m.quickAccess, !cui::Replaces(WID_MENUICONWND) || !cui::Lookup(WID_MENUICONWND));
       const int job = g_session.GetDisplayJob();
       Set(h, "name", m.name, cui::ToUtf8(g_session.DecodePlayerName()));
       Set(h, "job", m.job, cui::ToUtf8(g_session.GetJobName(job, -1)));
@@ -154,7 +149,7 @@ namespace {
       Set(h, "weight", m.weight, std::to_string(g_session.m_weight) + " / " + std::to_string(g_session.m_maxWeight));
       const int capacity = g_session.m_maxWeight < 1 ? 1 : g_session.m_maxWeight;
       Set(h, "overweight", m.overweight, g_session.m_weight * 100 / capacity >= g_session.m_overweightThresholdPercent);
-      Set(h, "zeny", m.zeny, Grouped(g_session.m_zeny));
+      Set(h, "zeny", m.zeny, cui::Grouped(g_session.m_zeny));
     }
 
   private:

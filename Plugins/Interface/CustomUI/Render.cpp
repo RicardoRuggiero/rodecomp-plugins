@@ -11,6 +11,7 @@
 //   layers (filters) are not supported (RmlUi then draws unclipped / unfiltered).
 // - Released textures are deleted three frames later, once no queued command can still use them.
 #include "CustomUI.h"
+#include "RoPlugin.h"
 
 #include "Render/Primitives/RenderPrimitive.h"
 #include "Render/Primitives/RenderQueues.h"
@@ -18,10 +19,14 @@
 #include "Render/Textures/Texture.h"
 #include "Render/Textures/TextureCache.h"
 #include "Resource/Bitmap/BitmapResource.h"
+#include "Resource/Bitmap/EmblemResource.h"
 #include "Resource/Bitmap/TextureNames.h"
 #include "Resource/ResourceMgr.h"
 
 #include <d3d9types.h>
+#include <windows.h>
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 #include <cmath>
 #include <cstdint>
@@ -36,6 +41,7 @@ namespace {
   constexpr int kChunkVertices = 16384; // one arena block
   constexpr int kTextureFormatArgb = 4; // TextureFormat::A8R8G8B8
   constexpr char kGamePrefix[] = "?game/";  // RmlUi passes '?' sources through unresolved
+  constexpr char kIconPrefix[] = "?icon/";  // an RCDATA PNG of CustomUI.dll (Icons.rc), by resource name
 
   struct Geometry {
     std::vector<Rml::Vertex> vertices;
@@ -345,7 +351,30 @@ namespace {
 
     // "<GRF path>" (a BMP/TGA/PNG/JPG of the game's data, magenta transparent) or a file under the client's folder;
     // "?game/<hex>" (cui::ResourceSource) is a name in the game's bytes as they are.
+    // Icons ship inside the DLL, so installing the plugin installs them; the game's own PNG decoder reads them.
+    static bool LoadIcon(const Rml::String& source, std::vector<std::uint32_t>& pixels, int& width, int& height) {
+      const auto module = reinterpret_cast<HMODULE>(&__ImageBase);
+      const std::string name = source.substr(sizeof(kIconPrefix) - 1);
+      HRSRC found = FindResourceA(module, name.c_str(), MAKEINTRESOURCEA(10));  // RT_RCDATA
+      HGLOBAL loaded = found ? LoadResource(module, found) : nullptr;
+      const void* data = loaded ? LockResource(loaded) : nullptr;
+      if (!data) {
+        cui::g_host->Log("%s: no icon named %s", cui::kName, name.c_str());
+        return false;
+      }
+      CBitmapRes bitmap;
+      // Decode picks the decoder from the name's extension (BitmapResource.cpp:81).
+      const std::string file = name + ".png";
+      if (!bitmap.Decode(file.c_str(), data, static_cast<int>(SizeofResource(module, found)), false) || !bitmap.image.pixels) return false;
+      width = bitmap.image.width;
+      height = bitmap.image.height;
+      pixels.assign(bitmap.image.pixels, bitmap.image.pixels + static_cast<size_t>(width) * height);
+      bitmap.Unload();
+      return width > 0 && height > 0;
+    }
+
     static bool LoadPixels(const Rml::String& source, std::vector<std::uint32_t>& pixels, int& width, int& height) {
+      if (source.rfind(kIconPrefix, 0) == 0) return LoadIcon(source, pixels, width, height);
       std::string name;
       if (source.rfind(kGamePrefix, 0) == 0) {
         for (size_t i = sizeof(kGamePrefix) - 1; i + 1 < source.size(); i += 2) {
@@ -359,7 +388,13 @@ namespace {
           c = '\\';
         }
       }
-      auto* bitmap = static_cast<CBitmapRes*>(ResourceMgr::Instance().Load(Resolve(name.c_str())));
+      CBitmapRes* bitmap = nullptr;
+      if (name.size() >= 4 && _stricmp(name.c_str() + name.size() - 4, ".ebm") == 0) {
+        auto* emblem = static_cast<CEmblemRes*>(ResourceMgr::Instance().Load(name));
+        if (emblem) bitmap = &emblem->gif;
+      } else {
+        bitmap = static_cast<CBitmapRes*>(ResourceMgr::Instance().Load(Resolve(name.c_str())));
+      }
       if (!bitmap || !bitmap->image.pixels || bitmap->image.width <= 0 || bitmap->image.height <= 0) {
         return false;
       }

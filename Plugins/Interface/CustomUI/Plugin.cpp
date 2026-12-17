@@ -1,6 +1,7 @@
 // CustomUI: the game's windows replaced by documents of an HTML/CSS engine (RmlUi, ThirdParty/rmlui), drawn into the
 // game's own render queue. docs/custom-ui.md has the design and the list of windows.
 // Hooks (all chained, the original always runs):
+// - CGameMode::DrawMiniMap (minimapzoom only) draws separately from the other windows.
 // - UIWindowMgr::DrawWindows, which draws the game's windows each frame (login, loading and game modes): the replaced
 //   windows' geometry.visible is cleared around the original so the game does not draw them, then the documents are
 //   updated and submitted after the game's windows (cui::Frame).
@@ -34,6 +35,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <typeinfo>
+#include <vector>
 
 namespace cui {
   const RoHostApi* g_host;
@@ -50,39 +53,54 @@ namespace {
   // The replaced windows hidden for the duration of one original call.
   class Hidden {
   public:
-    explicit Hidden(UIWindowMgr& manager) : m_manager(manager) {
-      for (const auto& [id, window] : manager.windows) {
-        if (window && window->geometry.visible != 0 && cui::Replaces(id) && m_count < kMax) {
-          m_entries[m_count++] = {id, window};
+    Hidden() {
+      cui::VisitReplacements(this, [](void* data, int id) {
+        auto& hidden = *static_cast<Hidden*>(data);
+        UIWindow* window = cui::Lookup(id);
+        if (window && window->geometry.visible && hidden.m_count < kMax) {
+          hidden.m_entries[hidden.m_count++] = {id, window};
           window->geometry.visible = 0;
         }
-      }
+      });
     }
     ~Hidden() {
       // A window the original destroyed is no longer in the map: only those still there are shown again.
       for (int i = 0; i < m_count; ++i) {
-        const auto found = m_manager.windows.find(static_cast<WindowId>(m_entries[i].id));
-        if (found != m_manager.windows.end() && found->second == m_entries[i].window) {
+        if (cui::Lookup(m_entries[i].id) == m_entries[i].window) {
           m_entries[i].window->geometry.visible = 1;
         }
       }
     }
 
   private:
-    static constexpr int kMax = 64;
+    static constexpr int kMax = 320;
     struct Entry {
       int id;
       UIWindow* window;
     };
-    UIWindowMgr& m_manager;
+
     Entry m_entries[kMax];
     int m_count = 0;
   };
 
+  // Each kind of game window the game still draws itself (not replaced), once, so missing replacements show in the log.
+  void ReportNative() {
+    static std::vector<const std::type_info*> reported;
+    for (UIWindow* window : g_windowMgr.rendered) {
+      if (!window->geometry.visible) continue;
+      const std::type_info& type = typeid(*window);
+      if (std::find(reported.begin(), reported.end(), &type) != reported.end()) continue;
+      reported.push_back(&type);
+      cui::g_host->Log("%s: native window drawn: id %d, %s, %dx%d", kName, window->geometry.id, type.name(),
+                       window->geometry.width, window->geometry.height);
+    }
+  }
+
   struct WindowMgrHook : UIWindowMgr {
     void DrawWindowsDetour() {
       {
-        Hidden hidden(*this);
+        Hidden hidden;
+        ReportNative();
         (this->*g_drawWindows)();
       }
       cui::Frame();
@@ -92,7 +110,7 @@ namespace {
       if (!cui::Mouse()) {
         int result;
         {
-          Hidden hidden(*this);
+          Hidden hidden;
           result = (this->*g_processMouse)();
         }
         cui::RunDeferred();
@@ -104,18 +122,18 @@ namespace {
       g_mouse.buttons[0] = g_mouse.buttons[1] = MOUSE_BUTTON_IDLE;
       g_mouse.wheel = 0;
       {
-        Hidden hidden(*this);
+        Hidden hidden;
         (this->*g_processMouse)();
       }
       g_mouse.x = x, g_mouse.y = y;
       if (CGameMode* game = g_modeMgr.GetGameMode(); game && released && game->drag.source != DRAG_NONE) {
-        if (UIWindow* target = cui::DropTarget()) {
+        int localX, localY;
+        if (UIWindow* target = cui::DropTarget(localX, localY)) {
+          target->RecordDrop(localX, localY, game->drag, -1);
           game->drag.sourceWindow = target;
-          target->DragAndDrop(0, 0, reinterpret_cast<std::intptr_t>(&game->drag));
+          target->DragAndDrop(localX, localY, reinterpret_cast<std::intptr_t>(&game->drag));
         }
-        if (game->drag.source != DRAG_NONE) {
-          game->SendMsg(MM_CANCEL_DRAG, 0, 0, 0, 0);
-        }
+        cui::FinishDrop();
       }
       cui::RunDeferred();
       return MOUSE_INPUT_HANDLED;
@@ -137,7 +155,16 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     return false;
   }
   for (int i = 0, count = host->SettingCount(kName, "Windows"); i < count; ++i) {
-    cui::g_settings.windows.emplace_back(host->SettingItem(kName, "Windows", i));
+    const char* key = host->SettingItem(kName, "Windows", i);
+    if (std::strcmp(key, "additional") == 0) {
+#define CUI_WINDOW_SHARED(Name, Key) cui::g_settings.windows.emplace_back(Key);
+#define CUI_WINDOW(Name, Key) CUI_WINDOW_SHARED(Name, Key)
+#include "AdditionalWindows.inc"
+#undef CUI_WINDOW
+#undef CUI_WINDOW_SHARED
+    } else {
+      cui::g_settings.windows.emplace_back(key);
+    }
   }
   cui::g_settings.theme = host->SettingString(kName, "Theme");
   cui::g_settings.scale = static_cast<float>(host->SettingFloat(kName, "Scale"));
@@ -146,7 +173,8 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     host->Log("%s: Windows is empty, nothing to do", kName);
     return true;
   }
-  return ro::Hook(host, &UIWindowMgr::DrawWindows, &WindowMgrHook::DrawWindowsDetour, g_drawWindows, kName) &&
+  return cui::InstallMinimap(host) && cui::InstallWorldLabels(host) &&
+         ro::Hook(host, &UIWindowMgr::DrawWindows, &WindowMgrHook::DrawWindowsDetour, g_drawWindows, kName) &&
          ro::Hook(host, &UIWindowMgr::ProcessMouse, &WindowMgrHook::ProcessMouseDetour, g_processMouse, kName) &&
          ro::Hook(host, &WindowProc, &WindowProcDetour, g_windowProc, kName);
 }

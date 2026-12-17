@@ -13,6 +13,9 @@
 #include "Contents/Tables/MessageTable.h"
 #include "Resource/MSGSTRINGID.h"
 #include "UI/Items/UIItemWnd.h"
+#include "UI/Buttons/UITextButton.h"
+#include "UI/Navigation/NavigationLink.h"
+#include "UI/Text/CreateLineInfo.h"
 #include "UI/Window/UIEnums.h"
 #include "UI/Window/UIWindow.h"
 #include "UI/Window/UIWindowMgr.h"
@@ -21,7 +24,12 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string_view>
 #include <string>
 
 namespace {
@@ -29,57 +37,157 @@ namespace {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
   }
 
-  void Escape(std::string& out, const std::string& utf8) {
+  void Escape(std::string& out, std::string_view utf8) {
     for (const char c : utf8) {
       switch (c) {
       case '&': out += "&amp;"; break;
       case '<': out += "&lt;"; break;
       case '>': out += "&gt;"; break;
       case '"': out += "&quot;"; break;
+      // RmlUi looks for {{ data bindings before decoding entities: a player typing "{{" would drop the line.
+      case '{': out += "&#123;"; break;
       default: out += c; break;
       }
     }
   }
 }
 
-std::string cui::RichText(const char* text) {
-  std::string out;
-  if (!text) {
-    return out;
-  }
-  bool open = false;
-  std::string run;
-  const auto flush = [&] {
-    if (!run.empty()) {
-      Escape(out, ToUtf8(run.c_str()));
-      run.clear();
-    }
+// Move the colour toward white or black just far enough for 4.5:1 contrast on this theme's panel.
+std::string cui::TextColour(unsigned red, unsigned green, unsigned blue) {
+  const auto luminance = [](unsigned r, unsigned g, unsigned b) {
+    const auto linear = [](double c) { return c <= 10 ? c / 3294.6 : std::pow((c / 255 + .055) / 1.055, 2.4); };
+    return .2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b);
   };
-  for (const char* p = text; *p; ++p) {
-    if (*p == '^' && std::strlen(p) >= 7 && IsHex(p[1]) && IsHex(p[2]) && IsHex(p[3]) && IsHex(p[4]) && IsHex(p[5]) && IsHex(p[6])) {
-      flush();
-      if (open) {
-        out += "</span>";
+  const bool dark = g_settings.theme == "Dark";
+  const double panel = dark ? luminance(22, 27, 34) : g_settings.theme == "Light" ? luminance(244, 246, 249) : luminance(232, 238, 246);
+  const auto blend = [dark](unsigned c, unsigned amount) { return (c * (256 - amount) + (dark ? 255 * amount : 0)) / 256; };
+  unsigned lo = 0, hi = 256;
+  while (lo < hi) {
+    const auto mid = (lo + hi) / 2;
+    const double value = luminance(blend(red, mid), blend(green, mid), blend(blue, mid));
+    if (dark ? value + .05 >= 4.5 * (panel + .05) : panel + .05 >= 4.5 * (value + .05)) hi = mid;
+    else lo = mid + 1;
+  }
+  char colour[8];
+  std::snprintf(colour, sizeof(colour), "#%02x%02x%02x", blend(red, lo), blend(green, lo), blend(blue, lo));
+  return colour;
+}
+
+namespace {
+  bool WebLink(const std::string& value) {
+    return (_strnicmp(value.c_str(), "https://", 8) == 0 || _strnicmp(value.c_str(), "http://", 7) == 0) &&
+           value.find_first_of("\r\n\t") == std::string::npos;
+  }
+
+  // Game bytes are converted before parsing so DBCS trail bytes are never read as style controls.
+  void Format(std::string& out, std::string_view text, bool links) {
+    bool colour = false;
+    for (size_t i = 0; i < text.size();) {
+      if (text[i] == '^' && text.size() - i >= 7 && std::all_of(text.begin() + i + 1, text.begin() + i + 7, IsHex)) {
+        if (colour) out += "</span>";
+        const auto rgb = std::strtoul(std::string(text.substr(i + 1, 6)).c_str(), nullptr, 16);
+        colour = rgb != 0;
+        if (colour) out += "<span style=\"color: " + cui::TextColour(rgb >> 16, (rgb >> 8) & 255, rgb & 255) + ";\">";
+        i += 7;
+        continue;
       }
-      const std::string colour(p + 1, 6);
-      // ^000000 is the game's "default text colour": the theme's text colour here.
-      open = colour != "000000";
-      if (open) {
-        out += "<span style=\"color: #" + colour + ";\">";
+      if (text[i] == '<') {
+        const auto end = text.find('>', i);
+        if (end != text.npos) {
+          auto tag = text.substr(i + 1, end - i - 1);
+          const bool closing = !tag.empty() && tag.front() == '/';
+          if (closing) tag.remove_prefix(1);
+          const bool link = tag == "URL" || tag == "NAVI" || tag == "ITEM" || tag == "TIPBOX" || tag == "QUEST";
+          if (link || tag == "INFO" || tag == "MSG" || tag == "NAVIL" || tag == "ITEML" || tag == "B" || tag == "I" ||
+              tag == "FONT" || tag.substr(0, 5) == "FONT ") {
+            i = end + 1;
+            if (closing) continue;
+            if (tag.substr(0, 5) == "FONT ") tag = "FONT";
+            const std::string finish = "</" + std::string(tag) + ">";
+            const auto stop = text.find(finish, i);
+            if (stop == text.npos) {
+              if (tag == "INFO") break;
+              continue;
+            }
+            const auto inner = text.substr(i, stop - i);
+            i = stop + finish.size();
+            if (tag == "INFO") continue;
+            const auto info = inner.find("<INFO>");
+            const auto infoEnd = inner.find("</INFO>");
+            std::string payload;
+            if (info != text.npos && infoEnd != text.npos && infoEnd > info + 6) payload = inner.substr(info + 6, infoEnd - info - 6);
+            std::string label(inner.substr(0, info));
+            if (tag == "MSG" && g_navigationLinkParser) {
+              label = cui::ToUtf8(g_navigationLinkParser->ExpandMessages("<MSG>" + cui::FromUtf8(label) + "</MSG>").c_str());
+            } else if (tag == "NAVIL" && inner.size() > 4 && g_navigationLinkParser) {
+              std::string map;
+              int x = 0, y = 0;
+              if (!g_navigationLinkParser->ParseNavigationLink("<NAVIL>" + cui::FromUtf8(label) + "</NAVIL>", map, x, y)) continue;
+              tag = "NAVI";
+              label = cui::ToUtf8(map.c_str()) + "," + std::to_string(x) + "," + std::to_string(y);
+              payload = label;
+            } else if (tag == "ITEML") {
+              if (info == text.npos) continue;
+              tag = "ITEM";
+            }
+            const bool actionable = links && !payload.empty() && (link || tag == "NAVI" || tag == "ITEM") &&
+                                    (tag != "URL" || WebLink(payload));
+            if (actionable) {
+              out += "<span class=\"cui-link\" data-event-click=\"richLink\" kind=\"" + std::string(tag) + "\" target=\"";
+              Escape(out, payload);
+              out += "\">";
+            } else if (tag == "B" || tag == "I") {
+              out += tag == "B" ? "<span style=\"font-weight: bold;\">" : "<span style=\"font-style: italic;\">";
+            }
+            if (links) Format(out, label, false);
+            else Escape(out, label);
+            if (actionable || tag == "B" || tag == "I") out += "</span>";
+            continue;
+          }
+        }
       }
-      p += 6;
-    } else if (*p == '\n') {
-      flush();
-      out += "<br/>";
-    } else if (*p != '\r') {
-      run += *p;
+      if (text[i] == '\n') out += "<br/>";
+      else if (text[i] != '\r') {
+        const auto next = text.find_first_of("^<\r\n", i + 1);
+        Escape(out, text.substr(i, next - i));
+        if (next == text.npos) break;
+        i = next;
+        continue;
+      }
+      ++i;
     }
+    if (colour) out += "</span>";
   }
-  flush();
-  if (open) {
-    out += "</span>";
-  }
-  return out;
+}
+
+std::string cui::RichText(const char* text) {
+  std::string result;
+  Format(result, ToUtf8(text), true);
+  return result;
+}
+
+void cui::BindLinks(Rml::DataModelConstructor& model) {
+  model.BindEventCallback("richLink", [](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList&) {
+    event.StopPropagation();
+    auto* element = event.GetCurrentElement();
+    auto kind = element->GetAttribute<Rml::String>("kind", "");
+    auto target = FromUtf8(element->GetAttribute<Rml::String>("target", ""));
+    if (target.empty()) return;
+    Defer([kind = std::move(kind), target = std::move(target)] {
+      UITextButton button;
+      if (kind == "URL") {
+        if (!WebLink(target)) return;
+        button.AddLine(target);
+        OpenTextButtonLink(&button);
+        return;
+      }
+      button.m_lines = CCreateLineInfo::SplitString(target, ",");
+      if (kind == "NAVI" && button.m_lines.size() >= 3) OpenTextButtonNavigation(&button);
+      else if (kind == "ITEM") ShowTextButtonItem(&button);
+      else if (kind == "TIPBOX") ShowTextButtonTip(&button);
+      else if (kind == "QUEST" && g_modeMgr.GetGameMode()) RequestTextButtonService(&button);
+    });
+  });
 }
 
 std::string cui::ItemIcon(const ITEM_INFO& item) {
@@ -148,9 +256,9 @@ void cui::ActivateItem(const ITEM_INFO& item) {
     }
     if (swap) {
       mode->SendMsg(MM_WEAR_SWAP_EQUIP, static_cast<int>(item.itemIndex), static_cast<int>(item.location), 0, 0);
-    } else if (UIWindow* refining = g_windowMgr.LookupWindow(WID_REFININGWND)) {
+    } else if (UIWindow* refining = cui::Lookup(WID_REFININGWND)) {
       refining->SendMsg(g_windowMgr.itemWnd, UM_REFRESHITEM, item.itemIndex, 0, 0, 0);
-    } else if (UIWindow* enchant = g_windowMgr.LookupWindow(WID_GRADEENCHANTWND)) {
+    } else if (UIWindow* enchant = cui::Lookup(WID_GRADEENCHANTWND)) {
       enchant->SendMsg(g_windowMgr.itemWnd, UM_REFRESHITEM, item.itemIndex, 0, 0, 0);
     } else {
       mode->SendMsg(MM_WEAR_EQUIP, static_cast<int>(item.itemIndex), static_cast<int>(item.location), 0, 0);

@@ -43,7 +43,7 @@ namespace {
     void Update(Rml::DataModelHandle h) override {
       const UIListBox* list = nullptr;
       if (m_id == WID_TOOLTIPWND) {
-        if (auto* window = static_cast<UIToolTipWnd*>(g_windowMgr.LookupWindow(WID_TOOLTIPWND))) {
+        if (auto* window = static_cast<UIToolTipWnd*>(cui::Lookup(WID_TOOLTIPWND))) {
           list = window->m_list;
         }
       } else if (UIRoundBoxTooltipWnd* window = g_windowMgr.roundBoxTooltipWnd) {

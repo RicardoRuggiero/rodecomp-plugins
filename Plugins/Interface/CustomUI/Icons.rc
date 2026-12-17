@@ -1,0 +1,13 @@
+// Chat control icons from Lucide (https://github.com/lucide-icons/lucide, icons/*.svg), ISC licence: icons/LICENSE.txt.
+// Rasterised to 32x32 PNG (2x of 16dp), white glyph on transparent; tinted in RCSS with image-color.
+chat_arrow_down_to_line RCDATA "icons/arrow-down-to-line.png"
+chat_chevron_down RCDATA "icons/chevron-down.png"
+chat_chevron_up RCDATA "icons/chevron-up.png"
+chat_chevrons_up_down RCDATA "icons/chevrons-up-down.png"
+chat_corner_down_left RCDATA "icons/corner-down-left.png"
+chat_external_link RCDATA "icons/external-link.png"
+chat_plus RCDATA "icons/plus.png"
+chat_save RCDATA "icons/save.png"
+chat_send RCDATA "icons/send.png"
+chat_sliders_horizontal RCDATA "icons/sliders-horizontal.png"
+chat_x RCDATA "icons/x.png"

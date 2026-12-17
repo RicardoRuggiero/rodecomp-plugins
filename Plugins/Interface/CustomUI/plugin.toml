@@ -1,16 +1,16 @@
 name = "CustomUI"
 category = "Interface"
-version = "0.2.0"
+version = "0.5.0"
 description = "Replaces the game's windows with a modern interface you can restyle and rearrange: drag windows anywhere (their positions are kept), choose a theme and size, and edit the look or layout of any window with the CustomUI folder's style and markup files. Windows not replaced yet show the game's own."
 conflicts = ["ExpBars"]
-libs = ["user32.lib", "gdi32.lib"]
+libs = ["user32.lib", "gdi32.lib", "winmm.lib", "shell32.lib"]
 
 [settings.Windows]
 type = "list"
 of = "string"
 label = "Replaced windows"
-description = "The windows drawn by CustomUI; the others keep the game's look. Available: basicinfo, status, inventory, equipment, skills, tooltip, roundtooltip."
-default = ["basicinfo", "status", "inventory", "equipment", "skills", "tooltip", "roundtooltip"]
+description = "The windows drawn by CustomUI; the others keep the game's look. Available: basicinfo, status, inventory, equipment, skills, tooltip, roundtooltip, map, minimap, minimapzoom, guild, quests, questdetail, questrecommendation, friends, escoption, options, menu, shortcuts, quickslots, additional."
+default = ["basicinfo", "status", "inventory", "equipment", "skills", "tooltip", "roundtooltip", "map", "minimap", "minimapzoom", "guild", "quests", "questdetail", "questrecommendation", "friends", "escoption", "options", "menu", "shortcuts", "quickslots", "additional"]
 
 [settings.Theme]
 type = "enum"
