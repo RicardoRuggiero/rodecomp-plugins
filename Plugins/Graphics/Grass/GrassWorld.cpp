@@ -313,6 +313,32 @@ technique GrassWorld {
           }
           out[3] = static_cast<std::uint8_t>(std::lround(std::clamp(sa / 4.0f, 0.0f, 1.0f) * 255.0f));
         }
+      // The empty texels take their covered neighbours' shade (and head), a ring at a time: filtered between a blade
+      // and an empty texel, the shade was the empty one's black, and the edges blended in dark - black dots all along
+      // the blades.
+      for (int ring = 0; ring < 8; ++ring) {
+        const std::vector<std::uint8_t> before = rgba;
+        for (int y = 0; y < kCardHeight; ++y)
+          for (int x = 0; x < kCardWidth; ++x) {
+            std::uint8_t* out = &rgba[(static_cast<size_t>(y) * kCardWidth + x) * 4];
+            if (out[3] > 0 || out[2] == 255) continue;  // covered, or filled already (B, not yet used, marks it)
+            int sumR = 0, sumG = 0, count = 0;
+            for (int dy = -1; dy <= 1; ++dy)
+              for (int dx = -1; dx <= 1; ++dx) {
+                const int nx = x + dx, ny = y + dy;
+                if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= kCardWidth || ny >= kCardHeight) continue;
+                const std::uint8_t* n = &before[(static_cast<size_t>(ny) * kCardWidth + nx) * 4];
+                if (n[3] == 0 && n[2] != 255) continue;
+                sumR += n[0];
+                sumG += n[1];
+                ++count;
+              }
+            if (!count) continue;
+            out[0] = static_cast<std::uint8_t>((sumR + count / 2) / count);
+            out[1] = static_cast<std::uint8_t>((sumG + count / 2) / count);
+            out[2] = 255;
+          }
+      }
       // B: the coverage blurred over 9 x 9 texels, for the minified cards.
       std::vector<float> rows(static_cast<size_t>(kCardWidth) * kCardHeight, 0.0f);
       for (int y = 0; y < kCardHeight; ++y)
